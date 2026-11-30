@@ -6,7 +6,10 @@ import { FacebookPostPreview } from "@/components/facebook-post-preview";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { useToast } from "@/components/toast-provider";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
-import { getTaskPreviewMediaUrls } from "@/lib/output-helpers";
+import {
+  getTaskPreviewAssets,
+  getTaskPreviewMediaUrls,
+} from "@/lib/output-helpers";
 import type {
   GeminiConfigInfo,
   GeminiQcCheckResponse,
@@ -172,6 +175,7 @@ export function TaskDrawerQcTab({
                 : "👁️ Xem trước bố cục bài đăng Facebook"}
             </button>
             {showFbPreview && (() => {
+              const drawerPreviewAssets = getTaskPreviewAssets(task);
               const drawerPreviewMediaUrls = getTaskPreviewMediaUrls(task);
               return (
                 <FacebookPostPreview
@@ -189,20 +193,41 @@ export function TaskDrawerQcTab({
                       "Đã cập nhật bố cục bài đăng Facebook."
                     );
                   }}
-                  onPersistNewImages={async (urls) => {
-                    const cleaned = urls.map((u) => u.trim()).filter(Boolean);
+                  savedAssets={drawerPreviewAssets}
+                  onPersistNewImages={async (items) => {
+                    const cleaned = items
+                      .map((item) => ({
+                        url: item.url.trim(),
+                        label: item.label.trim(),
+                      }))
+                      .filter((item) => Boolean(item.url));
                     if (cleaned.length === 0) return;
                     await onRunPatch(
                       {
-                        newAssets: cleaned.map((url, idx) => ({
+                        newAssets: cleaned.map((item, idx) => ({
                           kind: "DEMO",
-                          label: url.startsWith("data:image/")
-                            ? `Ảnh demo bài viết #${idx + 1}`
-                            : "Ảnh / Thành phẩm bài viết",
-                          url,
+                          label:
+                            item.label ||
+                            (item.url.startsWith("data:image/")
+                              ? `Ảnh demo bài viết #${idx + 1}`
+                              : "Ảnh / Thành phẩm bài viết"),
+                          url: item.url,
                         })),
                       },
-                      `Đã lưu & đồng bộ ${cleaned.length} ảnh vào bài viết.`
+                      `Đã lưu & đồng bộ ${cleaned.length} ảnh đúng thứ tự vào bài viết.`
+                    );
+                  }}
+                  onReorderSavedAssets={async (orderedAssetIds) => {
+                    if (orderedAssetIds.length < 2) return;
+                    await onRunPatch(
+                      { reorderAssetIds: orderedAssetIds },
+                      "Đã đồng bộ thứ tự ảnh mới."
+                    );
+                  }}
+                  onRemoveSavedAsset={async (assetId) => {
+                    await onRunPatch(
+                      { deleteAssetId: assetId },
+                      "Đã gỡ ảnh đính kèm."
                     );
                   }}
                   mediaUrl={drawerPreviewMediaUrls[0] || null}
@@ -235,7 +260,9 @@ export function TaskDrawerQcTab({
         ) : (
           <div className="space-y-2">
             {task.assets.map((asset) => {
-              const isDataImg = /^data:image\//i.test(asset.url);
+              const isDataImg =
+                /^data:image\//i.test(asset.url) ||
+                /^\/api\/assets\//i.test(asset.url);
               return (
                 <div
                   key={asset.id}

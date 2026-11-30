@@ -19,6 +19,7 @@ import { useToast } from "@/components/toast-provider";
 import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import { PlatformLogo } from "@/components/platform-logo";
 import { PublishChannelInput } from "@/components/publish-channel-input";
+import type { DraftDemoImageItem } from "@/components/facebook-post-preview";
 import {
   CreateTaskAdvancedSection,
   CreateTaskMediaAssigneeRow,
@@ -160,7 +161,7 @@ export function CreateTaskModal({
     getPresetDateTimeLocal(initialIsMedia ? 2 : 0, 17, 30)
   );
   const [briefLinkUrl, setBriefLinkUrl] = useState("");
-  const [draftDemoImages, setDraftDemoImages] = useState<string[]>([]);
+  const [draftDemoItems, setDraftDemoItems] = useState<DraftDemoImageItem[]>([]);
   const [description, setDescription] = useState("");
 
   // Tùy chọn mở rộng (thu gọn mặc định trừ khi mở từ ô Content Matrix)
@@ -389,13 +390,16 @@ export function CreateTaskModal({
           caption,
           briefLinkUrl,
           initialAssets:
-            draftDemoImages.length > 0
-              ? draftDemoImages.map((url, idx) => ({
+            draftDemoItems.length > 0
+              ? draftDemoItems.map((item, idx) => ({
                   kind: "DEMO",
-                  label: url.startsWith("data:image/")
-                    ? `Ảnh demo bài viết #${idx + 1}`
-                    : "Ảnh / Thành phẩm bài viết",
-                  url,
+                  label:
+                    item.label?.trim() ||
+                    (item.url.startsWith("data:image/")
+                      ? `Ảnh demo bài viết #${idx + 1}`
+                      : "Ảnh / Thành phẩm bài viết"),
+                  url: item.url,
+                  sortOrder: idx,
                 }))
               : undefined,
           parentTaskId: defaultParentTaskId || null,
@@ -417,7 +421,7 @@ export function CreateTaskModal({
       setDescription("");
       setCaption("");
       setBriefLinkUrl("");
-      setDraftDemoImages([]);
+      setDraftDemoItems([]);
       setQuantity(1);
       setMediaBriefItems([
         createEmptyMediaBriefItem(
@@ -825,8 +829,8 @@ export function CreateTaskModal({
             projectName={activeProject?.name}
             projectColor={activeProject?.color}
             briefLinkUrl={briefLinkUrl}
-            draftDemoImages={draftDemoImages}
-            onDemoImagesChange={setDraftDemoImages}
+            draftDemoItems={draftDemoItems}
+            onDraftDemoItemsChange={setDraftDemoItems}
             title={title}
           />
 

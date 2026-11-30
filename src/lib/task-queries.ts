@@ -37,7 +37,9 @@ export const TASK_CARD_INCLUDE = {
     },
   },
   reviewer: { select: { id: true, name: true } },
-  assets: { orderBy: { createdAt: "desc" } },
+  assets: {
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
+  },
   _count: { select: { comments: true } },
 } satisfies Prisma.TaskInclude;
 
@@ -82,7 +84,7 @@ export const TASK_DETAIL_INCLUDE = {
     },
   },
   assets: {
-    orderBy: [{ kind: "asc" }, { version: "desc" }, { createdAt: "desc" }],
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
     include: { createdBy: { select: { id: true, name: true } } },
   },
   comments: {

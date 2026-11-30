@@ -408,6 +408,7 @@ model AssetLink {
   label       String
   url         String
   version     Int       @default(1)
+  sortOrder   Int?
   createdById String
   createdAt   DateTime  @default(now())
 
@@ -415,6 +416,7 @@ model AssetLink {
   createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
 
   @@index([taskId, kind])
+  @@index([taskId, sortOrder])
 }
 
 model TaskComment {

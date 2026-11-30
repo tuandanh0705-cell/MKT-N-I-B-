@@ -95,91 +95,268 @@ export async function PATCH(
       });
     }
 
-    // 1. Thêm 1 hoặc nhiều link/ảnh Google Drive / Canva / ảnh Demo mới (tự tăng version v1, v2, v3)
+    // 1. Thêm 1 hoặc nhiều link/ảnh Google Drive / Canva / ảnh Demo mới + cập nhật thứ tự hiển thị (sortOrder)
     const incomingAssets: Array<{
       kind?: AssetKind;
       label?: string;
       url: string;
+      sortOrder?: number;
     }> = [];
     if (body.newAsset && body.newAsset.url) {
       incomingAssets.push({
         kind: (body.newAsset.kind as AssetKind) || "DEMO",
         label: body.newAsset.label ? String(body.newAsset.label) : undefined,
         url: String(body.newAsset.url),
+        sortOrder:
+          typeof body.newAsset.sortOrder === "number" &&
+          Number.isFinite(body.newAsset.sortOrder)
+            ? Math.trunc(body.newAsset.sortOrder)
+            : undefined,
       });
     }
     if (Array.isArray(body.newAssets)) {
       for (const item of body.newAssets.slice(0, 10)) {
         if (!item || typeof item !== "object") continue;
-        const obj = item as { kind?: unknown; label?: unknown; url?: unknown };
+        const obj = item as {
+          kind?: unknown;
+          label?: unknown;
+          url?: unknown;
+          sortOrder?: unknown;
+        };
         if (typeof obj.url === "string" && obj.url.trim()) {
           incomingAssets.push({
             kind: (obj.kind as AssetKind) || "DEMO",
             label: typeof obj.label === "string" ? obj.label : undefined,
             url: obj.url,
+            sortOrder:
+              typeof obj.sortOrder === "number" && Number.isFinite(obj.sortOrder)
+                ? Math.trunc(obj.sortOrder)
+                : undefined,
           });
         }
       }
     }
 
+    const reorderAssetIds: string[] = Array.isArray(body.reorderAssetIds)
+      ? Array.from(
+          new Set(
+            body.reorderAssetIds
+              .filter((x: unknown): x is string => typeof x === "string" && x.trim().length > 0)
+              .map((x: string) => x.trim())
+          )
+        )
+      : [];
+
+    const explicitAssetSortOrders: Array<{ id: string; sortOrder: number }> =
+      Array.isArray(body.assetSortOrders)
+        ? body.assetSortOrders
+            .filter(
+              (x: unknown): x is { id: string; sortOrder: number } =>
+                Boolean(x) &&
+                typeof x === "object" &&
+                typeof (x as { id?: unknown }).id === "string" &&
+                typeof (x as { sortOrder?: unknown }).sortOrder === "number" &&
+                Number.isFinite((x as { sortOrder: number }).sortOrder)
+            )
+            .map((x: { id: string; sortOrder: number }) => ({
+              id: x.id.trim(),
+              sortOrder: Math.max(0, Math.trunc(x.sortOrder)),
+            }))
+        : [];
+
     let addedAssetsCount = 0;
-    if (incomingAssets.length > 0) {
-      const validKinds = new Set<AssetKind>([
-        "BRIEF_REF",
-        "DEMO",
-        "FINAL",
-        "PUBLISHED_LINK",
-      ]);
+    if (
+      incomingAssets.length > 0 ||
+      reorderAssetIds.length > 0 ||
+      explicitAssetSortOrders.length > 0
+    ) {
+      const kindPriority: Record<AssetKind, number> = {
+        FINAL: 0,
+        DEMO: 1,
+        PUBLISHED_LINK: 2,
+        BRIEF_REF: 3,
+      };
       const existingAssets = await prisma.assetLink.findMany({
         where: { taskId: id },
-        select: { url: true, kind: true },
+        select: {
+          id: true,
+          url: true,
+          kind: true,
+          sortOrder: true,
+          version: true,
+          createdAt: true,
+        },
       });
-      const existingUrls = new Set(existingAssets.map((a) => a.url.trim()));
-      const kindCounts = new Map<AssetKind, number>();
-      for (const a of existingAssets) {
-        kindCounts.set(a.kind, (kindCounts.get(a.kind) ?? 0) + 1);
+      const existingSorted = [...existingAssets].sort((a, b) => {
+        const aHas = typeof a.sortOrder === "number";
+        const bHas = typeof b.sortOrder === "number";
+        if (aHas && bHas && a.sortOrder !== b.sortOrder) {
+          return (a.sortOrder as number) - (b.sortOrder as number);
+        }
+        if (aHas !== bHas) return aHas ? -1 : 1;
+        const kindDiff =
+          (kindPriority[a.kind] ?? 9) - (kindPriority[b.kind] ?? 9);
+        if (kindDiff !== 0) return kindDiff;
+        const tDiff = a.createdAt.getTime() - b.createdAt.getTime();
+        if (tDiff !== 0) return tDiff;
+        return a.version - b.version;
+      });
+      const existingById = new Map(existingSorted.map((a) => [a.id, a]));
+
+      // 1a. Cập nhật thứ tự khi người dùng kéo thả trực tiếp danh sách ảnh đã lưu
+      if (reorderAssetIds.length > 0) {
+        const orderedIds: string[] = [];
+        for (const aid of reorderAssetIds) {
+          if (existingById.has(aid) && !orderedIds.includes(aid)) {
+            orderedIds.push(aid);
+          }
+        }
+        for (const a of existingSorted) {
+          if (!orderedIds.includes(a.id)) {
+            orderedIds.push(a.id);
+          }
+        }
+        if (orderedIds.length > 0) {
+          await prisma.$transaction(
+            orderedIds.map((aid, idx) =>
+              prisma.assetLink.updateMany({
+                where: { id: aid, taskId: id },
+                data: { sortOrder: idx },
+              })
+            )
+          );
+          orderedIds.forEach((aid, idx) => {
+            const entry = existingById.get(aid);
+            if (entry) entry.sortOrder = idx;
+          });
+        }
+      } else if (explicitAssetSortOrders.length > 0) {
+        // 1b. Cập nhật thứ tự tường minh khi lưu kết hợp ảnh cũ + ảnh nháp mới
+        const validPairs = explicitAssetSortOrders.filter((p) =>
+          existingById.has(p.id)
+        );
+        const explicitIdSet = new Set(validPairs.map((p) => p.id));
+        let maxUsed = validPairs.reduce(
+          (max, p) => Math.max(max, p.sortOrder),
+          -1
+        );
+        for (const inc of incomingAssets) {
+          if (typeof inc.sortOrder === "number" && inc.sortOrder >= 0) {
+            maxUsed = Math.max(maxUsed, inc.sortOrder);
+          }
+        }
+        const backfillPairs: Array<{ id: string; sortOrder: number }> = [];
+        for (const a of existingSorted) {
+          if (!explicitIdSet.has(a.id) && a.sortOrder === null) {
+            maxUsed += 1;
+            backfillPairs.push({ id: a.id, sortOrder: maxUsed });
+          }
+        }
+        const allUpdates = [...validPairs, ...backfillPairs];
+        if (allUpdates.length > 0) {
+          await prisma.$transaction(
+            allUpdates.map((p) =>
+              prisma.assetLink.updateMany({
+                where: { id: p.id, taskId: id },
+                data: { sortOrder: p.sortOrder },
+              })
+            )
+          );
+          for (const p of allUpdates) {
+            const entry = existingById.get(p.id);
+            if (entry) entry.sortOrder = p.sortOrder;
+          }
+        }
       }
 
-      for (const item of incomingAssets) {
-        const cleanedUrl = item.url.trim();
+      // 1c. Thêm ảnh / link mới (nối tiếp đúng thứ tự sau ảnh hiện có hoặc theo sortOrder tường minh)
+      if (incomingAssets.length > 0) {
+        const validKinds = new Set<AssetKind>([
+          "BRIEF_REF",
+          "DEMO",
+          "FINAL",
+          "PUBLISHED_LINK",
+        ]);
+        const hasAnyNullSort = existingSorted.some((a) => a.sortOrder === null);
         if (
-          !cleanedUrl ||
-          existingUrls.has(cleanedUrl) ||
-          cleanedUrl.startsWith("/api/assets/")
+          hasAnyNullSort &&
+          reorderAssetIds.length === 0 &&
+          explicitAssetSortOrders.length === 0
         ) {
-          continue;
+          // Chuẩn hóa sortOrder cho các ảnh cũ chưa có sortOrder để ảnh mới luôn nối sau cùng
+          await prisma.$transaction(
+            existingSorted.map((a, idx) =>
+              prisma.assetLink.updateMany({
+                where: { id: a.id, taskId: id },
+                data: { sortOrder: idx },
+              })
+            )
+          );
+          existingSorted.forEach((a, idx) => {
+            a.sortOrder = idx;
+          });
         }
-        if (cleanedUrl.startsWith("data:image/") && cleanedUrl.length > 650_000) {
-          continue;
+
+        const existingUrls = new Set(existingSorted.map((a) => a.url.trim()));
+        const kindCounts = new Map<AssetKind, number>();
+        let nextSortOrder = 0;
+        for (const a of existingSorted) {
+          kindCounts.set(a.kind, (kindCounts.get(a.kind) ?? 0) + 1);
+          if (typeof a.sortOrder === "number" && a.sortOrder >= nextSortOrder) {
+            nextSortOrder = a.sortOrder + 1;
+          }
         }
-        const kind: AssetKind =
-          item.kind && validKinds.has(item.kind) ? item.kind : "DEMO";
-        const version = (kindCounts.get(kind) ?? 0) + 1;
-        kindCounts.set(kind, version);
-        existingUrls.add(cleanedUrl);
 
-        const defaultLabel =
-          kind === "DEMO"
-            ? cleanedUrl.startsWith("data:image/")
-              ? `Ảnh Demo v${version}`
-              : `Link Demo v${version}`
-            : kind === "FINAL"
-              ? `Link Final v${version}`
-              : kind === "PUBLISHED_LINK"
-                ? "Link bài đã đăng"
-                : "Brief / Tư liệu";
+        for (const item of incomingAssets) {
+          const cleanedUrl = item.url.trim();
+          if (
+            !cleanedUrl ||
+            existingUrls.has(cleanedUrl) ||
+            cleanedUrl.startsWith("/api/assets/")
+          ) {
+            continue;
+          }
+          if (cleanedUrl.startsWith("data:image/") && cleanedUrl.length > 650_000) {
+            continue;
+          }
+          const kind: AssetKind =
+            item.kind && validKinds.has(item.kind) ? item.kind : "DEMO";
+          const version = (kindCounts.get(kind) ?? 0) + 1;
+          kindCounts.set(kind, version);
+          existingUrls.add(cleanedUrl);
 
-        await prisma.assetLink.create({
-          data: {
-            taskId: id,
-            kind,
-            label: item.label?.trim() || defaultLabel,
-            url: cleanedUrl,
-            version,
-            createdById: user.id,
-          },
-        });
-        addedAssetsCount += 1;
+          const resolvedSortOrder =
+            typeof item.sortOrder === "number" && item.sortOrder >= 0
+              ? item.sortOrder
+              : nextSortOrder++;
+          if (resolvedSortOrder >= nextSortOrder) {
+            nextSortOrder = resolvedSortOrder + 1;
+          }
+
+          const defaultLabel =
+            kind === "DEMO"
+              ? cleanedUrl.startsWith("data:image/")
+                ? `Ảnh Demo v${version}`
+                : `Link Demo v${version}`
+              : kind === "FINAL"
+                ? `Link Final v${version}`
+                : kind === "PUBLISHED_LINK"
+                  ? "Link bài đã đăng"
+                  : "Brief / Tư liệu";
+
+          await prisma.assetLink.create({
+            data: {
+              taskId: id,
+              kind,
+              label: item.label?.trim() || defaultLabel,
+              url: cleanedUrl,
+              version,
+              sortOrder: resolvedSortOrder,
+              createdById: user.id,
+            },
+          });
+          addedAssetsCount += 1;
+        }
       }
     }
 

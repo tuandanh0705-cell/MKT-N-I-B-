@@ -165,6 +165,7 @@ export async function POST(request: Request) {
       label: string;
       url: string;
       version: number;
+      sortOrder: number;
       createdById: string;
     }> = [];
     const seenInitialUrls = new Set<string>();
@@ -173,7 +174,8 @@ export async function POST(request: Request) {
     const pushInitialAsset = (
       rawUrl: string,
       kind: AssetKind,
-      rawLabel?: string
+      rawLabel?: string,
+      explicitSortOrder?: number
     ) => {
       const cleanedUrl = rawUrl.trim();
       if (!cleanedUrl || seenInitialUrls.has(cleanedUrl)) return;
@@ -183,6 +185,12 @@ export async function POST(request: Request) {
       seenInitialUrls.add(cleanedUrl);
       const nextVer = (kindCounters.get(kind) ?? 0) + 1;
       kindCounters.set(kind, nextVer);
+      const sortOrder =
+        typeof explicitSortOrder === "number" &&
+        Number.isInteger(explicitSortOrder) &&
+        explicitSortOrder >= 0
+          ? explicitSortOrder
+          : initialAssetsToCreate.length;
       initialAssetsToCreate.push({
         kind,
         label:
@@ -196,6 +204,7 @@ export async function POST(request: Request) {
                 : "Brief & Tư liệu đính kèm"),
         url: cleanedUrl,
         version: nextVer,
+        sortOrder,
         createdById: user.id,
       });
     };
@@ -203,13 +212,22 @@ export async function POST(request: Request) {
     if (Array.isArray(body.initialAssets)) {
       for (const item of body.initialAssets.slice(0, 10)) {
         if (!item || typeof item !== "object") continue;
-        const obj = item as { kind?: unknown; label?: unknown; url?: unknown };
+        const obj = item as {
+          kind?: unknown;
+          label?: unknown;
+          url?: unknown;
+          sortOrder?: unknown;
+        };
         const url = typeof obj.url === "string" ? obj.url : "";
         const kind = validAssetKinds.has(obj.kind as AssetKind)
           ? (obj.kind as AssetKind)
           : "DEMO";
         const label = typeof obj.label === "string" ? obj.label : undefined;
-        pushInitialAsset(url, kind, label);
+        const explicitSort =
+          typeof obj.sortOrder === "number" && Number.isFinite(obj.sortOrder)
+            ? Math.trunc(obj.sortOrder)
+            : undefined;
+        pushInitialAsset(url, kind, label, explicitSort);
       }
     }
     if (briefLinkUrl) {

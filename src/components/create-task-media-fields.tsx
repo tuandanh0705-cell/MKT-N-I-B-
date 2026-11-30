@@ -13,7 +13,10 @@ import { FB_POST_LAYOUTS, FB_POST_LAYOUT_GROUPS } from "@/lib/constants";
 import { getPresetDateTimeLocal } from "@/lib/dates";
 import { MediaBriefItemsEditor } from "@/components/media-brief-items-editor";
 import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
-import { FacebookPostPreview } from "@/components/facebook-post-preview";
+import {
+  FacebookPostPreview,
+  type DraftDemoImageItem,
+} from "@/components/facebook-post-preview";
 import {
   VIDEO_ORDER_KIND_META,
   type MediaBriefItem,
@@ -354,8 +357,8 @@ interface CreateTaskAdvancedSectionProps {
   projectName?: string;
   projectColor?: string;
   briefLinkUrl: string;
-  draftDemoImages?: string[];
-  onDemoImagesChange?: (urls: string[]) => void;
+  draftDemoItems?: DraftDemoImageItem[];
+  onDraftDemoItemsChange?: (items: DraftDemoImageItem[]) => void;
   title: string;
 }
 
@@ -385,8 +388,8 @@ export function CreateTaskAdvancedSection({
   projectName,
   projectColor,
   briefLinkUrl,
-  draftDemoImages,
-  onDemoImagesChange,
+  draftDemoItems,
+  onDraftDemoItemsChange,
   title,
 }: CreateTaskAdvancedSectionProps) {
   return (
@@ -551,8 +554,8 @@ export function CreateTaskAdvancedSection({
               layout={fbPostLayout}
               onChangeLayout={onChangeFbPostLayout}
               hideLayoutSelector
-              draftDemoImages={draftDemoImages}
-              onDemoImagesChange={onDemoImagesChange}
+              draftDemoItems={draftDemoItems}
+              onDraftDemoItemsChange={onDraftDemoItemsChange}
               mediaUrl={briefLinkUrl}
               mediaUrls={briefLinkUrl ? [briefLinkUrl] : []}
               title={title}

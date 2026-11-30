@@ -71,6 +71,7 @@ export interface AssetLinkItem {
   label: string;
   url: string;
   version: number;
+  sortOrder?: number | null;
   createdAt: string | Date;
   createdBy?: { id: string; name: string };
 }

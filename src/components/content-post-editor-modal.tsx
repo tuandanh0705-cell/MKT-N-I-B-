@@ -17,7 +17,10 @@ import {
   X,
 } from "lucide-react";
 import { CustomizableOptionSelect } from "@/components/customizable-option-select";
-import { FacebookPostPreview } from "@/components/facebook-post-preview";
+import {
+  FacebookPostPreview,
+  type DraftDemoImageItem,
+} from "@/components/facebook-post-preview";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import { PlatformLogo } from "@/components/platform-logo";
@@ -46,7 +49,10 @@ import {
   type GeminiConfigInfo,
   type GeminiQcCheckResponse,
 } from "@/lib/gemini-shared";
-import { getTaskPreviewMediaUrls } from "@/lib/output-helpers";
+import {
+  getTaskPreviewAssets,
+  sortAssetsForDisplay,
+} from "@/lib/output-helpers";
 import type {
   AssetLinkItem,
   ProjectChannelSuggestions,
@@ -225,7 +231,10 @@ function ContentPostEditorInner({
   const [commentCount, setCommentCount] = useState<number>(
     task?.comments?.length ?? task?._count?.comments ?? 0
   );
-  const [editorDemoImages, setEditorDemoImages] = useState<string[]>([]);
+  const [editorDraftItems, setEditorDraftItems] = useState<DraftDemoImageItem[]>(
+    []
+  );
+  const [mediaOrderKeys, setMediaOrderKeys] = useState<string[]>([]);
   const [savedAssets, setSavedAssets] = useState<AssetLinkItem[]>(
     task?.assets ?? []
   );
@@ -244,14 +253,56 @@ function ContentPostEditorInner({
         badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
       };
 
-  const existingMediaUrls = getTaskPreviewMediaUrls({
+  const savedPreviewAssets = getTaskPreviewAssets({
     assets: savedAssets,
     taskType: task?.taskType || "CONTENT_SOCIAL",
     isMediaOrder: Boolean(task?.isMediaOrder),
   });
-  const previewMediaUrls = newAssetUrl.trim()
-    ? [newAssetUrl.trim(), ...existingMediaUrls]
-    : existingMediaUrls;
+  const sortedSavedAssetsForChips = sortAssetsForDisplay(savedAssets);
+
+  async function handleUnifiedOrderChange(nextKeys: string[]) {
+    setMediaOrderKeys(nextKeys);
+    if (task && editorDraftItems.length === 0) {
+      const nextSavedIds = nextKeys
+        .filter((k) => k.startsWith("saved:"))
+        .map((k) => k.slice("saved:".length));
+      if (nextSavedIds.length >= 2) {
+        const orderIndexMap = new Map(
+          nextSavedIds.map((aid, idx) => [aid, idx])
+        );
+        setSavedAssets((prev) =>
+          prev.map((a) =>
+            orderIndexMap.has(a.id)
+              ? { ...a, sortOrder: orderIndexMap.get(a.id)! }
+              : a
+          )
+        );
+        try {
+          const res = await fetch(`/api/tasks/${task.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reorderAssetIds: nextSavedIds }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            showToast(data.error || "Không lưu được thứ tự ảnh.", "error");
+            return;
+          }
+          if (data.task) {
+            setSavedAssets(data.task.assets ?? []);
+            setMediaOrderKeys([]);
+            onSaved(
+              data.task,
+              prefill?.matrixIdeaId || task.matrixIdeaId || null
+            );
+          }
+          showToast("Đã cập nhật thứ tự ảnh.");
+        } catch {
+          showToast("Lỗi kết nối khi lưu thứ tự ảnh.", "error");
+        }
+      }
+    }
+  }
 
   async function handleRemoveSavedAsset(assetId: string) {
     if (!task || removingAssetId) return;
@@ -269,6 +320,9 @@ function ContentPostEditorInner({
       }
       if (data.task) {
         setSavedAssets(data.task.assets ?? []);
+        setMediaOrderKeys((prev) =>
+          prev.filter((k) => k !== `saved:${assetId}`)
+        );
         onSaved(data.task, prefill?.matrixIdeaId || task.matrixIdeaId || null);
       }
       showToast("Đã gỡ ảnh / link đính kèm.");
@@ -280,9 +334,31 @@ function ContentPostEditorInner({
   }
 
   async function handleRunEditorAiCheck() {
-    const combinedUrls = Array.from(
-      new Set([...previewMediaUrls, ...editorDemoImages].filter(Boolean))
-    );
+    const keyToUrl = new Map<string, string>();
+    const defaultKeys: string[] = [];
+    for (const a of savedPreviewAssets) {
+      const k = `saved:${a.id}`;
+      keyToUrl.set(k, a.url);
+      defaultKeys.push(k);
+    }
+    for (const d of editorDraftItems) {
+      const k = `draft:${d.key}`;
+      keyToUrl.set(k, d.url);
+      defaultKeys.push(k);
+    }
+    const orderedUrls: string[] = [];
+    const seen = new Set<string>();
+    for (const k of [...mediaOrderKeys, ...defaultKeys]) {
+      const u = keyToUrl.get(k);
+      if (u && !seen.has(u)) {
+        seen.add(u);
+        orderedUrls.push(u);
+      }
+    }
+    if (newAssetUrl.trim() && !seen.has(newAssetUrl.trim())) {
+      orderedUrls.push(newAssetUrl.trim());
+    }
+    const combinedUrls = orderedUrls;
     if (!caption.trim() && !title.trim() && combinedUrls.length === 0) {
       showToast(
         "Hãy viết tiêu đề, nội dung bài viết hoặc chọn ảnh demo trước khi AI Check.",
@@ -391,21 +467,76 @@ function ContentPostEditorInner({
         "17:00"
       );
 
-      const pendingAssetUrls = Array.from(
-        new Set(
-          [
-            ...(newAssetUrl.trim() ? [newAssetUrl.trim()] : []),
-            ...editorDemoImages.map((u) => u.trim()),
-          ].filter(Boolean)
-        )
-      );
-      const pendingAssetsPayload = pendingAssetUrls.map((url, idx) => ({
-        kind: "DEMO" as const,
-        label: url.startsWith("data:image/")
-          ? `Ảnh demo bài viết #${idx + 1}`
-          : "Ảnh / Thành phẩm bài viết",
-        url,
-      }));
+      // Xây dựng thứ tự hợp nhất cuối cùng (#1 -> #N) giữa ảnh đã lưu và ảnh nháp mới
+      type SaveOrderedEntry =
+        | { kind: "SAVED"; assetId: string; url: string }
+        | { kind: "DRAFT"; url: string; label: string };
+
+      const entryByKey = new Map<string, SaveOrderedEntry>();
+      const defaultOrderedKeys: string[] = [];
+      for (const a of savedPreviewAssets) {
+        const key = `saved:${a.id}`;
+        entryByKey.set(key, { kind: "SAVED", assetId: a.id, url: a.url });
+        defaultOrderedKeys.push(key);
+      }
+      for (const d of editorDraftItems) {
+        const key = `draft:${d.key}`;
+        entryByKey.set(key, {
+          kind: "DRAFT",
+          url: d.url.trim(),
+          label: d.label,
+        });
+        defaultOrderedKeys.push(key);
+      }
+
+      const finalKeySequence: string[] = [];
+      const seenKeys = new Set<string>();
+      for (const k of [...mediaOrderKeys, ...defaultOrderedKeys]) {
+        if (entryByKey.has(k) && !seenKeys.has(k)) {
+          finalKeySequence.push(k);
+          seenKeys.add(k);
+        }
+      }
+
+      const orderedEntries: SaveOrderedEntry[] = finalKeySequence
+        .map((k) => entryByKey.get(k)!)
+        .filter(Boolean);
+
+      if (newAssetUrl.trim()) {
+        orderedEntries.push({
+          kind: "DRAFT",
+          url: newAssetUrl.trim(),
+          label: "Ảnh / Thành phẩm bài viết",
+        });
+      }
+
+      const pendingAssetsPayload: Array<{
+        kind: "DEMO";
+        label: string;
+        url: string;
+        sortOrder: number;
+      }> = [];
+      const assetSortOrdersPayload: Array<{ id: string; sortOrder: number }> =
+        [];
+      const seenPendingUrls = new Set<string>();
+
+      orderedEntries.forEach((entry, idx) => {
+        if (entry.kind === "SAVED") {
+          assetSortOrdersPayload.push({ id: entry.assetId, sortOrder: idx });
+        } else if (entry.url && !seenPendingUrls.has(entry.url)) {
+          seenPendingUrls.add(entry.url);
+          pendingAssetsPayload.push({
+            kind: "DEMO",
+            label:
+              entry.label?.trim() ||
+              (entry.url.startsWith("data:image/")
+                ? `Ảnh demo bài viết #${idx + 1}`
+                : "Ảnh / Thành phẩm bài viết"),
+            url: entry.url,
+            sortOrder: idx,
+          });
+        }
+      });
 
       if (!task) {
         const res = await fetch("/api/tasks", {
@@ -448,7 +579,8 @@ function ContentPostEditorInner({
           return;
         }
         setNewAssetUrl("");
-        setEditorDemoImages([]);
+        setEditorDraftItems([]);
+        setMediaOrderKeys([]);
         onSaved(data.task, prefill?.matrixIdeaId || null);
         window.dispatchEvent(new CustomEvent("reviews-count-updated"));
         showToast(
@@ -484,6 +616,10 @@ function ContentPostEditorInner({
           ...(pendingAssetsPayload.length > 0
             ? { newAssets: pendingAssetsPayload }
             : {}),
+          ...(assetSortOrdersPayload.length > 0 &&
+          (pendingAssetsPayload.length > 0 || mediaOrderKeys.length > 0)
+            ? { assetSortOrders: assetSortOrdersPayload }
+            : {}),
           ...(mode === "SUBMIT_REVIEW"
             ? { action: "SUBMIT_FOR_REVIEW", notifyUrl }
             : task.status === "DRAFT" && caption.trim()
@@ -497,7 +633,8 @@ function ContentPostEditorInner({
         return;
       }
       setNewAssetUrl("");
-      setEditorDemoImages([]);
+      setEditorDraftItems([]);
+      setMediaOrderKeys([]);
       if (data.task?.assets) {
         setSavedAssets(data.task.assets);
       }
@@ -845,19 +982,24 @@ function ContentPostEditorInner({
                 Đã Air bài
               </label>
 
-              {task && savedAssets.length > 0 && (
+              {task && sortedSavedAssetsForChips.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {savedAssets.map((a) => {
-                    const isDataImg = /^data:image\//i.test(a.url);
+                  {sortedSavedAssetsForChips.map((a, idx) => {
+                    const isDataImg =
+                      /^data:image\//i.test(a.url) ||
+                      /^\/api\/assets\//i.test(a.url);
                     return (
                       <div
                         key={a.id}
                         className="inline-flex items-center gap-1 rounded-lg bg-slate-100 border border-slate-200/80 px-2 py-1 text-[11px] font-semibold text-blue-700"
                       >
+                        <span className="text-[10px] font-black text-slate-500">
+                          #{idx + 1}
+                        </span>
                         {isDataImg ? (
                           <span className="inline-flex items-center gap-1 text-slate-700">
                             <Link2 className="w-3 h-3 text-amber-600" />
-                            <span>{a.label}</span>
+                            <span className="max-w-[160px] truncate">{a.label}</span>
                           </span>
                         ) : (
                           <a
@@ -1031,10 +1173,16 @@ function ContentPostEditorInner({
                 layout={fbLayout}
                 onChangeLayout={setFbLayout}
                 hideLayoutSelector
-                draftDemoImages={editorDemoImages}
-                onDemoImagesChange={setEditorDemoImages}
-                mediaUrl={previewMediaUrls[0] || null}
-                mediaUrls={previewMediaUrls}
+                savedAssets={savedPreviewAssets}
+                draftDemoItems={editorDraftItems}
+                onDraftDemoItemsChange={setEditorDraftItems}
+                unifiedOrderKeys={mediaOrderKeys}
+                onUnifiedOrderKeysChange={(nextKeys) => {
+                  void handleUnifiedOrderChange(nextKeys);
+                }}
+                onRemoveSavedAsset={task ? handleRemoveSavedAsset : undefined}
+                mediaUrl={newAssetUrl.trim() || null}
+                mediaUrls={newAssetUrl.trim() ? [newAssetUrl.trim()] : []}
                 title={title}
               />
             </div>

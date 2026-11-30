@@ -4,7 +4,11 @@ import { useMemo, useState } from "react";
 import Image from "next/image";
 import {
   AlertCircle,
+  ArrowUpDown,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  GripVertical,
   ImagePlus,
   Link2,
   Monitor,
@@ -20,13 +24,38 @@ import {
   ThreadsMockupCard,
   TikTokMockupCard,
   normalizePlatformToMockup,
-  resolvePreviewImages,
   type InstagramVariant,
   type SocialMockupData,
   type SocialMockupPlatform,
 } from "@/components/social-mockup-cards";
 import { FB_POST_LAYOUTS, FB_POST_LAYOUT_GROUPS } from "@/lib/constants";
-import { extractAssetPreviewImageUrl } from "@/lib/output-helpers";
+import {
+  compareFileNamesNaturally,
+  extractAssetPreviewImageUrl,
+} from "@/lib/output-helpers";
+
+export interface DraftDemoImageItem {
+  key: string;
+  url: string;
+  label: string;
+}
+
+export interface SavedPreviewAssetItem {
+  id: string;
+  url: string;
+  label: string;
+  sortOrder?: number | null;
+}
+
+interface UnifiedStripItem {
+  key: string;
+  kind: "SAVED" | "DRAFT" | "EXTRA";
+  assetId?: string;
+  draftKey?: string;
+  rawUrl: string;
+  previewUrl: string;
+  label: string;
+}
 
 interface FacebookPostPreviewProps {
   pageName: string;
@@ -38,9 +67,25 @@ interface FacebookPostPreviewProps {
   layout?: string;
   onChangeLayout?: (nextLayout: string) => void;
   hideLayoutSelector?: boolean;
+  /** Danh sách asset ảnh đã lưu trong DB (đã sắp theo sortOrder chuẩn) */
+  savedAssets?: SavedPreviewAssetItem[];
+  /** Danh sách ảnh nháp mới chọn (có kèm tên file gốc) */
+  draftDemoItems?: DraftDemoImageItem[];
+  onDraftDemoItemsChange?: (items: DraftDemoImageItem[]) => void;
+  /** Tương thích ngược nếu caller chỉ truyền mảng URL ảnh nháp */
   draftDemoImages?: string[];
   onDemoImagesChange?: (urls: string[]) => void;
-  onPersistNewImages?: (urls: string[]) => Promise<void> | void;
+  /** Thứ tự hợp nhất (saved:<id> & draft:<key>) dùng khi trộn kéo thả ảnh cũ + ảnh mới */
+  unifiedOrderKeys?: string[];
+  onUnifiedOrderKeysChange?: (keys: string[]) => void;
+  /** Callback lưu ngay ảnh mới lên server (dùng ở Output Check & Task Drawer) */
+  onPersistNewImages?: (
+    items: Array<{ url: string; label: string }>
+  ) => Promise<void> | void;
+  /** Callback lưu thứ tự mới cho các ảnh đã lưu trong DB */
+  onReorderSavedAssets?: (orderedAssetIds: string[]) => Promise<void> | void;
+  /** Callback gỡ một ảnh đã lưu khỏi DB */
+  onRemoveSavedAsset?: (assetId: string) => Promise<void> | void;
   mediaUrl?: string | null;
   mediaUrls?: string[];
   title?: string;
@@ -57,6 +102,14 @@ const PREVIEW_PLATFORMS: Array<{
   { id: "THREADS", label: "Threads", icon: "@" },
 ];
 
+const MAX_UPLOAD_BATCH = 10;
+
+let draftKeySeq = 0;
+function createDraftKey(prefix = "img"): string {
+  draftKeySeq += 1;
+  return `${prefix}-${Date.now()}-${draftKeySeq}`;
+}
+
 function fileToSmallDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -65,28 +118,58 @@ function fileToSmallDataUrl(file: File): Promise<string> {
       const img = document.createElement("img");
       img.onerror = () => reject(new Error("invalid image"));
       img.onload = () => {
-        const maxDim = 1100;
-        const scale = Math.min(
-          1,
-          maxDim / Math.max(img.width || 1, img.height || 1)
-        );
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(String(reader.result || ""));
-          return;
+        const renderAt = (maxDim: number, quality: number): string => {
+          const scale = Math.min(
+            1,
+            maxDim / Math.max(img.width || 1, img.height || 1)
+          );
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return String(reader.result || "");
+          ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL("image/jpeg", quality);
+        };
+
+        // Giữ ảnh sắc nét nhưng đủ gọn (< ~360KB base64) để up 10 ảnh/lượt luôn an toàn trên Vercel
+        let out = renderAt(1100, 0.78);
+        if (out.length > 360_000) {
+          out = renderAt(980, 0.68);
         }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.78));
+        if (out.length > 420_000) {
+          out = renderAt(860, 0.62);
+        }
+        resolve(out);
       };
       img.src = String(reader.result || "");
     };
     reader.readAsDataURL(file);
   });
+}
+
+function shortenFileLabel(label: string): string {
+  const cleaned = (label || "").trim();
+  if (!cleaned) return "Ảnh";
+  return cleaned.replace(/\.(png|jpe?g|webp|gif|bmp|avif)$/i, "");
+}
+
+function reorderArray<T>(list: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= list.length ||
+    toIndex >= list.length
+  ) {
+    return list;
+  }
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
 }
 
 export function FacebookPostPreview({
@@ -99,9 +182,16 @@ export function FacebookPostPreview({
   layout = "SINGLE_SQUARE",
   onChangeLayout,
   hideLayoutSelector = false,
+  savedAssets,
+  draftDemoItems,
+  onDraftDemoItemsChange,
   draftDemoImages,
   onDemoImagesChange,
+  unifiedOrderKeys,
+  onUnifiedOrderKeysChange,
   onPersistNewImages,
+  onReorderSavedAssets,
+  onRemoveSavedAsset,
   mediaUrl,
   mediaUrls,
   title,
@@ -117,21 +207,44 @@ export function FacebookPostPreview({
   );
   const [device, setDevice] = useState<"MOBILE" | "DESKTOP">("MOBILE");
   const [internalLayout, setInternalLayout] = useState<string>(layout);
-  const [internalDemoImages, setInternalDemoImages] = useState<string[]>([]);
+  const [internalDraftItems, setInternalDraftItems] = useState<
+    DraftDemoImageItem[]
+  >([]);
+  const [optimisticOrderKeys, setOptimisticOrderKeys] = useState<
+    string[] | null
+  >(null);
   const [savingDemoImages, setSavingDemoImages] = useState(false);
+  const [reorderingAssets, setReorderingAssets] = useState(false);
+  const [removingAssetId, setRemovingAssetId] = useState<string | null>(null);
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const [extraUrlInput, setExtraUrlInput] = useState("");
   const [showUrlAdd, setShowUrlAdd] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const demoImages = draftDemoImages ?? internalDemoImages;
   const effectiveLayout = onChangeLayout ? layout : internalLayout;
 
-  function setDemoImagesList(updater: (prev: string[]) => string[]) {
-    const next = updater(demoImages);
-    if (draftDemoImages === undefined) {
-      setInternalDemoImages(next);
+  const activeDraftItems: DraftDemoImageItem[] = useMemo(() => {
+    if (draftDemoItems !== undefined) return draftDemoItems;
+    if (draftDemoImages !== undefined) {
+      return draftDemoImages.map((url, idx) => ({
+        key: `legacy-${idx}-${url.slice(0, 24)}`,
+        url,
+        label: `Ảnh demo #${idx + 1}`,
+      }));
     }
-    onDemoImagesChange?.(next);
+    return internalDraftItems;
+  }, [draftDemoItems, draftDemoImages, internalDraftItems]);
+
+  function setDraftItemsList(
+    updater: (prev: DraftDemoImageItem[]) => DraftDemoImageItem[]
+  ) {
+    const next = updater(activeDraftItems);
+    if (draftDemoItems === undefined && draftDemoImages === undefined) {
+      setInternalDraftItems(next);
+    }
+    onDraftDemoItemsChange?.(next);
+    onDemoImagesChange?.(next.map((item) => item.url));
   }
 
   function handleChangeLayout(next: string) {
@@ -144,17 +257,104 @@ export function FacebookPostPreview({
 
   const attachedUrls = useMemo(() => {
     const list: string[] = [];
-    for (const u of mediaUrls || []) {
-      if (u && !list.includes(u)) list.push(u);
+    if (savedAssets && savedAssets.length > 0) {
+      for (const a of savedAssets) {
+        const cleaned = (a.url || "").trim();
+        if (cleaned && !list.includes(cleaned)) list.push(cleaned);
+      }
     }
-    if (mediaUrl && !list.includes(mediaUrl)) list.push(mediaUrl);
+    for (const u of mediaUrls || []) {
+      const cleaned = (u || "").trim();
+      if (cleaned && !list.includes(cleaned)) list.push(cleaned);
+    }
+    if (mediaUrl && !list.includes(mediaUrl.trim())) {
+      list.push(mediaUrl.trim());
+    }
     return list;
-  }, [mediaUrl, mediaUrls]);
+  }, [savedAssets, mediaUrl, mediaUrls]);
 
-  const previewMedia = useMemo(() => {
-    const resolved = resolvePreviewImages([...demoImages, ...attachedUrls]);
-    return resolved;
-  }, [demoImages, attachedUrls]);
+  // Xây dựng danh sách ảnh xem trước hợp nhất: ảnh đã lưu -> ảnh nháp mới thêm -> link ảnh ngoài
+  const orderedStripItems: UnifiedStripItem[] = useMemo(() => {
+    const baseItems: UnifiedStripItem[] = [];
+    const seenPreviewUrls = new Set<string>();
+
+    if (savedAssets && savedAssets.length > 0) {
+      for (const asset of savedAssets) {
+        const previewUrl = extractAssetPreviewImageUrl(asset.url);
+        if (!previewUrl || seenPreviewUrls.has(previewUrl)) continue;
+        seenPreviewUrls.add(previewUrl);
+        baseItems.push({
+          key: `saved:${asset.id}`,
+          kind: "SAVED",
+          assetId: asset.id,
+          rawUrl: asset.url,
+          previewUrl,
+          label: asset.label || "Ảnh đính kèm",
+        });
+      }
+    }
+
+    for (const draft of activeDraftItems) {
+      const previewUrl = extractAssetPreviewImageUrl(draft.url) || draft.url;
+      if (!previewUrl || seenPreviewUrls.has(previewUrl)) continue;
+      seenPreviewUrls.add(previewUrl);
+      baseItems.push({
+        key: `draft:${draft.key}`,
+        kind: "DRAFT",
+        draftKey: draft.key,
+        rawUrl: draft.url,
+        previewUrl,
+        label: draft.label || "Ảnh demo",
+      });
+    }
+
+    // Các URL ảnh bổ sung chưa nằm trong savedAssets hoặc draft (vd: ô "Ảnh / Canva Demo" đang gõ)
+    for (const raw of attachedUrls) {
+      const previewUrl = extractAssetPreviewImageUrl(raw);
+      if (!previewUrl || seenPreviewUrls.has(previewUrl)) continue;
+      seenPreviewUrls.add(previewUrl);
+      baseItems.push({
+        key: `extra:${previewUrl}`,
+        kind: "EXTRA",
+        rawUrl: raw,
+        previewUrl,
+        label: "Link ảnh",
+      });
+    }
+
+    const activeOrder = optimisticOrderKeys ?? unifiedOrderKeys;
+    if (!activeOrder || activeOrder.length === 0) {
+      return baseItems;
+    }
+
+    const byKey = new Map(baseItems.map((it) => [it.key, it]));
+    const ordered: UnifiedStripItem[] = [];
+    const placed = new Set<string>();
+    for (const k of activeOrder) {
+      const item = byKey.get(k);
+      if (item && !placed.has(k)) {
+        ordered.push(item);
+        placed.add(k);
+      }
+    }
+    for (const item of baseItems) {
+      if (!placed.has(item.key)) {
+        ordered.push(item);
+      }
+    }
+    return ordered;
+  }, [savedAssets, activeDraftItems, attachedUrls, optimisticOrderKeys, unifiedOrderKeys]);
+
+  const previewMedia = useMemo(
+    () => orderedStripItems.map((it) => it.previewUrl),
+    [orderedStripItems]
+  );
+
+  const canReorder =
+    orderedStripItems.length >= 2 &&
+    (Boolean(onUnifiedOrderKeysChange) ||
+      Boolean(onReorderSavedAssets) ||
+      activeDraftItems.length >= 2);
 
   function autoUpgradeLayoutForCount(nextTotal: number) {
     if (effectiveLayout !== "SINGLE_SQUARE") return;
@@ -169,15 +369,112 @@ export function FacebookPostPreview({
     }
   }
 
+  async function commitStripOrder(nextItems: UnifiedStripItem[]) {
+    const nextKeys = nextItems.map((it) => it.key);
+
+    // 1. Nếu có mảng draft riêng, đồng bộ thứ tự của draftItems theo thứ tự mới
+    if (activeDraftItems.length > 0) {
+      const draftOrder = nextItems
+        .filter((it) => it.kind === "DRAFT" && it.draftKey)
+        .map((it) => it.draftKey!);
+      if (draftOrder.length > 0) {
+        setDraftItemsList((prev) => {
+          const map = new Map(prev.map((d) => [d.key, d]));
+          const reordered: DraftDemoImageItem[] = [];
+          for (const dk of draftOrder) {
+            const found = map.get(dk);
+            if (found) reordered.push(found);
+          }
+          for (const d of prev) {
+            if (!draftOrder.includes(d.key)) reordered.push(d);
+          }
+          return reordered;
+        });
+      }
+    }
+
+    // 2. Nếu parent kiểm soát thứ tự hợp nhất (Khung Viết bài)
+    if (onUnifiedOrderKeysChange) {
+      onUnifiedOrderKeysChange(nextKeys);
+      return;
+    }
+
+    // 3. Nếu đang ở chế độ lưu trực tiếp (Output Check / Task Drawer)
+    if (onReorderSavedAssets) {
+      const nextSavedIds = nextItems
+        .filter((it) => it.kind === "SAVED" && it.assetId)
+        .map((it) => it.assetId!);
+      if (nextSavedIds.length >= 2) {
+        setOptimisticOrderKeys(nextKeys);
+        setReorderingAssets(true);
+        try {
+          await onReorderSavedAssets(nextSavedIds);
+        } finally {
+          setReorderingAssets(false);
+          setOptimisticOrderKeys(null);
+        }
+      }
+    }
+  }
+
+  function handleMoveItem(fromIdx: number, toIdx: number) {
+    if (!canReorder || reorderingAssets) return;
+    if (fromIdx === toIdx || toIdx < 0 || toIdx >= orderedStripItems.length) {
+      return;
+    }
+    const next = reorderArray(orderedStripItems, fromIdx, toIdx);
+    void commitStripOrder(next);
+  }
+
+  function handleSortByNameAscending() {
+    if (!canReorder || reorderingAssets) return;
+    const sorted = [...orderedStripItems].sort((a, b) =>
+      compareFileNamesNaturally(a.label, b.label)
+    );
+    void commitStripOrder(sorted);
+  }
+
+  async function handleRemoveStripItem(item: UnifiedStripItem) {
+    if (item.kind === "DRAFT" && item.draftKey) {
+      setDraftItemsList((prev) => prev.filter((d) => d.key !== item.draftKey));
+      if (onUnifiedOrderKeysChange && unifiedOrderKeys) {
+        onUnifiedOrderKeysChange(
+          unifiedOrderKeys.filter((k) => k !== item.key)
+        );
+      }
+      return;
+    }
+    if (item.kind === "SAVED" && item.assetId && onRemoveSavedAsset) {
+      setRemovingAssetId(item.assetId);
+      try {
+        await onRemoveSavedAsset(item.assetId);
+      } finally {
+        setRemovingAssetId(null);
+      }
+    }
+  }
+
   async function handleSelectDemoFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const loaded: string[] = [];
-    for (const file of Array.from(files).slice(0, 8)) {
-      if (!file.type.startsWith("image/")) continue;
+
+    // Sắp xếp theo tên file số tự nhiên tăng dần (1, 2, 3... 10; 01, 02...; A, B, C...) TRƯỚC khi nén
+    const imageFiles = Array.from(files)
+      .filter((f) => f.type.startsWith("image/"))
+      .sort((a, b) => compareFileNamesNaturally(a.name, b.name))
+      .slice(0, MAX_UPLOAD_BATCH);
+
+    if (imageFiles.length === 0) return;
+
+    const loaded: Array<{ url: string; label: string }> = [];
+    for (const file of imageFiles) {
       try {
-        loaded.push(await fileToSmallDataUrl(file));
+        const dataUrl = await fileToSmallDataUrl(file);
+        loaded.push({
+          url: dataUrl,
+          label: file.name || `Ảnh demo #${loaded.length + 1}`,
+        });
       } catch {
-        // skip invalid image
+        // Bỏ qua file ảnh lỗi định dạng
       }
     }
     if (loaded.length === 0) return;
@@ -194,7 +491,19 @@ export function FacebookPostPreview({
       return;
     }
 
-    setDemoImagesList((prev) => [...prev, ...loaded]);
+    const newDraftEntries: DraftDemoImageItem[] = loaded.map((entry) => ({
+      key: createDraftKey("file"),
+      url: entry.url,
+      label: entry.label,
+    }));
+    setDraftItemsList((prev) => [...prev, ...newDraftEntries]);
+    if (onUnifiedOrderKeysChange) {
+      const currentKeys = orderedStripItems.map((it) => it.key);
+      onUnifiedOrderKeysChange([
+        ...currentKeys,
+        ...newDraftEntries.map((d) => `draft:${d.key}`),
+      ]);
+    }
     autoUpgradeLayoutForCount(nextTotal);
   }
 
@@ -204,17 +513,42 @@ export function FacebookPostPreview({
     setExtraUrlInput("");
     setShowUrlAdd(false);
 
+    const urlLabel = (() => {
+      try {
+        const parsed = new URL(cleaned);
+        const tail = parsed.pathname.split("/").filter(Boolean).pop();
+        if (tail && tail.length <= 40 && /\.[a-z0-9]{2,5}$/i.test(tail)) {
+          return decodeURIComponent(tail);
+        }
+      } catch {
+        // ignore URL parse error
+      }
+      return "Ảnh / Thành phẩm bài viết";
+    })();
+
     if (onPersistNewImages) {
       setSavingDemoImages(true);
       try {
-        await onPersistNewImages([cleaned]);
+        await onPersistNewImages([{ url: cleaned, label: urlLabel }]);
+        autoUpgradeLayoutForCount(previewMedia.length + 1);
       } finally {
         setSavingDemoImages(false);
       }
       return;
     }
 
-    setDemoImagesList((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]));
+    if (activeDraftItems.some((d) => d.url === cleaned)) return;
+    const newEntry: DraftDemoImageItem = {
+      key: createDraftKey("url"),
+      url: cleaned,
+      label: urlLabel,
+    };
+    setDraftItemsList((prev) => [...prev, newEntry]);
+    if (onUnifiedOrderKeysChange) {
+      const currentKeys = orderedStripItems.map((it) => it.key);
+      onUnifiedOrderKeysChange([...currentKeys, `draft:${newEntry.key}`]);
+    }
+    autoUpgradeLayoutForCount(previewMedia.length + 1);
   }
 
   const safeCaption = caption.trim();
@@ -274,9 +608,14 @@ export function FacebookPostPreview({
       {/* Thanh công cụ ảnh demo + tùy chọn kiểu hiển thị */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <label className="inline-flex items-center gap-1 rounded-lg border border-[#DECBB8] bg-white hover:bg-[#F5ECE2] px-2 py-1 text-[11px] font-bold text-[#8A4624] cursor-pointer">
+          <label
+            title="Chọn nhiều ảnh cùng lúc — hệ thống tự xếp theo tên file tăng dần (1, 2, 3... 10)"
+            className="inline-flex items-center gap-1 rounded-lg border border-[#DECBB8] bg-white hover:bg-[#F5ECE2] px-2 py-1 text-[11px] font-bold text-[#8A4624] cursor-pointer"
+          >
             <ImagePlus className="w-3.5 h-3.5" />
-            {savingDemoImages ? "Đang lưu ảnh..." : `Ảnh demo (${previewMedia.length})`}
+            {savingDemoImages
+              ? "Đang lưu ảnh..."
+              : `Ảnh demo (${previewMedia.length})`}
             <input
               type="file"
               multiple
@@ -396,48 +735,214 @@ export function FacebookPostPreview({
         </div>
       )}
 
-      {demoImages.length > 0 && (
-        <div className="space-y-1">
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {demoImages.map((imgSrc, i) => {
-              const resolvedThumb = extractAssetPreviewImageUrl(imgSrc) || imgSrc;
+      {/* Dải ảnh thu nhỏ hợp nhất: đánh số #1, #2, #3... + kéo thả + nút ◀ ▶ + sắp tên A→Z */}
+      {orderedStripItems.length > 0 && (
+        <div className="rounded-xl border border-[#E6DDD2] bg-white/85 px-2.5 py-2 space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10.5px]">
+            <div className="flex items-center gap-1.5 text-[#6D5A4B] font-semibold">
+              <GripVertical className="w-3 h-3 text-[#A65D37] shrink-0" />
+              <span>
+                Thứ tự ảnh ({orderedStripItems.length})
+                {canReorder
+                  ? " • Kéo thả hoặc bấm ◀ ▶ để đổi vị trí"
+                  : " • Up nhiều ảnh sẽ tự xếp theo tên tăng dần"}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              {reorderingAssets && (
+                <span className="text-[10px] font-bold text-[#A65D37]">
+                  Đang lưu thứ tự...
+                </span>
+              )}
+              {canReorder && (
+                <button
+                  type="button"
+                  disabled={reorderingAssets}
+                  onClick={handleSortByNameAscending}
+                  title="Tự động sắp xếp lại toàn bộ ảnh theo tên file tăng dần (1, 2, 3... 10)"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#DECBB8] bg-[#FAF6F1] hover:bg-[#F3E8DC] disabled:opacity-50 px-1.5 py-0.5 text-[10px] font-bold text-[#7D4524] cursor-pointer transition"
+                >
+                  <ArrowUpDown className="w-2.5 h-2.5" />
+                  Tên A→Z
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            data-testid="preview-sortable-strip"
+            className="flex items-stretch gap-2 overflow-x-auto pb-1 pt-1 px-0.5"
+          >
+            {orderedStripItems.map((item, i) => {
+              const isDragging = draggingKey === item.key;
+              const isDragOver =
+                dragOverKey === item.key && draggingKey !== item.key;
+              const canRemove =
+                item.kind === "DRAFT" ||
+                (item.kind === "SAVED" && Boolean(onRemoveSavedAsset));
+              const isRemoving =
+                item.kind === "SAVED" &&
+                Boolean(item.assetId) &&
+                removingAssetId === item.assetId;
+              const shortLabel = shortenFileLabel(item.label);
+
               return (
-                <div key={`${imgSrc.slice(0, 32)}-${i}`} className="relative shrink-0">
+                <div
+                  key={item.key}
+                  data-testid={`preview-strip-item-${i + 1}`}
+                  data-asset-label={item.label}
+                  draggable={canReorder && !reorderingAssets}
+                  onDragStart={(e) => {
+                    if (!canReorder || reorderingAssets) return;
+                    setDraggingKey(item.key);
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", item.key);
+                  }}
+                  onDragOver={(e) => {
+                    if (!canReorder || !draggingKey || draggingKey === item.key) {
+                      return;
+                    }
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = "move";
+                    if (dragOverKey !== item.key) {
+                      setDragOverKey(item.key);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverKey === item.key) {
+                      setDragOverKey(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const sourceKey =
+                      draggingKey || e.dataTransfer.getData("text/plain");
+                    setDraggingKey(null);
+                    setDragOverKey(null);
+                    if (!sourceKey || sourceKey === item.key) return;
+                    const fromIdx = orderedStripItems.findIndex(
+                      (x) => x.key === sourceKey
+                    );
+                    if (fromIdx >= 0 && fromIdx !== i) {
+                      handleMoveItem(fromIdx, i);
+                    }
+                  }}
+                  onDragEnd={() => {
+                    setDraggingKey(null);
+                    setDragOverKey(null);
+                  }}
+                  title={`#${i + 1} • ${item.label}${
+                    canReorder ? " (Kéo thả để đổi vị trí)" : ""
+                  }`}
+                  className={`relative w-[72px] shrink-0 rounded-xl border p-1 transition select-none ${
+                    canReorder
+                      ? "cursor-grab active:cursor-grabbing"
+                      : ""
+                  } ${
+                    isDragOver
+                      ? "border-[#A65D37] bg-[#F5ECE2] ring-2 ring-[#A65D37]/60 scale-[1.03]"
+                      : item.kind === "DRAFT"
+                        ? "border-amber-300 bg-amber-50/60"
+                        : "border-[#E4D8CA] bg-white"
+                  } ${isDragging ? "opacity-45" : ""} ${
+                    isRemoving ? "opacity-50 pointer-events-none" : ""
+                  }`}
+                >
+                  {/* Huy hiệu số thứ tự #1, #2, #3... */}
+                  <span
+                    className={`absolute -top-1.5 -left-1.5 z-10 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-black flex items-center justify-center shadow-xs ${
+                      i === 0
+                        ? "bg-[#1E1611] text-amber-300"
+                        : "bg-white text-[#1E1611] border border-[#DECBB8]"
+                    }`}
+                  >
+                    {i + 1}
+                  </span>
+
+                  {/* Nút gỡ ảnh */}
+                  {canRemove && (
+                    <button
+                      type="button"
+                      disabled={isRemoving}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleRemoveStripItem(item);
+                      }}
+                      className="absolute -top-1.5 -right-1.5 z-10 w-4 h-4 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center cursor-pointer shadow-xs"
+                      title={`Gỡ ảnh #${i + 1}`}
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
+
+                  {/* Ảnh thu nhỏ — bấm để phóng to */}
                   <button
                     type="button"
-                    onClick={() => {
-                      const foundIdx = previewMedia.indexOf(resolvedThumb);
-                      setLightboxIndex(foundIdx >= 0 ? foundIdx : 0);
-                    }}
-                    title="Bấm để phóng to ảnh"
-                    className="block rounded-lg overflow-hidden cursor-zoom-in"
+                    onClick={() => setLightboxIndex(i)}
+                    title={`Bấm để phóng to #${i + 1} (${item.label})`}
+                    className="block w-full rounded-lg overflow-hidden cursor-zoom-in bg-slate-100"
                   >
                     <Image
-                      src={resolvedThumb}
-                      alt={`Demo ${i + 1}`}
-                      width={44}
-                      height={44}
+                      src={item.previewUrl}
+                      alt={item.label || `Demo ${i + 1}`}
+                      width={64}
+                      height={52}
                       unoptimized
-                      className="w-11 h-11 rounded-lg object-cover border border-[#DECBB8] hover:border-[#8A4624] transition"
+                      draggable={false}
+                      className="w-full h-[50px] object-cover hover:opacity-90 transition"
                     />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDemoImagesList((prev) => prev.filter((_, idx) => idx !== i))
-                    }
-                    className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
-                    title="Gỡ ảnh demo"
-                  >
-                    <X className="w-2.5 h-2.5" />
-                  </button>
+
+                  {/* Tên file + nút dịch trái/phải */}
+                  <div className="mt-1 flex items-center justify-between gap-0.5">
+                    {canReorder ? (
+                      <button
+                        type="button"
+                        disabled={i === 0 || reorderingAssets}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMoveItem(i, i - 1);
+                        }}
+                        title="Đưa ảnh sang trái (lên trước)"
+                        aria-label={`Đưa ảnh ${i + 1} sang trái`}
+                        className="w-4 h-4 rounded hover:bg-[#EFE4D7] disabled:opacity-25 text-[#6D5A4B] flex items-center justify-center cursor-pointer disabled:cursor-default shrink-0"
+                      >
+                        <ChevronLeft className="w-3 h-3" />
+                      </button>
+                    ) : null}
+
+                    <span className="flex-1 min-w-0 text-center text-[9.5px] font-semibold text-slate-600 truncate">
+                      {shortLabel}
+                    </span>
+
+                    {canReorder ? (
+                      <button
+                        type="button"
+                        disabled={
+                          i === orderedStripItems.length - 1 || reorderingAssets
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleMoveItem(i, i + 1);
+                        }}
+                        title="Đưa ảnh sang phải (ra sau)"
+                        aria-label={`Đưa ảnh ${i + 1} sang phải`}
+                        className="w-4 h-4 rounded hover:bg-[#EFE4D7] disabled:opacity-25 text-[#6D5A4B] flex items-center justify-center cursor-pointer disabled:cursor-default shrink-0"
+                      >
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
               );
             })}
           </div>
-          {onDemoImagesChange && !onPersistNewImages && (
+
+          {activeDraftItems.length > 0 && !onPersistNewImages && (
             <p className="text-[10.5px] font-medium text-[#8A4624]">
-              ✨ {demoImages.length} ảnh mới thêm sẽ tự động lưu &amp; đồng bộ sang phần Output Check khi bấm <strong>Lưu nháp</strong> hoặc <strong>Gửi Leader duyệt</strong>.
+              ✨ {activeDraftItems.length} ảnh mới thêm (viền vàng) sẽ tự động lưu đúng thứ tự #1→#{orderedStripItems.length} &amp; đồng bộ sang phần Output Check khi bấm{" "}
+              <strong>Lưu nháp</strong> hoặc <strong>Gửi Leader duyệt</strong>.
             </p>
           )}
         </div>

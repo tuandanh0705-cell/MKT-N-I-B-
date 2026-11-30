@@ -134,15 +134,61 @@ export interface AnalyzedTaskOutput {
   unitLabel: string;
 }
 
-function sortAssetsNewestFirst(list: AssetLinkItem[]): AssetLinkItem[] {
-  return [...list].sort((a, b) => {
-    const aTime = new Date(a.createdAt).getTime();
-    const bTime = new Date(b.createdAt).getTime();
-    if (!Number.isNaN(aTime) && !Number.isNaN(bTime) && bTime !== aTime) {
-      return bTime - aTime;
-    }
-    return (b.version || 0) - (a.version || 0);
-  });
+const NATURAL_FILENAME_COLLATOR = new Intl.Collator("vi", {
+  numeric: true,
+  sensitivity: "base",
+});
+
+/**
+ * So sánh tên file / nhãn ảnh theo thứ tự số tự nhiên tăng dần:
+ * 1.png < 2.png < 3.png < 10.png, 01-bia.jpg < 02-noi-dung.jpg, anh 1 < anh 2 < anh 10.
+ */
+export function compareFileNamesNaturally(aName: string, bName: string): number {
+  const cleanA = (aName || "").trim();
+  const cleanB = (bName || "").trim();
+  const baseA = cleanA.replace(/\.[^.]+$/, "");
+  const baseB = cleanB.replace(/\.[^.]+$/, "");
+  const baseCmp = NATURAL_FILENAME_COLLATOR.compare(baseA, baseB);
+  if (baseCmp !== 0) return baseCmp;
+  return NATURAL_FILENAME_COLLATOR.compare(cleanA, cleanB);
+}
+
+const PREVIEW_KIND_PRIORITY: Record<string, number> = {
+  FINAL: 0,
+  DEMO: 1,
+  PUBLISHED_LINK: 2,
+  BRIEF_REF: 3,
+};
+
+export function compareAssetsInOrder(
+  a: Pick<AssetLinkItem, "sortOrder" | "kind" | "createdAt" | "version">,
+  b: Pick<AssetLinkItem, "sortOrder" | "kind" | "createdAt" | "version">
+): number {
+  const aHasSort =
+    typeof a.sortOrder === "number" && Number.isFinite(a.sortOrder);
+  const bHasSort =
+    typeof b.sortOrder === "number" && Number.isFinite(b.sortOrder);
+  if (aHasSort && bHasSort && a.sortOrder !== b.sortOrder) {
+    return (a.sortOrder as number) - (b.sortOrder as number);
+  }
+  if (aHasSort !== bHasSort) {
+    return aHasSort ? -1 : 1;
+  }
+
+  const kindDiff =
+    (PREVIEW_KIND_PRIORITY[a.kind] ?? 9) - (PREVIEW_KIND_PRIORITY[b.kind] ?? 9);
+  if (kindDiff !== 0) return kindDiff;
+
+  const aTime = new Date(a.createdAt).getTime();
+  const bTime = new Date(b.createdAt).getTime();
+  if (!Number.isNaN(aTime) && !Number.isNaN(bTime) && aTime !== bTime) {
+    return aTime - bTime;
+  }
+  return (a.version || 0) - (b.version || 0);
+}
+
+export function sortAssetsForDisplay(list: AssetLinkItem[]): AssetLinkItem[] {
+  return [...list].sort(compareAssetsInOrder);
 }
 
 function isBriefAssetPostVisual(
@@ -160,70 +206,68 @@ function isBriefAssetPostVisual(
 }
 
 /**
+ * Nguồn chuẩn duy nhất lấy danh sách AssetLink xem trước cho bài viết/output theo đúng thứ tự.
+ * Tôn trọng `sortOrder` (kéo thả tùy chỉnh) trên mọi loại asset; nếu chưa có `sortOrder` thì giữ đúng
+ * thứ tự upload tăng dần (`createdAt ASC`, `version ASC`), ưu tiên FINAL → DEMO → PUBLISHED_LINK → BRIEF_REF.
+ */
+export function getTaskPreviewAssets(
+  task: Pick<TaskItem, "assets" | "taskType" | "isMediaOrder"> | null | undefined
+): AssetLinkItem[] {
+  if (!task || !Array.isArray(task.assets) || task.assets.length === 0) {
+    return [];
+  }
+  const category = getTaskOutputCategory(task.taskType);
+  const primaryCandidates: AssetLinkItem[] = [];
+  const remainingBriefAssets: AssetLinkItem[] = [];
+
+  for (const a of task.assets) {
+    if (
+      a.kind === "FINAL" ||
+      a.kind === "DEMO" ||
+      a.kind === "PUBLISHED_LINK" ||
+      isBriefAssetPostVisual(a, category, task.isMediaOrder)
+    ) {
+      primaryCandidates.push(a);
+    } else if (a.kind === "BRIEF_REF") {
+      remainingBriefAssets.push(a);
+    }
+  }
+
+  const orderedPrimary = sortAssetsForDisplay(primaryCandidates);
+  const result: AssetLinkItem[] = [];
+  const seen = new Set<string>();
+  for (const a of orderedPrimary) {
+    const cleaned = (a.url || "").trim();
+    if (!cleaned || seen.has(cleaned)) continue;
+    seen.add(cleaned);
+    result.push(a);
+  }
+
+  const hasAnyPreviewImage = result.some(
+    (a) => extractAssetPreviewImageUrl(a.url) !== null
+  );
+  if (!hasAnyPreviewImage && remainingBriefAssets.length > 0) {
+    for (const a of sortAssetsForDisplay(remainingBriefAssets)) {
+      const cleaned = (a.url || "").trim();
+      if (!cleaned || seen.has(cleaned)) continue;
+      if (extractAssetPreviewImageUrl(cleaned)) {
+        seen.add(cleaned);
+        result.push(a);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
  * Nguồn chuẩn duy nhất lấy danh sách URL media xem trước cho bài viết/output.
  * Đảm bảo đồng bộ 100% số lượng & thứ tự ảnh giữa Khung Viết bài, Output Check và Task Drawer.
  */
 export function getTaskPreviewMediaUrls(
   task: Pick<TaskItem, "assets" | "taskType" | "isMediaOrder"> | null | undefined
 ): string[] {
-  if (!task || !Array.isArray(task.assets) || task.assets.length === 0) {
-    return [];
-  }
-  const category = getTaskOutputCategory(task.taskType);
-  const assets = task.assets;
-
-  const finalAssets = sortAssetsNewestFirst(
-    assets.filter((a) => a.kind === "FINAL")
-  );
-  const demoAssets = sortAssetsNewestFirst(
-    assets.filter((a) => a.kind === "DEMO")
-  );
-  const publishedAssets = sortAssetsNewestFirst(
-    assets.filter((a) => a.kind === "PUBLISHED_LINK")
-  );
-  const promotedBriefAssets = sortAssetsNewestFirst(
-    assets.filter((a) => isBriefAssetPostVisual(a, category, task.isMediaOrder))
-  );
-  const remainingBriefAssets = sortAssetsNewestFirst(
-    assets.filter(
-      (a) =>
-        a.kind === "BRIEF_REF" &&
-        !isBriefAssetPostVisual(a, category, task.isMediaOrder)
-    )
-  );
-
-  // Ưu tiên: FINAL -> DEMO -> PUBLISHED_LINK -> BRIEF_REF bài viết;
-  // nếu chưa có ảnh nào trong nhóm trên, fallback nhẹ sang BRIEF_REF có link ảnh (nếu có).
-  const ordered = [
-    ...finalAssets,
-    ...demoAssets,
-    ...publishedAssets,
-    ...promotedBriefAssets,
-  ];
-  const primaryUrls: string[] = [];
-  const seen = new Set<string>();
-  for (const a of ordered) {
-    const cleaned = (a.url || "").trim();
-    if (!cleaned || seen.has(cleaned)) continue;
-    seen.add(cleaned);
-    primaryUrls.push(cleaned);
-  }
-
-  const hasAnyPreviewImage = primaryUrls.some(
-    (u) => extractAssetPreviewImageUrl(u) !== null
-  );
-  if (!hasAnyPreviewImage && remainingBriefAssets.length > 0) {
-    for (const a of remainingBriefAssets) {
-      const cleaned = (a.url || "").trim();
-      if (!cleaned || seen.has(cleaned)) continue;
-      if (extractAssetPreviewImageUrl(cleaned)) {
-        seen.add(cleaned);
-        primaryUrls.push(cleaned);
-      }
-    }
-  }
-
-  return primaryUrls;
+  return getTaskPreviewAssets(task).map((a) => a.url.trim());
 }
 
 /** Phân tích toàn diện sản phẩm đầu ra (caption, asset demo/final/đã đăng, ảnh xem trước). */
@@ -233,31 +277,31 @@ export function analyzeTaskOutputs(task: TaskItem): AnalyzedTaskOutput {
   const description = (task.description || "").trim();
   const assets = task.assets ?? [];
 
-  const finalAssets = sortAssetsNewestFirst(
+  const finalAssets = sortAssetsForDisplay(
     assets.filter((a) => a.kind === "FINAL")
   );
-  const publishedAssets = sortAssetsNewestFirst(
+  const publishedAssets = sortAssetsForDisplay(
     assets.filter((a) => a.kind === "PUBLISHED_LINK")
   );
-  const demoAssets = sortAssetsNewestFirst(
+  const demoAssets = sortAssetsForDisplay(
     assets.filter((a) => a.kind === "DEMO")
   );
-  const promotedBriefAssets = sortAssetsNewestFirst(
+  const promotedBriefAssets = sortAssetsForDisplay(
     assets.filter((a) => isBriefAssetPostVisual(a, category, task.isMediaOrder))
   );
-  const briefRefAssets = sortAssetsNewestFirst(
+  const briefRefAssets = sortAssetsForDisplay(
     assets.filter(
       (a) =>
         a.kind === "BRIEF_REF" &&
         !isBriefAssetPostVisual(a, category, task.isMediaOrder)
     )
   );
-  const deliverableAssets = [
+  const deliverableAssets = sortAssetsForDisplay([
     ...finalAssets,
     ...demoAssets,
     ...publishedAssets,
     ...promotedBriefAssets,
-  ];
+  ]);
 
   const seenPreviewUrls = new Set<string>();
   const imagePreviews: Array<{ asset: AssetLinkItem; previewUrl: string }> = [];

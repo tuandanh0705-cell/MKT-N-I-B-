@@ -29,6 +29,7 @@ import {
   OUTPUT_CATEGORY_META,
   analyzeTaskOutputs,
   getAssetDomainLabel,
+  getTaskPreviewAssets,
   getTaskPreviewMediaUrls,
 } from "@/lib/output-helpers";
 import type {
@@ -173,6 +174,7 @@ function OutputInspectorInner({
   const { showToast } = useToast();
   const analyzed = analyzeTaskOutputs(task);
   const categoryMeta = OUTPUT_CATEGORY_META[analyzed.category];
+  const previewAssets = getTaskPreviewAssets(task);
   const previewMediaUrls = getTaskPreviewMediaUrls(task);
 
   const defaultTab: "CONTENT" | "MEDIA" | "FB_PREVIEW" =
@@ -214,20 +216,29 @@ function OutputInspectorInner({
     }
   }
 
-  async function handlePersistPreviewImages(urls: string[]) {
-    const cleaned = urls.map((u) => u.trim()).filter(Boolean);
+  async function handlePersistPreviewImages(
+    items: Array<{ url: string; label: string }>
+  ) {
+    const cleaned = items
+      .map((item) => ({
+        url: item.url.trim(),
+        label: item.label.trim(),
+      }))
+      .filter((item) => Boolean(item.url));
     if (cleaned.length === 0) return;
     try {
       const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          newAssets: cleaned.map((url, idx) => ({
+          newAssets: cleaned.map((item, idx) => ({
             kind: "DEMO",
-            label: url.startsWith("data:image/")
-              ? `Ảnh demo bài viết #${idx + 1}`
-              : "Ảnh / Thành phẩm bài viết",
-            url,
+            label:
+              item.label ||
+              (item.url.startsWith("data:image/")
+                ? `Ảnh demo bài viết #${idx + 1}`
+                : "Ảnh / Thành phẩm bài viết"),
+            url: item.url,
           })),
         }),
       });
@@ -239,9 +250,52 @@ function OutputInspectorInner({
       if (data.task) {
         onUpdated(data.task as TaskItem);
       }
-      showToast(`Đã lưu & đồng bộ ${cleaned.length} ảnh vào bài viết.`);
+      showToast(`Đã lưu & đồng bộ ${cleaned.length} ảnh đúng thứ tự vào bài viết.`);
     } catch {
       showToast("Lỗi kết nối khi lưu ảnh demo.", "error");
+    }
+  }
+
+  async function handleReorderPreviewAssets(orderedAssetIds: string[]) {
+    if (orderedAssetIds.length < 2) return;
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reorderAssetIds: orderedAssetIds }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không cập nhật được thứ tự ảnh.", "error");
+        return;
+      }
+      if (data.task) {
+        onUpdated(data.task as TaskItem);
+      }
+      showToast("Đã đồng bộ thứ tự ảnh mới.");
+    } catch {
+      showToast("Lỗi kết nối khi cập nhật thứ tự ảnh.", "error");
+    }
+  }
+
+  async function handleRemovePreviewAsset(assetId: string) {
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deleteAssetId: assetId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không gỡ được ảnh đính kèm.", "error");
+        return;
+      }
+      if (data.task) {
+        onUpdated(data.task as TaskItem);
+      }
+      showToast("Đã gỡ ảnh đính kèm.");
+    } catch {
+      showToast("Lỗi kết nối khi gỡ ảnh đính kèm.", "error");
     }
   }
 
@@ -665,7 +719,10 @@ function OutputInspectorInner({
                 onChangeLayout={(nextLayout) => {
                   void handleSyncPreviewLayout(nextLayout);
                 }}
+                savedAssets={previewAssets}
                 onPersistNewImages={handlePersistPreviewImages}
+                onReorderSavedAssets={handleReorderPreviewAssets}
+                onRemoveSavedAsset={handleRemovePreviewAsset}
                 mediaUrl={previewMediaUrls[0] || null}
                 mediaUrls={previewMediaUrls}
                 title={task.title}
