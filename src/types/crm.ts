@@ -164,6 +164,9 @@ export interface TaskItem {
   lastAiQcJson?: unknown;
   lastAiQcAt?: string | Date | null;
   deletedAt?: string | Date | null;
+  archivedAt?: string | Date | null;
+  archivedById?: string | null;
+  archivedBy?: { id: string; name: string } | null;
   createdAt: string | Date;
   project: {
     id: string;

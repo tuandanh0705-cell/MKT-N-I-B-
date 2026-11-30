@@ -74,6 +74,7 @@ export async function runScheduledReminder(
       const dueTasks = await prisma.task.findMany({
         where: {
           deletedAt: null,
+          archivedAt: null,
           AND: [
             {
               OR: [
@@ -142,6 +143,7 @@ export async function runScheduledReminder(
     const pendingContent = await prisma.task.findMany({
       where: {
         deletedAt: null,
+        archivedAt: null,
         status: { in: ["IN_PROGRESS", "REVISION_NEEDED", "DRAFT"] },
         scheduledPublishAt: { lte: tomorrowEnd },
         OR: [{ assigneeId: { not: null } }, { assignees: { some: {} } }],
@@ -211,6 +213,7 @@ export async function runScheduledReminder(
     const waitingTasks = await prisma.task.findMany({
       where: {
         deletedAt: null,
+        archivedAt: null,
         status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] },
       },
       include: {
@@ -276,6 +279,7 @@ export async function runScheduledReminder(
     const dueMediaToday = await prisma.task.findMany({
       where: {
         deletedAt: null,
+        archivedAt: null,
         isMediaOrder: true,
         status: { in: ["IN_PROGRESS", "REVISION_NEEDED"] },
         dueAt: { lte: todayEnd },

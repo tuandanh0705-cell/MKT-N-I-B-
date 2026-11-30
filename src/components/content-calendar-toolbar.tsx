@@ -1,8 +1,10 @@
 "use client";
 
 import {
+  Archive,
   ArrowDownUp,
   ClipboardPaste,
+  EyeOff,
   PenLine,
   Plus,
   Search,
@@ -39,6 +41,16 @@ interface ContentCalendarToolbarProps {
   onToggleSelectAllDelete: () => void;
   onRequestDeleteSelected: () => void;
   onExitDeleteMode: () => void;
+  archiveMode: boolean;
+  onToggleArchiveMode: () => void;
+  selectedArchiveCount: number;
+  archivableCount: number;
+  archiving: boolean;
+  onToggleSelectAllArchive: () => void;
+  onRequestArchiveSelected: () => void;
+  onExitArchiveMode: () => void;
+  archivedCount: number;
+  onOpenArchiveModal: () => void;
   pasteOpen: boolean;
   onTogglePasteOpen: () => void;
   pasteRaw: string;
@@ -76,6 +88,16 @@ export function ContentCalendarToolbar({
   onToggleSelectAllDelete,
   onRequestDeleteSelected,
   onExitDeleteMode,
+  archiveMode,
+  onToggleArchiveMode,
+  selectedArchiveCount,
+  archivableCount,
+  archiving,
+  onToggleSelectAllArchive,
+  onRequestArchiveSelected,
+  onExitArchiveMode,
+  archivedCount,
+  onOpenArchiveModal,
   pasteOpen,
   onTogglePasteOpen,
   pasteRaw,
@@ -108,6 +130,38 @@ export function ContentCalendarToolbar({
               Tùy chỉnh Option
             </button>
           )}
+          <button
+            type="button"
+            data-testid="toggle-archive-mode-btn"
+            onClick={onToggleArchiveMode}
+            className={`rounded-xl border px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              archiveMode
+                ? "border-amber-600 bg-amber-600 text-white shadow-xs"
+                : "border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900"
+            }`}
+          >
+            <EyeOff className="w-3.5 h-3.5" />
+            {archiveMode ? "Đang bật Chế độ ẩn" : "Chế độ ẩn"}
+          </button>
+          <button
+            type="button"
+            data-testid="open-content-archive-btn"
+            onClick={onOpenArchiveModal}
+            title="Mở Kho lưu trữ riêng chứa các bài viết đã ẩn"
+            className="rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+          >
+            <Archive className="w-3.5 h-3.5 text-slate-600" />
+            <span>Kho lưu trữ</span>
+            <span
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
+                archivedCount > 0
+                  ? "bg-amber-500 text-white"
+                  : "bg-slate-200 text-slate-600"
+              }`}
+            >
+              {archivedCount}
+            </span>
+          </button>
           <button
             type="button"
             onClick={onToggleDeleteMode}
@@ -146,6 +200,56 @@ export function ContentCalendarToolbar({
           </button>
         </div>
       </div>
+
+      {archiveMode && (
+        <div
+          data-testid="archive-mode-banner"
+          className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-amber-950 font-semibold">
+            <EyeOff className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>
+              Chế độ ẩn đang bật — Đã chọn{" "}
+              <strong>{selectedArchiveCount}</strong> / {archivableCount} bài{" "}
+              <span className="font-normal text-amber-800">
+                (bài ẩn sẽ cất gọn vào Kho lưu trữ riêng, không bị xóa)
+              </span>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {archivableCount > 0 && (
+              <button
+                type="button"
+                onClick={onToggleSelectAllArchive}
+                className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+              >
+                {selectedArchiveCount === archivableCount
+                  ? "Bỏ chọn hết"
+                  : "Chọn tất cả"}
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="archive-selected-btn"
+              disabled={selectedArchiveCount === 0 || archiving}
+              onClick={onRequestArchiveSelected}
+              className="rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <EyeOff className="w-3 h-3" />
+              {archiving
+                ? "Đang ẩn..."
+                : `Ẩn đã chọn (${selectedArchiveCount})`}
+            </button>
+            <button
+              type="button"
+              onClick={onExitArchiveMode}
+              className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+            >
+              Thoát
+            </button>
+          </div>
+        </div>
+      )}
 
       {deleteMode && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">

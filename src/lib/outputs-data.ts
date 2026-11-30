@@ -25,10 +25,11 @@ export async function getOutputsWorkspaceData(user: AuthUser) {
   const [rawTasks, projects, users, aiConfig] = await Promise.all([
     prisma.task.findMany({
       where: isLeader
-        ? { deletedAt: null }
+        ? { deletedAt: null, archivedAt: null }
         : isMediaProduction
           ? {
               deletedAt: null,
+              archivedAt: null,
               dailyKpiKey: null,
               OR: [
                 { assigneeId: user.id },
@@ -38,6 +39,7 @@ export async function getOutputsWorkspaceData(user: AuthUser) {
             }
           : {
               deletedAt: null,
+              archivedAt: null,
               OR: [
                 { assigneeId: user.id },
                 { assignees: { some: { userId: user.id } } },

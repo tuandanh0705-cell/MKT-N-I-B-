@@ -64,6 +64,7 @@ interface ProjectWorkspaceProps {
   project: SimpleProject;
   membersLabel: string[];
   initialTasks: TaskItem[];
+  initialArchivedCount?: number;
   allAccessibleProjects: SimpleProject[];
   users: SimpleUser[];
   capacity: CapacityItem[];
@@ -88,6 +89,7 @@ export function ProjectWorkspace({
   project: initialProject,
   membersLabel,
   initialTasks,
+  initialArchivedCount = 0,
   allAccessibleProjects,
   users,
   capacity,
@@ -134,6 +136,8 @@ export function ProjectWorkspace({
     setPrevInitialTasks(initialTasks);
     setTasks(initialTasks);
   }
+  const [archivedCount, setArchivedCount] = useState<number>(initialArchivedCount);
+  const [archiveSyncTick, setArchiveSyncTick] = useState(0);
 
   const [aiConfig, setAiConfig] = useState<GeminiConfigInfo>(initialAiConfig);
   const [aiModalTab, setAiModalTab] = useState<AiAndStandardsTab | null>(null);
@@ -220,10 +224,11 @@ export function ProjectWorkspace({
     () =>
       tasks.filter(
         (t) =>
-          isContentTaskItem(t) ||
-          (!t.isMediaOrder &&
-            t.taskType !== "ADS_CAMPAIGN" &&
-            t.taskType !== "WEB_SEO")
+          !t.archivedAt &&
+          (isContentTaskItem(t) ||
+            (!t.isMediaOrder &&
+              t.taskType !== "ADS_CAMPAIGN" &&
+              t.taskType !== "WEB_SEO"))
       ).length,
     [tasks]
   );
@@ -260,10 +265,30 @@ export function ProjectWorkspace({
 
   function handleTaskUpdated(updated: TaskItem) {
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    if (updated.archivedAt) {
+      setArchiveSyncTick((c) => c + 1);
+    }
   }
 
   function handleTaskDeleted(deletedId: string) {
     setTasks((prev) => prev.filter((t) => t.id !== deletedId));
+  }
+
+  function handleTasksArchived(archivedIds: string[]) {
+    if (archivedIds.length === 0) return;
+    const idSet = new Set(archivedIds);
+    setTasks((prev) => prev.filter((t) => !idSet.has(t.id)));
+    setArchivedCount((c) => c + archivedIds.length);
+  }
+
+  function handleTasksRestoredFromArchive(restoredTasks: TaskItem[]) {
+    if (restoredTasks.length === 0) return;
+    setTasks((prev) => {
+      const existingIds = new Set(prev.map((t) => t.id));
+      const fresh = restoredTasks.filter((t) => !existingIds.has(t.id));
+      return [...fresh, ...prev];
+    });
+    setArchivedCount((c) => Math.max(0, c - restoredTasks.length));
   }
 
   async function handleAppendProjectOption(
@@ -380,12 +405,16 @@ export function ProjectWorkspace({
     savedTask: TaskItem,
     matrixIdeaId?: string | null
   ) {
-    setTasks((prev) => {
-      const exists = prev.some((t) => t.id === savedTask.id);
-      return exists
-        ? prev.map((t) => (t.id === savedTask.id ? savedTask : t))
-        : [savedTask, ...prev];
-    });
+    if (savedTask.archivedAt) {
+      setArchiveSyncTick((c) => c + 1);
+    } else {
+      setTasks((prev) => {
+        const exists = prev.some((t) => t.id === savedTask.id);
+        return exists
+          ? prev.map((t) => (t.id === savedTask.id ? savedTask : t))
+          : [savedTask, ...prev];
+      });
+    }
     setContentEditorTask(savedTask);
 
     if (matrixIdeaId) {
@@ -762,7 +791,7 @@ export function ProjectWorkspace({
       {/* View 3: Lịch Đăng Bài dạng Lịch Tháng / Tuần */}
       {viewMode === "CALENDAR" && (
         <ProjectPublishCalendarPanel
-          tasks={tasks}
+          tasks={tasks.filter((t) => !t.archivedAt)}
           channelSuggestions={mergedChannelSuggestions}
           currentUserId={currentUserId}
           currentUserRole={currentUserRole}
@@ -828,7 +857,10 @@ export function ProjectWorkspace({
       {viewMode === "CONTENT_CALENDAR" && (
         <ProjectContentCalendarPanel
           project={project}
-          tasks={tasks}
+          tasks={tasks.filter((t) => !t.archivedAt)}
+          archivedCount={archivedCount}
+          archiveSyncTick={archiveSyncTick}
+          onArchivedCountSync={setArchivedCount}
           users={users}
           channelSuggestions={mergedChannelSuggestions}
           currentUserId={currentUserId}
@@ -841,6 +873,8 @@ export function ProjectWorkspace({
           }}
           onTaskUpdated={handleTaskUpdated}
           onTaskDeleted={handleTaskDeleted}
+          onTasksArchived={handleTasksArchived}
+          onTasksRestoredFromArchive={handleTasksRestoredFromArchive}
           onTasksAdded={(added) =>
             setTasks((prev) => [...added, ...prev])
           }

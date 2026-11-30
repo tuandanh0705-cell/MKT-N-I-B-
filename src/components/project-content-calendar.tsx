@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
+import { ContentArchiveModal } from "@/components/content-archive-modal";
 import { ContentCalendarMobileCard } from "@/components/content-calendar-mobile-card";
 import { ContentCalendarRow } from "@/components/content-calendar-row";
 import {
@@ -35,6 +36,9 @@ import type { UserRole } from "@/generated/prisma/client";
 export function ProjectContentCalendarPanel({
   project,
   tasks,
+  archivedCount = 0,
+  archiveSyncTick = 0,
+  onArchivedCountSync,
   users,
   channelSuggestions,
   currentUserId,
@@ -43,6 +47,8 @@ export function ProjectContentCalendarPanel({
   onOpenEditor,
   onTaskUpdated,
   onTaskDeleted,
+  onTasksArchived,
+  onTasksRestoredFromArchive,
   onTasksAdded,
   onTasksReordered,
   onRequestMediaOrder,
@@ -51,6 +57,9 @@ export function ProjectContentCalendarPanel({
 }: {
   project: SimpleProject;
   tasks: TaskItem[];
+  archivedCount?: number;
+  archiveSyncTick?: number;
+  onArchivedCountSync?: (count: number) => void;
   users: SimpleUser[];
   channelSuggestions?: ProjectChannelSuggestions | null;
   currentUserId: string;
@@ -59,6 +68,8 @@ export function ProjectContentCalendarPanel({
   onOpenEditor: (task: TaskItem | null) => void;
   onTaskUpdated: (updated: TaskItem) => void;
   onTaskDeleted?: (taskId: string) => void;
+  onTasksArchived?: (archivedIds: string[]) => void;
+  onTasksRestoredFromArchive?: (restoredTasks: TaskItem[]) => void;
   onTasksAdded: (added: TaskItem[]) => void;
   onTasksReordered?: (orderMap: Record<string, number>) => void;
   onRequestMediaOrder: (sourceTask: TaskItem) => void;
@@ -89,6 +100,11 @@ export function ProjectContentCalendarPanel({
     null
   );
   const [deleting, setDeleting] = useState(false);
+
+  const [archiveMode, setArchiveMode] = useState(false);
+  const [selectedArchiveIds, setSelectedArchiveIds] = useState<string[]>([]);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveModalOpen, setArchiveModalOpen] = useState(false);
 
   const [quickOpen, setQuickOpen] = useState(false);
   const [qDate, setQDate] = useState(todayStr);
@@ -391,6 +407,53 @@ export function ProjectContentCalendarPanel({
     [filteredPosts, currentUserRole, currentUserId]
   );
 
+  const archivableFilteredIds = useMemo(
+    () => filteredPosts.map((t) => t.id),
+    [filteredPosts]
+  );
+
+  function toggleSelectArchive(taskId: string) {
+    setSelectedArchiveIds((prev) =>
+      prev.includes(taskId)
+        ? prev.filter((id) => id !== taskId)
+        : [...prev, taskId]
+    );
+  }
+
+  async function executeArchive(ids: string[]) {
+    if (ids.length === 0 || archiving) return;
+    setArchiving(true);
+    try {
+      const res = await fetch("/api/tasks/archive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "ARCHIVE", taskIds: ids }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không ẩn được bài viết đã chọn.", "error");
+        return;
+      }
+      const archivedIds: string[] = Array.isArray(data.archivedIds)
+        ? data.archivedIds
+        : ids;
+      const hiddenSet = new Set(archivedIds);
+      onTasksArchived?.(archivedIds);
+      setSelectedArchiveIds((prev) => prev.filter((id) => !hiddenSet.has(id)));
+      setSelectedDeleteIds((prev) => prev.filter((id) => !hiddenSet.has(id)));
+      window.dispatchEvent(new CustomEvent("reviews-count-updated"));
+      showToast(
+        archivedIds.length === 1
+          ? "Đã ẩn bài viết vào Kho lưu trữ riêng!"
+          : `Đã ẩn ${archivedIds.length} bài viết vào Kho lưu trữ riêng!`
+      );
+    } catch {
+      showToast("Lỗi kết nối khi ẩn bài viết.", "error");
+    } finally {
+      setArchiving(false);
+    }
+  }
+
   function handleMoveFilteredRelative(taskId: string, direction: "UP" | "DOWN") {
     const visibleIdx = filteredPosts.findIndex((t) => t.id === taskId);
     if (visibleIdx < 0) return;
@@ -560,7 +623,14 @@ export function ProjectContentCalendarPanel({
         }}
         deleteMode={deleteMode}
         onToggleDeleteMode={() => {
-          setDeleteMode((v) => !v);
+          setDeleteMode((v) => {
+            const next = !v;
+            if (next) {
+              setArchiveMode(false);
+              setSelectedArchiveIds([]);
+            }
+            return next;
+          });
           setSelectedDeleteIds([]);
         }}
         selectedDeleteCount={selectedDeleteIds.length}
@@ -578,6 +648,35 @@ export function ProjectContentCalendarPanel({
           setDeleteMode(false);
           setSelectedDeleteIds([]);
         }}
+        archiveMode={archiveMode}
+        onToggleArchiveMode={() => {
+          setArchiveMode((v) => {
+            const next = !v;
+            if (next) {
+              setDeleteMode(false);
+              setSelectedDeleteIds([]);
+            }
+            return next;
+          });
+          setSelectedArchiveIds([]);
+        }}
+        selectedArchiveCount={selectedArchiveIds.length}
+        archivableCount={archivableFilteredIds.length}
+        archiving={archiving}
+        onToggleSelectAllArchive={() =>
+          setSelectedArchiveIds(
+            selectedArchiveIds.length === archivableFilteredIds.length
+              ? []
+              : archivableFilteredIds
+          )
+        }
+        onRequestArchiveSelected={() => void executeArchive(selectedArchiveIds)}
+        onExitArchiveMode={() => {
+          setArchiveMode(false);
+          setSelectedArchiveIds([]);
+        }}
+        archivedCount={archivedCount}
+        onOpenArchiveModal={() => setArchiveModalOpen(true)}
         pasteOpen={pasteOpen}
         onTogglePasteOpen={() => setPasteOpen((v) => !v)}
         pasteRaw={pasteRaw}
@@ -711,6 +810,9 @@ export function ProjectContentCalendarPanel({
               deletable={canUserDeleteTask(t, currentUserId, currentUserRole)}
               deleting={deleting}
               isSelectedForDelete={selectedDeleteIds.includes(t.id)}
+              archiveMode={archiveMode}
+              archiving={archiving}
+              isSelectedForArchive={selectedArchiveIds.includes(t.id)}
               canMoveUp={sortMode === "MANUAL" && idx > 0}
               canMoveDown={
                 sortMode === "MANUAL" && idx < filteredPosts.length - 1
@@ -727,6 +829,8 @@ export function ProjectContentCalendarPanel({
               }
               onToggleSelectDelete={toggleSelectDelete}
               onRequestDeleteSingle={(id) => setDeleteConfirmIds([id])}
+              onToggleSelectArchive={toggleSelectArchive}
+              onRequestArchiveSingle={(id) => void executeArchive([id])}
               onPatchTaskInline={patchTaskInline}
               onOpenEditor={(target) => onOpenEditor(target)}
               onOpenMediaOrder={(id) => onOpenTaskDrawer?.(id)}
@@ -754,6 +858,30 @@ export function ProjectContentCalendarPanel({
               >
                 <GripVertical className="w-3.5 h-3.5 mx-auto opacity-75" />
               </th>
+              {archiveMode && (
+                <th className="py-3 px-2 whitespace-nowrap bg-amber-600 text-center w-20">
+                  <div className="inline-flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      aria-label="Chọn tất cả để ẩn"
+                      checked={
+                        archivableFilteredIds.length > 0 &&
+                        selectedArchiveIds.length === archivableFilteredIds.length
+                      }
+                      onChange={() =>
+                        setSelectedArchiveIds(
+                          selectedArchiveIds.length ===
+                            archivableFilteredIds.length
+                            ? []
+                            : archivableFilteredIds
+                        )
+                      }
+                      className="rounded border-amber-200 cursor-pointer accent-amber-800"
+                    />
+                    <span>Ẩn</span>
+                  </div>
+                </th>
+              )}
               {deleteMode && (
                 <th className="py-3 px-2 whitespace-nowrap bg-rose-700 text-center w-20">
                   <div className="inline-flex items-center gap-1.5">
@@ -823,6 +951,7 @@ export function ProjectContentCalendarPanel({
                 <td className="p-2 text-center text-sky-400">
                   <GripVertical className="w-3.5 h-3.5 mx-auto opacity-50" />
                 </td>
+                {archiveMode && <td className="p-2 text-center text-slate-300">—</td>}
                 {deleteMode && <td className="p-2 text-center text-slate-300">—</td>}
                 <td className="p-2">
                   <div className="space-y-1">
@@ -944,7 +1073,7 @@ export function ProjectContentCalendarPanel({
             {filteredPosts.length === 0 ? (
               <tr>
                 <td
-                  colSpan={deleteMode ? 13 : 12}
+                  colSpan={12 + (deleteMode ? 1 : 0) + (archiveMode ? 1 : 0)}
                   className="py-12 text-center text-slate-400"
                 >
                   Chưa có bài viết nào trong bộ lọc này — bấm{" "}
@@ -975,6 +1104,9 @@ export function ProjectContentCalendarPanel({
                   )}
                   deleting={deleting}
                   isSelectedForDelete={selectedDeleteIds.includes(t.id)}
+                  archiveMode={archiveMode}
+                  archiving={archiving}
+                  isSelectedForArchive={selectedArchiveIds.includes(t.id)}
                   savedAiResult={getAiResultForTask(t)}
                   manualDragEnabled={sortMode === "MANUAL"}
                   onRequestManualMode={() => {
@@ -1017,6 +1149,8 @@ export function ProjectContentCalendarPanel({
                   }}
                   onToggleSelectDelete={toggleSelectDelete}
                   onRequestDeleteSingle={(id) => setDeleteConfirmIds([id])}
+                  onToggleSelectArchive={toggleSelectArchive}
+                  onRequestArchiveSingle={(id) => void executeArchive([id])}
                   onPatchTaskInline={patchTaskInline}
                   onAddProjectOption={onAddProjectOption}
                   onOpenEditor={(target) => onOpenEditor(target)}
@@ -1066,6 +1200,16 @@ export function ProjectContentCalendarPanel({
             if (matched) onOpenEditor(matched);
           }
         }}
+      />
+
+      <ContentArchiveModal
+        open={archiveModalOpen}
+        project={project}
+        syncTick={archiveSyncTick}
+        onClose={() => setArchiveModalOpen(false)}
+        onCountSync={onArchivedCountSync}
+        onRestored={(restored) => onTasksRestoredFromArchive?.(restored)}
+        onOpenEditor={(target) => onOpenEditor(target)}
       />
 
       <ConfirmDeleteModal

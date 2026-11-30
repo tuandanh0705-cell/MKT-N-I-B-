@@ -6,6 +6,7 @@ import {
   Camera,
   Check,
   ExternalLink,
+  EyeOff,
   PenLine,
   Send,
   Trash2,
@@ -64,12 +65,17 @@ export function ContentCalendarMobileCard({
   deletable,
   deleting,
   isSelectedForDelete,
+  archiveMode = false,
+  archiving = false,
+  isSelectedForArchive = false,
   canMoveUp = false,
   canMoveDown = false,
   onMoveUp,
   onMoveDown,
   onToggleSelectDelete,
   onRequestDeleteSingle,
+  onToggleSelectArchive,
+  onRequestArchiveSingle,
   onPatchTaskInline,
   onOpenEditor,
   onOpenMediaOrder,
@@ -87,12 +93,17 @@ export function ContentCalendarMobileCard({
   deletable: boolean;
   deleting: boolean;
   isSelectedForDelete: boolean;
+  archiveMode?: boolean;
+  archiving?: boolean;
+  isSelectedForArchive?: boolean;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onToggleSelectDelete: (taskId: string) => void;
   onRequestDeleteSingle: (taskId: string) => void;
+  onToggleSelectArchive?: (taskId: string) => void;
+  onRequestArchiveSingle?: (taskId: string) => void;
   onPatchTaskInline: (
     taskId: string,
     payload: Record<string, unknown>,
@@ -126,14 +137,25 @@ export function ContentCalendarMobileCard({
       className={`rounded-2xl border p-3.5 space-y-2.5 bg-white shadow-2xs transition ${
         isSelectedForDelete
           ? "border-rose-400 bg-rose-50/50"
-          : isToday
-            ? "border-amber-300 bg-amber-50/30"
-            : "border-slate-200"
+          : isSelectedForArchive
+            ? "border-amber-400 bg-amber-50/60"
+            : isToday
+              ? "border-amber-300 bg-amber-50/30"
+              : "border-slate-200"
       }`}
     >
       {/* Top badges row */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+          {archiveMode && (
+            <input
+              type="checkbox"
+              checked={isSelectedForArchive}
+              onChange={() => onToggleSelectArchive?.(t.id)}
+              aria-label={`Chọn ẩn ${t.title}`}
+              className="rounded border-amber-400 w-4 h-4 cursor-pointer shrink-0 accent-amber-600"
+            />
+          )}
           {deleteMode && deletable && (
             <input
               type="checkbox"
@@ -390,17 +412,30 @@ export function ContentCalendarMobileCard({
           </button>
         </div>
 
-        {deletable && (
-          <button
-            type="button"
-            disabled={deleting}
-            onClick={() => onRequestDeleteSingle(t.id)}
-            title={`Xóa "${t.title}"`}
-            className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 p-1.5 cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {archiveMode && onRequestArchiveSingle && (
+            <button
+              type="button"
+              disabled={archiving}
+              onClick={() => onRequestArchiveSingle(t.id)}
+              title={`Ẩn "${t.title}" vào Kho lưu trữ`}
+              className="rounded-lg border border-amber-300 bg-amber-50 text-amber-800 p-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+            </button>
+          )}
+          {deletable && (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => onRequestDeleteSingle(t.id)}
+              title={`Xóa "${t.title}"`}
+              className="rounded-lg border border-rose-200 bg-rose-50 text-rose-700 p-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

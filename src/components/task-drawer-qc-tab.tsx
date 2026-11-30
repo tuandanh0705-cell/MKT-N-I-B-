@@ -1,7 +1,11 @@
 "use client";
 
-import { useState } from "react";
-import { Copy, ExternalLink, Link2, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Copy, ExternalLink, Link2, Smile, Trash2 } from "lucide-react";
+import {
+  ContentIconPicker,
+  insertTextAtTextareaCursor,
+} from "@/components/content-icon-picker";
 import { FacebookPostPreview } from "@/components/facebook-post-preview";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { useToast } from "@/components/toast-provider";
@@ -46,6 +50,8 @@ export function TaskDrawerQcTab({
 
   const [captionDraft, setCaptionDraft] = useState(task.caption || "");
   const [editingCaption, setEditingCaption] = useState(false);
+  const [showCaptionIcons, setShowCaptionIcons] = useState(false);
+  const captionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [fbLayoutDraft, setFbLayoutDraft] = useState(
     task.fbPostLayout || "SINGLE_SQUARE"
   );
@@ -134,7 +140,34 @@ export function TaskDrawerQcTab({
 
         {editingCaption ? (
           <div className="space-y-2 mt-2">
+            <div className="flex items-center justify-end">
+              <button
+                type="button"
+                onClick={() => setShowCaptionIcons((v) => !v)}
+                className={`rounded-lg border px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+                  showCaptionIcons
+                    ? "border-amber-400 bg-amber-50 text-amber-800"
+                    : "border-amber-200 bg-white hover:bg-amber-50 text-amber-700"
+                }`}
+              >
+                <Smile className="w-3.5 h-3.5" />
+                Chèn Icon
+              </button>
+            </div>
+            <ContentIconPicker
+              open={showCaptionIcons}
+              onClose={() => setShowCaptionIcons(false)}
+              onSelectIcon={(icon) =>
+                insertTextAtTextareaCursor(
+                  captionTextareaRef.current,
+                  captionDraft,
+                  icon,
+                  setCaptionDraft
+                )
+              }
+            />
             <textarea
+              ref={captionTextareaRef}
               rows={4}
               value={captionDraft}
               onChange={(e) => setCaptionDraft(e.target.value)}
@@ -145,6 +178,7 @@ export function TaskDrawerQcTab({
               disabled={saving}
               onClick={async () => {
                 await onRunPatch({ caption: captionDraft }, "Đã lưu Caption.");
+                setShowCaptionIcons(false);
                 setEditingCaption(false);
               }}
               className="rounded-lg bg-blue-600 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"

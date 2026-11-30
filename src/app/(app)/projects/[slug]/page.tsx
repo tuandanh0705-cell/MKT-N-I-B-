@@ -72,12 +72,27 @@ export default async function ProjectDetailPage({
     );
   }
 
-  const [rawTasks, allAccessibleProjects, users, capacity, fanpages, resources, aiConfig] =
+  const [rawTasks, archivedCount, allAccessibleProjects, users, capacity, fanpages, resources, aiConfig] =
     await Promise.all([
       prisma.task.findMany({
-        where: buildTaskVisibilityWhere(user, project.id),
+        where: {
+          AND: [
+            buildTaskVisibilityWhere(user, project.id),
+            taskId
+              ? { OR: [{ archivedAt: null }, { id: taskId }] }
+              : { archivedAt: null },
+          ],
+        },
         orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
         include: TASK_CARD_INCLUDE,
+      }),
+      prisma.task.count({
+        where: {
+          AND: [
+            buildTaskVisibilityWhere(user, project.id),
+            { archivedAt: { not: null } },
+          ],
+        },
       }),
       prisma.project.findMany({
         where: buildProjectVisibilityWhere(user),
@@ -130,6 +145,7 @@ export default async function ProjectDetailPage({
       project={project}
       membersLabel={membersLabel}
       initialTasks={tasks}
+      initialArchivedCount={archivedCount}
       allAccessibleProjects={allAccessibleProjects}
       users={users}
       capacity={capacity}

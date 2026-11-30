@@ -7,6 +7,7 @@ import {
   Check,
   Clock,
   ExternalLink,
+  EyeOff,
   GripVertical,
   PenLine,
   Send,
@@ -50,6 +51,9 @@ interface ContentCalendarRowProps {
   deletable: boolean;
   deleting: boolean;
   isSelectedForDelete: boolean;
+  archiveMode?: boolean;
+  archiving?: boolean;
+  isSelectedForArchive?: boolean;
   savedAiResult: GeminiQcCheckResponse | null;
   manualDragEnabled?: boolean;
   onRequestManualMode?: () => void;
@@ -65,6 +69,8 @@ interface ContentCalendarRowProps {
   onRowDragEnd?: () => void;
   onToggleSelectDelete: (taskId: string) => void;
   onRequestDeleteSingle: (taskId: string) => void;
+  onToggleSelectArchive?: (taskId: string) => void;
+  onRequestArchiveSingle?: (taskId: string) => void;
   onPatchTaskInline: (
     taskId: string,
     payload: Record<string, unknown>,
@@ -96,6 +102,9 @@ export function ContentCalendarRow({
   deletable,
   deleting,
   isSelectedForDelete,
+  archiveMode = false,
+  archiving = false,
+  isSelectedForArchive = false,
   savedAiResult,
   manualDragEnabled = true,
   onRequestManualMode,
@@ -107,6 +116,8 @@ export function ContentCalendarRow({
   onRowDragEnd,
   onToggleSelectDelete,
   onRequestDeleteSingle,
+  onToggleSelectArchive,
+  onRequestArchiveSingle,
   onPatchTaskInline,
   onAddProjectOption,
   onOpenEditor,
@@ -170,9 +181,11 @@ export function ContentCalendarRow({
               ? "shadow-[inset_0_-3px_0_0_#2563eb] bg-blue-50/35"
               : isSelectedForDelete
                 ? "bg-rose-50/70"
-                : isToday
-                  ? "bg-amber-50/40 hover:bg-amber-50/70"
-                  : "hover:bg-slate-50/80"
+                : isSelectedForArchive
+                  ? "bg-amber-50/80"
+                  : isToday
+                    ? "bg-amber-50/40 hover:bg-amber-50/70"
+                    : "hover:bg-slate-50/80"
       }`}
     >
       {/* Tay nắm kéo thả ở đầu dòng (chế độ Thủ công: bàn tay kéo lên xuống; chế độ Thời gian: bấm để chuyển nhanh sang Thủ công) */}
@@ -219,6 +232,29 @@ export function ContentCalendarRow({
           <GripVertical className="w-4 h-4" />
         </span>
       </td>
+      {archiveMode && (
+        <td className="py-2.5 px-2 whitespace-nowrap text-center bg-amber-50/40">
+          <div className="inline-flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={isSelectedForArchive}
+              onChange={() => onToggleSelectArchive?.(t.id)}
+              aria-label={`Chọn ẩn ${t.title}`}
+              className="rounded border-amber-400 cursor-pointer accent-amber-600"
+            />
+            <button
+              type="button"
+              disabled={archiving}
+              onClick={() => onRequestArchiveSingle?.(t.id)}
+              title={`Ẩn "${t.title}" vào Kho lưu trữ`}
+              aria-label={`Ẩn nhanh ${t.title}`}
+              className="rounded-lg p-1 text-amber-700 hover:bg-amber-100 cursor-pointer disabled:opacity-50"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </td>
+      )}
       {deleteMode && (
         <td className="py-2.5 px-2 whitespace-nowrap text-center bg-rose-50/40">
           {deletable ? (

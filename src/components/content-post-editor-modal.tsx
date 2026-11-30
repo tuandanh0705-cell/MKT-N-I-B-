@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Bot,
   CheckCircle2,
@@ -13,9 +13,14 @@ import {
   RotateCcw,
   Save,
   Send,
+  Smile,
   Sparkles,
   X,
 } from "lucide-react";
+import {
+  ContentIconPicker,
+  insertTextAtTextareaCursor,
+} from "@/components/content-icon-picker";
 import { CustomizableOptionSelect } from "@/components/customizable-option-select";
 import {
   FacebookPostPreview,
@@ -133,6 +138,8 @@ function ContentPostEditorInner({
 
   const [title, setTitle] = useState(task?.title || prefill?.title || "");
   const [caption, setCaption] = useState(task?.caption || "");
+  const [showIconPicker, setShowIconPicker] = useState(false);
+  const captionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [route, setRoute] = useState(
     task
       ? normalizeRouteSelectValue(task.contentAngle, projectOptions.routes)
@@ -851,6 +858,19 @@ function ContentPostEditorInner({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
+                    data-testid="toggle-content-icon-picker"
+                    onClick={() => setShowIconPicker((v) => !v)}
+                    className={`rounded-lg border px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+                      showIconPicker
+                        ? "border-amber-400 bg-amber-50 text-amber-800 shadow-xs"
+                        : "border-amber-200 bg-white hover:bg-amber-50 text-amber-700"
+                    }`}
+                  >
+                    <Smile className="w-3.5 h-3.5" />
+                    Chèn Icon
+                  </button>
+                  <button
+                    type="button"
                     onClick={insertPostStructure}
                     className="rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-700 px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
@@ -881,7 +901,21 @@ function ContentPostEditorInner({
                 </div>
               </div>
 
+              <ContentIconPicker
+                open={showIconPicker}
+                onClose={() => setShowIconPicker(false)}
+                onSelectIcon={(icon) =>
+                  insertTextAtTextareaCursor(
+                    captionTextareaRef.current,
+                    caption,
+                    icon,
+                    setCaption
+                  )
+                }
+              />
+
               <textarea
+                ref={captionTextareaRef}
                 rows={11}
                 value={caption}
                 onChange={(e) => setCaption(e.target.value)}

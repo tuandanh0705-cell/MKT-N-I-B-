@@ -1,5 +1,6 @@
 "use client";
 
+import { useRef, useState } from "react";
 import {
   Camera,
   ChevronDown,
@@ -8,7 +9,12 @@ import {
   Film,
   Image as ImageIcon,
   Scissors,
+  Smile,
 } from "lucide-react";
+import {
+  ContentIconPicker,
+  insertTextAtTextareaCursor,
+} from "@/components/content-icon-picker";
 import { FB_POST_LAYOUTS, FB_POST_LAYOUT_GROUPS } from "@/lib/constants";
 import { getPresetDateTimeLocal } from "@/lib/dates";
 import { MediaBriefItemsEditor } from "@/components/media-brief-items-editor";
@@ -392,6 +398,9 @@ export function CreateTaskAdvancedSection({
   onDraftDemoItemsChange,
   title,
 }: CreateTaskAdvancedSectionProps) {
+  const [showIconPicker, setShowIconPicker] = useState(false);
+  const captionTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
   return (
     <div>
       <button
@@ -526,11 +535,38 @@ export function CreateTaskAdvancedSection({
             Order từ phòng ban khác (yêu cầu đặt trước 7 ngày)
           </label>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Caption bài đăng
-            </label>
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Caption bài đăng
+              </label>
+              <button
+                type="button"
+                onClick={() => setShowIconPicker((v) => !v)}
+                className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+                  showIconPicker
+                    ? "border-amber-400 bg-amber-50 text-amber-800"
+                    : "border-amber-200 bg-white hover:bg-amber-50 text-amber-700"
+                }`}
+              >
+                <Smile className="w-3 h-3" />
+                Chèn Icon
+              </button>
+            </div>
+            <ContentIconPicker
+              open={showIconPicker}
+              onClose={() => setShowIconPicker(false)}
+              onSelectIcon={(icon) =>
+                insertTextAtTextareaCursor(
+                  captionTextareaRef.current,
+                  caption,
+                  icon,
+                  onChangeCaption
+                )
+              }
+            />
             <textarea
+              ref={captionTextareaRef}
               rows={3}
               value={caption}
               onChange={(e) => onChangeCaption(e.target.value)}
