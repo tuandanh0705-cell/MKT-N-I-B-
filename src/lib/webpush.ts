@@ -106,7 +106,7 @@ export async function sendWebPushToUser(
       body: payload.body,
       url: payload.url || "/",
       tag: payload.tag || `mkt-hub-${Date.now()}`,
-      icon: "/icon.svg",
+      icon: "/icon-192.png",
     });
 
     let sent = 0;

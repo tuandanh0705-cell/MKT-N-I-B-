@@ -38,26 +38,25 @@ export async function createNotification({
   let emailSent = false;
   let emailError: string | null = null;
 
-  const [created] = await Promise.all([
-    prisma.notification.create({
-      data: {
-        userId: user.id,
-        type,
-        title,
-        message,
-        linkUrl,
-        emailSent: false,
-      },
-    }),
-    sendPushNow
-      ? sendWebPushToUser(user.id, {
-          title: `[MKT Hub] ${title}`,
-          body: message,
-          url: linkUrl || "/",
-          tag: `mkt-${type}-${user.id}`,
-        })
-      : Promise.resolve({ sent: 0, failed: 0 }),
-  ]);
+  const created = await prisma.notification.create({
+    data: {
+      userId: user.id,
+      type,
+      title,
+      message,
+      linkUrl,
+      emailSent: false,
+    },
+  });
+
+  if (sendPushNow) {
+    await sendWebPushToUser(user.id, {
+      title: `[MKT Hub] ${title}`,
+      body: message,
+      url: linkUrl || "/",
+      tag: `mkt-notif-${created.id}`,
+    });
+  }
 
   if (sendEmailNow) {
     const mailRes = await sendMktEmail({

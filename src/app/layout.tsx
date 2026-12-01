@@ -7,9 +7,17 @@ export const metadata: Metadata = {
   description:
     "Hệ thống giao việc, đặt order Media, duyệt ấn phẩm và check-in tiến độ dành riêng cho Team Marketing Meta Ecom.",
   manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "MKT Hub",
+  },
   icons: {
-    icon: "/icon.svg",
-    apple: "/icon.svg",
+    icon: [
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icon.svg", type: "image/svg+xml" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
   },
 };
 

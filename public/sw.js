@@ -12,7 +12,7 @@ self.addEventListener("push", (event) => {
     body: "Bạn có thông báo công việc mới!",
     url: "/",
     tag: "mkt-hub-notice",
-    icon: "/icon.svg",
+    icon: "/icon-192.png",
   };
 
   if (event.data) {
@@ -30,9 +30,10 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
-      icon: payload.icon || "/icon.svg",
-      badge: "/icon.svg",
+      icon: payload.icon || "/icon-192.png",
+      badge: "/icon-192.png",
       tag: payload.tag,
+      renotify: true,
       data: { url: payload.url || "/" },
       vibrate: [180, 70, 180],
     })

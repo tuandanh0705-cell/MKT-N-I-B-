@@ -34,10 +34,10 @@ export async function POST(request: Request) {
 
     if (body.action === "TEST_PUSH") {
       const res = await sendWebPushToUser(user.id, {
-        title: "🔔 Test Thông Báo Điện Thoại Thành Công!",
-        body: `Chào ${user.name}, chuông báo việc Meta Ecom MKT Hub đã kết nối sẵn sàng.`,
+        title: "🔔 Test Thông Báo Thành Công!",
+        body: `Chào ${user.name}, thông báo Meta Ecom MKT Hub trên thiết bị của bạn đã sẵn sàng.`,
         url: user.role === "LEADER" ? "/leader" : "/my-work",
-        tag: `test-push-${user.id}`,
+        tag: `test-push-${user.id}-${Date.now()}`,
       });
       return NextResponse.json({ ok: true, ...res });
     }

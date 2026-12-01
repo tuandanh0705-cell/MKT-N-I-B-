@@ -29,6 +29,7 @@ export async function GET() {
           where: {
             AND: [
               buildTaskVisibilityWhere(user),
+              { archivedAt: null },
               { status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] } },
             ],
           },

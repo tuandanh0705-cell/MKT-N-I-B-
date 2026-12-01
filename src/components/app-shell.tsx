@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -31,6 +31,15 @@ import type { AuthUser } from "@/lib/auth";
 import type { NotificationItem, SimpleProject } from "@/types/crm";
 import { isMediaProductionUser } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
+import {
+  claimNotificationEventOnce,
+  isDesktopNotifyOptedIn,
+  isNotifySoundEnabled,
+  isWebPushMarkedActive,
+  playNotificationChime,
+  showDesktopBrowserNotification,
+  syncBrowserTitleAndAppBadge,
+} from "@/lib/desktop-notify";
 import {
   AccountSettingsModal,
   type AccountSettingsTab,
@@ -101,12 +110,91 @@ export function AppShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
 
+  const seenNotifIdsRef = useRef<Set<string>>(
+    new Set(initialNotifications.map((n) => n.id))
+  );
+  const lastChatUnreadRef = useRef<number>(initialChatUnreadCount);
+
   useEffect(() => {
     let active = true;
     let hiddenSince: number | null = null;
+    let backgroundPollCounter = 0;
 
-    const syncUnread = () => {
-      if (document.visibilityState !== "visible") return;
+    const handleIncomingAlerts = (
+      nextNotifications: NotificationItem[] | undefined,
+      nextChatUnread: number | undefined
+    ) => {
+      const soundOn = isNotifySoundEnabled();
+      const directDesktopEnabled =
+        isDesktopNotifyOptedIn() && !isWebPushMarkedActive();
+
+      if (Array.isArray(nextNotifications)) {
+        const freshUnread = nextNotifications.filter(
+          (n) => !n.isRead && !seenNotifIdsRef.current.has(n.id)
+        );
+        for (const n of nextNotifications) {
+          seenNotifIdsRef.current.add(n.id);
+        }
+        if (freshUnread.length > 0) {
+          const latest = freshUnread[0];
+          const shouldAlert = claimNotificationEventOnce(`notif:${latest.id}`);
+          if (shouldAlert) {
+            if (soundOn) playNotificationChime();
+            if (directDesktopEnabled) {
+              showDesktopBrowserNotification({
+                title: `[MKT Hub] ${latest.title}`,
+                body: latest.message,
+                url: latest.linkUrl || "/",
+                tag: `mkt-notif-${latest.id}`,
+              });
+            }
+          }
+        }
+      }
+
+      if (typeof nextChatUnread === "number") {
+        const prevChat = lastChatUnreadRef.current;
+        lastChatUnreadRef.current = nextChatUnread;
+        if (
+          nextChatUnread > prevChat &&
+          !window.location.pathname.startsWith("/chat")
+        ) {
+          const bucket = Math.floor(Date.now() / 15_000);
+          const shouldAlert = claimNotificationEventOnce(
+            `chat:${nextChatUnread}:${bucket}`
+          );
+          if (shouldAlert) {
+            if (soundOn) playNotificationChime();
+            if (directDesktopEnabled) {
+              showDesktopBrowserNotification({
+                title: "💬 Tin nhắn mới — Meta Ecom MKT Hub",
+                body: `Bạn có ${nextChatUnread} tin nhắn chưa đọc trong Chat Băng Mũ Rơm.`,
+                url: "/chat",
+                tag: "mkt-chat-unread",
+              });
+            }
+          }
+        }
+      }
+    };
+
+    const syncUnread = (allowHiddenFallback = false) => {
+      if (document.visibilityState !== "visible") {
+        // Khi thu nhỏ tab trên Windows/Mac (đặc biệt trên Cốc Cốc / Safari không có Push nền),
+        // vẫn kiểm tra nhẹ mỗi 60s nếu người dùng đã chủ động bật thông báo trình duyệt.
+        const canPollInBackground =
+          allowHiddenFallback &&
+          isDesktopNotifyOptedIn() &&
+          !isWebPushMarkedActive() &&
+          typeof Notification !== "undefined" &&
+          Notification.permission === "granted";
+        if (!canPollInBackground) return;
+        backgroundPollCounter += 1;
+        if (backgroundPollCounter % 2 !== 0) return;
+      } else {
+        backgroundPollCounter = 0;
+      }
+
       fetch("/api/notifications")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -124,24 +212,26 @@ export function AppShell({
               value: data.pendingReviewsCount,
             });
           }
+          handleIncomingAlerts(data.notifications, data.chatUnreadCount);
         })
         .catch(() => {});
     };
 
-    const timer = setInterval(syncUnread, 30_000);
+    const timer = setInterval(() => syncUnread(true), 30_000);
     const onChatSync = (ev: Event) => {
       const detail = (ev as CustomEvent<{ unreadCount?: number }>).detail;
       if (typeof detail?.unreadCount === "number") {
+        lastChatUnreadRef.current = detail.unreadCount;
         setChatUnreadOverride({
           base: initialChatUnreadCount,
           value: detail.unreadCount,
         });
       } else {
-        syncUnread();
+        syncUnread(false);
       }
     };
     const onReviewsSync = () => {
-      syncUnread();
+      syncUnread(false);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
@@ -149,7 +239,7 @@ export function AppShell({
         return;
       }
       // Khi quay lại tab: đồng bộ thông báo/badge ngay; nếu đi vắng >20s và không đang nhập liệu -> tự refresh server data
-      syncUnread();
+      syncUnread(false);
       if (hiddenSince && Date.now() - hiddenSince > 20_000) {
         const activeTag = document.activeElement?.tagName?.toLowerCase();
         const isEditing =
@@ -197,6 +287,14 @@ export function AppShell({
   }, [bellOpen]);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
+  const totalUnreadAlerts = unreadCount + chatUnread;
+
+  useEffect(() => {
+    syncBrowserTitleAndAppBadge(
+      totalUnreadAlerts,
+      "Meta Ecom MKT Hub — Quản lý công việc nội bộ"
+    );
+  }, [totalUnreadAlerts]);
   const pirateRank = getPirateRankLabel(
     liveUser.departmentScope,
     liveUser.name,
