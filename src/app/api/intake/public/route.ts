@@ -246,8 +246,10 @@ export async function POST(request: Request) {
             Boolean(item && typeof item === "object")
           )
           .map((item) => ({
+            id: typeof item.id === "string" ? item.id : "",
             label: typeof item.label === "string" ? item.label : "",
             ratio: typeof item.ratio === "string" ? item.ratio : "",
+            content: typeof item.content === "string" ? item.content : "",
             mainText: typeof item.mainText === "string" ? item.mainText : "",
             subText: typeof item.subText === "string" ? item.subText : "",
             illustration:
@@ -256,6 +258,19 @@ export async function POST(request: Request) {
             note: typeof item.note === "string" ? item.note : "",
             visualNote: typeof item.visualNote === "string" ? item.visualNote : "",
             sampleUrl: typeof item.sampleUrl === "string" ? item.sampleUrl : "",
+            videoKind:
+              item.videoKind === "SHOOT_AND_EDIT" ||
+              item.videoKind === "EDIT_ONLY"
+                ? (item.videoKind as VideoOrderKind)
+                : undefined,
+            shootScript:
+              item.shootScript && typeof item.shootScript === "object"
+                ? item.shootScript
+                : undefined,
+            editScript:
+              item.editScript && typeof item.editScript === "object"
+                ? item.editScript
+                : undefined,
           }))
       : undefined;
 

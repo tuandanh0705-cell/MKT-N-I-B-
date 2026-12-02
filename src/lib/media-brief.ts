@@ -50,7 +50,13 @@ export interface MediaBriefItem {
   id: string;
   ratio: string;
   content: string;
+  /** 3 trường nội dung chuẩn Design Brief cho ảnh (đồng bộ Nội bộ & Ngoài team) */
+  mainText?: string;
+  subText?: string;
+  illustration?: string;
+  /** Ref (Mẫu tham khảo) */
   sampleUrl: string;
+  /** Note (Ghi chú thêm) */
   note: string;
   /** Phân loại Order Video: Loại 1 = Quay & Dựng, Loại 2 = Dựng Video */
   videoKind?: VideoOrderKind;
@@ -281,19 +287,23 @@ export function createEmptyMediaBriefItem(
   isVideo = false,
   presetRatio?: string,
   presetNote?: string,
-  videoKind?: VideoOrderKind
+  videoKind?: VideoOrderKind,
+  stableId?: string
 ): MediaBriefItem {
   const effectiveVideoKind: VideoOrderKind | undefined = isVideo
     ? videoKind || "SHOOT_AND_EDIT"
     : undefined;
   return {
-    id: makeUid("mb"),
+    id: stableId || makeUid("mb"),
     ratio:
       presetRatio ||
       (isVideo
         ? "1080 × 1920 (9:16 TikTok / Reels / Story)"
         : "1200 × 1200 (Ảnh đơn vuông 1:1)"),
     content: "",
+    mainText: "",
+    subText: "",
+    illustration: "",
     sampleUrl: "",
     note: presetNote || "",
     ...(effectiveVideoKind
@@ -384,6 +394,9 @@ export function normalizeMediaBriefItems(raw: unknown): MediaBriefItem[] {
     const obj = item as Record<string, unknown>;
     const ratio = String(obj.ratio ?? "").trim() || "1:1 (Vuông)";
     const content = String(obj.content ?? "").trim();
+    const mainText = String(obj.mainText ?? "").trim();
+    const subText = String(obj.subText ?? "").trim();
+    const illustration = String(obj.illustration ?? "").trim();
     const sampleUrl = String(obj.sampleUrl ?? "").trim();
     const note = String(obj.note ?? "").trim();
     const id = String(obj.id ?? "").trim() || `mb-${i + 1}`;
@@ -398,6 +411,9 @@ export function normalizeMediaBriefItems(raw: unknown): MediaBriefItem[] {
       id,
       ratio,
       content,
+      ...(mainText ? { mainText } : {}),
+      ...(subText ? { subText } : {}),
+      ...(illustration ? { illustration } : {}),
       sampleUrl,
       note,
       ...(videoKind ? { videoKind } : {}),
@@ -486,6 +502,14 @@ export function countFilledScriptRows(item: MediaBriefItem): number {
   return 0;
 }
 
+export function hasStructuredImageBrief(item: MediaBriefItem): boolean {
+  return Boolean(
+    item.mainText?.trim() ||
+      item.subText?.trim() ||
+      item.illustration?.trim()
+  );
+}
+
 export function formatSingleBriefItemText(
   it: MediaBriefItem,
   idx: number,
@@ -554,9 +578,12 @@ export function formatSingleBriefItemText(
 
   const parts = [`${prefix} ${idx + 1} [${it.ratio}]`];
   if (kind) parts[0] = `${prefix} ${idx + 1} [${VIDEO_ORDER_KIND_META[kind].shortLabel} | ${it.ratio}]`;
-  if (it.content) parts.push(it.content);
-  if (it.sampleUrl) parts.push(`Mẫu: ${it.sampleUrl}`);
-  if (it.note) parts.push(`Ghi chú: ${it.note}`);
+  if (it.mainText?.trim()) parts.push(`Text chính: ${it.mainText.trim()}`);
+  if (it.subText?.trim()) parts.push(`Text phụ: ${it.subText.trim()}`);
+  if (it.illustration?.trim()) parts.push(`Hình ảnh minh họa: ${it.illustration.trim()}`);
+  if (it.content?.trim() && !hasStructuredImageBrief(it)) parts.push(it.content.trim());
+  if (it.sampleUrl) parts.push(`Ref: ${it.sampleUrl}`);
+  if (it.note) parts.push(`Note: ${it.note}`);
   return parts.join(" — ");
 }
 

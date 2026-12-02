@@ -16,9 +16,11 @@ import {
   VIDEO_ORDER_KIND_META,
   formatSingleBriefItemText,
   getItemVideoOrderKind,
+  hasStructuredImageBrief,
   hasStructuredVideoScript,
   type MediaBriefItem,
 } from "@/lib/media-brief";
+import { ImageBriefItemViewer } from "@/components/image-brief-item-viewer";
 
 interface VideoScriptBriefViewerProps {
   item: MediaBriefItem;
@@ -66,8 +68,14 @@ export function VideoScriptBriefViewer({
   }
 
   if (!kind || !structured) {
+    if (hasStructuredImageBrief(item)) {
+      return <ImageBriefItemViewer item={item} index={index} isVideo />;
+    }
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5 text-xs">
+      <div
+        data-testid={`brief-viewer-item-${index + 1}`}
+        className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5 text-xs"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <span className="font-extrabold text-slate-900">
@@ -115,7 +123,10 @@ export function VideoScriptBriefViewer({
     if (kind === "SHOOT_AND_EDIT" && item.shootScript) {
       const s = item.shootScript;
       return (
-        <div className="rounded-xl border border-[#8BB873] bg-white overflow-hidden shadow-2xs">
+        <div
+          data-testid={`brief-viewer-item-${index + 1}`}
+          className="rounded-xl border border-[#8BB873] bg-white overflow-hidden shadow-2xs"
+        >
           {/* Header xanh lá đậm y hệt Ảnh 1 */}
           <div className="bg-[#2D6A1E] text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -310,7 +321,10 @@ export function VideoScriptBriefViewer({
     if (kind === "EDIT_ONLY" && item.editScript) {
       const e = item.editScript;
       return (
-        <div className="rounded-xl border border-[#8BB873] bg-white overflow-hidden shadow-2xs">
+        <div
+          data-testid={`brief-viewer-item-${index + 1}`}
+          className="rounded-xl border border-[#8BB873] bg-white overflow-hidden shadow-2xs"
+        >
           {/* Header xanh lá đậm y hệt Ảnh 2 */}
           <div className="bg-[#2D6A1E] text-white px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">

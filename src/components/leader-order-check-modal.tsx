@@ -29,12 +29,10 @@ import {
   EXTERNAL_PUBLIC_NOTE_PRESETS,
   buildPublicOrderTrackPath,
 } from "@/lib/external-order";
-import {
-  VIDEO_ORDER_KIND_META,
-  getItemVideoOrderKind,
-  normalizeMediaBriefItems,
-} from "@/lib/media-brief";
+import { normalizeMediaBriefItems } from "@/lib/media-brief";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
+import { ImageBriefItemViewer } from "@/components/image-brief-item-viewer";
+import { VideoScriptBriefViewer } from "@/components/video-script-brief-viewer";
 import { PirateAvatar } from "@/components/pirate-art";
 import { useToast } from "@/components/toast-provider";
 import type { CapacityItem, SimpleUser, TaskItem } from "@/types/crm";
@@ -461,52 +459,23 @@ export function LeaderOrderCheckModal({
                   Chi tiết từng {isVideo ? "video" : "ảnh"} ({briefItems.length})
                 </div>
                 <div className="space-y-2">
-                  {briefItems.map((it, idx) => {
-                    const vKind = isVideo ? getItemVideoOrderKind(it) : null;
-                    return (
-                      <div
+                  {briefItems.map((it, idx) =>
+                    isVideo ? (
+                      <VideoScriptBriefViewer
                         key={it.id}
-                        className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-extrabold text-slate-900">
-                            {isVideo ? `Video #${idx + 1}` : `Ảnh #${idx + 1}`}
-                            {vKind
-                              ? ` • ${VIDEO_ORDER_KIND_META[vKind].shortLabel}`
-                              : ""}
-                          </span>
-                          <span className="rounded-full bg-sky-50 border border-sky-200 text-sky-800 px-2 py-0.5 text-[11px] font-bold">
-                            Kích thước: {it.ratio}
-                          </span>
-                        </div>
-                        {it.content && (
-                          <p className="text-slate-700 whitespace-pre-line leading-relaxed">
-                            {it.content}
-                          </p>
-                        )}
-                        {it.sampleUrl && (
-                          <div className="text-[11px] pt-1 border-t border-slate-100">
-                            <span className="font-semibold text-slate-500">
-                              Ref:{" "}
-                            </span>
-                            {/^https?:\/\//i.test(it.sampleUrl) ? (
-                              <a
-                                href={it.sampleUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-1 break-all"
-                              >
-                                {it.sampleUrl}
-                                <ExternalLink className="w-3 h-3 shrink-0" />
-                              </a>
-                            ) : (
-                              <span className="text-slate-700">{it.sampleUrl}</span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
+                        item={it}
+                        index={idx}
+                        compact
+                      />
+                    ) : (
+                      <ImageBriefItemViewer
+                        key={it.id}
+                        item={it}
+                        index={idx}
+                        isVideo={false}
+                      />
+                    )
+                  )}
                 </div>
               </div>
             )}
@@ -569,7 +538,11 @@ export function LeaderOrderCheckModal({
                   onChange={(e) => setCheckedBrief(e.target.checked)}
                   className="rounded border-slate-300 text-emerald-600 cursor-pointer"
                 />
-                <span>Đã kiểm tra đủ nội dung chữ, kích thước &amp; ref</span>
+                <span>
+                  {isVideo
+                    ? "Đã kiểm tra đủ kịch bản quay/dựng, tỷ lệ video & tư liệu ref"
+                    : "Đã kiểm tra đủ nội dung chữ, kích thước & ref"}
+                </span>
               </label>
               <label className="flex items-center gap-2 text-slate-700 cursor-pointer">
                 <input

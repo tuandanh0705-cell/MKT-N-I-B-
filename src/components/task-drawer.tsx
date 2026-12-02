@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
+import { ImageBriefItemViewer } from "@/components/image-brief-item-viewer";
 import { MediaBriefItemsEditor } from "@/components/media-brief-items-editor";
 import { VideoScriptBriefViewer } from "@/components/video-script-brief-viewer";
 import { PirateAvatar } from "@/components/pirate-art";
@@ -1025,51 +1026,11 @@ function TaskDrawerInner({
                                     compact={!useCenteredPopup}
                                   />
                                 ) : (
-                                  <div
+                                  <ImageBriefItemViewer
                                     key={it.id}
-                                    className="rounded-lg border border-slate-200 bg-white p-2.5 space-y-1.5 text-xs"
-                                  >
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                      <span className="font-extrabold text-slate-900">
-                                        Ảnh {idx + 1}
-                                      </span>
-                                      <span className="rounded-full bg-sky-50 border border-sky-200 text-sky-800 px-2 py-0.5 text-[11px] font-bold">
-                                        Tỷ lệ: {it.ratio}
-                                      </span>
-                                    </div>
-                                    {it.content && (
-                                      <p className="text-slate-700 whitespace-pre-line leading-relaxed">
-                                        {it.content}
-                                      </p>
-                                    )}
-                                    {it.sampleUrl && (
-                                      <div className="text-[11px]">
-                                        <span className="font-semibold text-slate-500">
-                                          Mẫu:{" "}
-                                        </span>
-                                        {/^https?:\/\//i.test(it.sampleUrl) ? (
-                                          <a
-                                            href={it.sampleUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="text-blue-600 font-semibold hover:underline inline-flex items-center gap-1"
-                                          >
-                                            {it.sampleUrl}
-                                            <ExternalLink className="w-3 h-3" />
-                                          </a>
-                                        ) : (
-                                          <span className="text-slate-700">
-                                            {it.sampleUrl}
-                                          </span>
-                                        )}
-                                      </div>
-                                    )}
-                                    {it.note && (
-                                      <div className="text-[11px] text-slate-500">
-                                        Ghi chú: {it.note}
-                                      </div>
-                                    )}
-                                  </div>
+                                    item={it}
+                                    index={idx}
+                                  />
                                 )
                               )}
                             </div>

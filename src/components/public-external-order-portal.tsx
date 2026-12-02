@@ -9,6 +9,7 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  Clapperboard,
   ClipboardCheck,
   Copy,
   ExternalLink,
@@ -21,6 +22,7 @@ import {
   Package,
   PenLine,
   Ruler,
+  Scissors,
   Search,
   Send,
   ShieldCheck,
@@ -47,15 +49,15 @@ import {
 import {
   CUSTOM_IMAGE_RATIO_OPTION,
   IMAGE_RATIO_OPTIONS,
+  VIDEO_ORDER_KIND_META,
   VIDEO_RATIO_OPTIONS,
+  createDefaultEditScript,
+  createDefaultShootScript,
+  createEmptyMediaBriefItem,
+  type MediaBriefItem,
   type VideoOrderKind,
 } from "@/lib/media-brief";
-import {
-  PublicBriefItemsTable,
-  createEmptyPublicBriefRow,
-  resolvePublicRowRatio,
-  type PublicBriefRowDraft,
-} from "@/components/public-brief-items-table";
+import { MediaBriefItemsEditor } from "@/components/media-brief-items-editor";
 import { useToast } from "@/components/toast-provider";
 import type { TaskType } from "@/generated/prisma/client";
 
@@ -158,7 +160,7 @@ export function PublicExternalOrderPortal({
   const { showToast } = useToast();
   const [activeTab, setActiveTab] = useState<"SUBMIT" | "TRACK">(initialTab);
 
-  // Phần 01: Thông tin chung (tối giản)
+  // Phần 01: Thông tin chung
   const [title, setTitle] = useState("");
   const [senderName, setSenderName] = useState("");
   const [senderDepartment, setSenderDepartment] = useState<string>(
@@ -181,9 +183,15 @@ export function PublicExternalOrderPortal({
   const [customUnit, setCustomUnit] = useState<CustomDimensionUnit>("px");
   const [customNote, setCustomNote] = useState("");
 
-  // Phần 02: Chi tiết từng ảnh (6 cột: Kích thước, Text chính, Text phụ, Hình ảnh minh họa, Ref, Note)
-  const [briefRows, setBriefRows] = useState<PublicBriefRowDraft[]>(() => [
-    createEmptyPublicBriefRow(0, false, "pub-row-initial-0"),
+  // Phần 02: Dùng CHUNG MediaBriefItemsEditor (dạng thẻ Ảnh 1, Ảnh 2... đồng bộ 100% với nội bộ)
+  const [briefItems, setBriefItems] = useState<MediaBriefItem[]>(() => [
+    createEmptyMediaBriefItem(
+      false,
+      IMAGE_RATIO_OPTIONS[0],
+      undefined,
+      undefined,
+      "pub-mb-initial-0"
+    ),
   ]);
 
   const [submitting, setSubmitting] = useState(false);
@@ -234,27 +242,21 @@ export function PublicExternalOrderPortal({
     return computeAspectRatioText(w, h);
   }, [customWidth, customHeight]);
 
-  function handleUpdateBriefRow(
-    rowId: string,
-    patch: Partial<PublicBriefRowDraft>
-  ) {
-    setBriefRows((prev) =>
-      prev.map((r) => (r.id === rowId ? { ...r, ...patch } : r))
-    );
+  function applyCommonSizeToItems(nextRatio: string) {
+    if (!nextRatio) return;
+    setBriefItems((prev) => prev.map((it) => ({ ...it, ratio: nextRatio })));
   }
 
-  function handleAddBriefRow() {
-    setBriefRows((prev) => {
-      if (prev.length >= 20) return prev;
-      return [...prev, createEmptyPublicBriefRow(prev.length, isVideoType)];
-    });
-  }
-
-  function handleRemoveBriefRow(rowId: string) {
-    setBriefRows((prev) => {
-      if (prev.length <= 1) return prev;
-      return prev.filter((r) => r.id !== rowId);
-    });
+  function handleChangeCommonSizeSelect(nextVal: string) {
+    const prevResolved = resolvedSizeSpec;
+    setSizeSelect(nextVal);
+    if (nextVal !== CUSTOM_IMAGE_RATIO_OPTION) {
+      setBriefItems((prev) =>
+        prev.map((it) =>
+          it.ratio === prevResolved ? { ...it, ratio: nextVal } : it
+        )
+      );
+    }
   }
 
   async function lookupOrder(codeToLookup: string) {
@@ -318,11 +320,52 @@ export function PublicExternalOrderPortal({
   function handleSelectTaskType(nextType: TaskType) {
     setTaskType(nextType);
     if (nextType === "MEDIA_VIDEO") {
-      setSizeSelect(VIDEO_RATIO_OPTIONS[0]);
+      const nextRatio = VIDEO_RATIO_OPTIONS[0];
+      setSizeSelect(nextRatio);
       if (platform === "Fanpage") setPlatform("TikTok");
+      setBriefItems((prev) =>
+        prev.map((it) => {
+          const nextKind = it.videoKind || videoKind;
+          return {
+            ...it,
+            ratio: nextRatio,
+            videoKind: nextKind,
+            shootScript:
+              nextKind === "SHOOT_AND_EDIT"
+                ? it.shootScript ?? createDefaultShootScript()
+                : it.shootScript,
+            editScript:
+              nextKind === "EDIT_ONLY"
+                ? it.editScript ?? createDefaultEditScript()
+                : it.editScript,
+          };
+        })
+      );
     } else if (nextType === "MEDIA_IMAGE") {
-      setSizeSelect(IMAGE_RATIO_OPTIONS[0]);
+      const nextRatio = IMAGE_RATIO_OPTIONS[0];
+      setSizeSelect(nextRatio);
+      setBriefItems((prev) =>
+        prev.map((it) => ({ ...it, ratio: nextRatio }))
+      );
     }
+  }
+
+  function handleSwitchVideoKind(nextKind: VideoOrderKind) {
+    setVideoKind(nextKind);
+    setBriefItems((prev) =>
+      prev.map((it) => ({
+        ...it,
+        videoKind: nextKind,
+        shootScript:
+          nextKind === "SHOOT_AND_EDIT"
+            ? it.shootScript ?? createDefaultShootScript()
+            : it.shootScript,
+        editScript:
+          nextKind === "EDIT_ONLY"
+            ? it.editScript ?? createDefaultEditScript()
+            : it.editScript,
+      }))
+    );
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -341,17 +384,40 @@ export function PublicExternalOrderPortal({
     }
 
     const preparedBriefItems = isMediaType
-      ? briefRows.map((row) => ({
-          ratio: resolvePublicRowRatio(row, resolvedSizeSpec, isVideoType),
-          mainText: row.mainText.trim(),
-          subText: row.subText.trim(),
-          illustration: row.illustration.trim(),
-          ref: row.ref.trim(),
-          note: row.note.trim(),
-        }))
+      ? briefItems.map((item) => {
+          const common = {
+            id: item.id,
+            ratio: item.ratio || resolvedSizeSpec,
+            sampleUrl: (item.sampleUrl || "").trim(),
+            ref: (item.sampleUrl || "").trim(),
+            note: (item.note || "").trim(),
+            content: (item.content || "").trim(),
+          };
+          if (isVideoType) {
+            const effectiveKind = item.videoKind || videoKind;
+            return {
+              ...common,
+              videoKind: effectiveKind,
+              shootScript:
+                effectiveKind === "SHOOT_AND_EDIT"
+                  ? item.shootScript ?? createDefaultShootScript()
+                  : item.shootScript,
+              editScript:
+                effectiveKind === "EDIT_ONLY"
+                  ? item.editScript ?? createDefaultEditScript()
+                  : item.editScript,
+            };
+          }
+          return {
+            ...common,
+            mainText: (item.mainText || "").trim(),
+            subText: (item.subText || "").trim(),
+            illustration: (item.illustration || "").trim(),
+          };
+        })
       : undefined;
 
-    const effectiveQuantity = isMediaType ? Math.max(1, briefRows.length) : 1;
+    const effectiveQuantity = isMediaType ? Math.max(1, briefItems.length) : 1;
 
     setSubmitting(true);
     try {
@@ -405,7 +471,14 @@ export function PublicExternalOrderPortal({
     setTitle("");
     setDescription("");
     setRushReason("");
-    setBriefRows([createEmptyPublicBriefRow(0, isVideoType)]);
+    setBriefItems([
+      createEmptyMediaBriefItem(
+        isVideoType,
+        resolvedSizeSpec || undefined,
+        undefined,
+        isVideoType ? videoKind : undefined
+      ),
+    ]);
     setDueAt(getCompliantD7DateTimeLocal(17, 30));
     setSubmitError(null);
   }
@@ -417,9 +490,9 @@ export function PublicExternalOrderPortal({
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50/60 via-slate-50 to-slate-100/80 pb-12">
-      {/* Header gọn gàng chuẩn thương hiệu */}
+      {/* Header chuẩn thương hiệu */}
       <header className="sticky top-0 z-30 border-b border-amber-200/80 bg-[#0B2545] text-white shadow-sm">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-amber-400 text-[#0B2545] font-black text-lg flex items-center justify-center shadow-xs shrink-0">
               M
@@ -429,7 +502,7 @@ export function PublicExternalOrderPortal({
                 Meta Ecom — Design Brief &amp; Order Marketing
               </div>
               <div className="text-[11px] text-amber-200/90 truncate">
-                Biểu mẫu tối giản cho Phòng ban ngoài Team MKT (Không cần đăng nhập)
+                Biểu mẫu đồng bộ cho Phòng ban ngoài Team MKT (Không cần đăng nhập)
               </div>
             </div>
           </div>
@@ -443,7 +516,7 @@ export function PublicExternalOrderPortal({
         </div>
       </header>
 
-      <main className="max-w-6xl mx-auto px-4 pt-5 space-y-5">
+      <main className="max-w-5xl mx-auto px-4 pt-5 space-y-5">
         {/* Banner Quy định D-7 gọn */}
         <div className="rounded-2xl border-2 border-orange-200 bg-white p-3.5 sm:p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-2.5">
@@ -774,6 +847,7 @@ export function PublicExternalOrderPortal({
                           <button
                             key={opt.value}
                             type="button"
+                            data-testid={`public-task-type-${opt.value}`}
                             onClick={() => handleSelectTaskType(opt.value)}
                             className={`rounded-xl border-2 px-3 py-2.5 text-left transition cursor-pointer flex items-center gap-2 ${
                               selected
@@ -799,37 +873,72 @@ export function PublicExternalOrderPortal({
                     </div>
 
                     {isVideoType && (
-                      <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-3 py-2 flex flex-wrap items-center gap-2 text-xs">
-                        <span className="font-bold text-violet-900">
-                          Hình thức Video:
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setVideoKind("SHOOT_AND_EDIT")}
-                          className={`rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
-                            videoKind === "SHOOT_AND_EDIT"
-                              ? "bg-emerald-700 text-white"
-                              : "bg-white border border-slate-200 text-slate-700"
-                          }`}
+                      <div className="space-y-1.5 pt-1">
+                        <label className="block text-xs font-bold text-slate-700">
+                          Phân loại Order Video <span className="text-rose-500">*</span>
+                        </label>
+                        <div
+                          role="radiogroup"
+                          aria-label="Phân loại Order Video"
+                          className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                         >
-                          🎥 Quay &amp; Dựng mới
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setVideoKind("EDIT_ONLY")}
-                          className={`rounded-lg px-2.5 py-1 font-bold cursor-pointer ${
-                            videoKind === "EDIT_ONLY"
-                              ? "bg-violet-700 text-white"
-                              : "bg-white border border-slate-200 text-slate-700"
-                          }`}
-                        >
-                          ✂️ Dựng từ tư liệu có sẵn
-                        </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={videoKind === "SHOOT_AND_EDIT"}
+                            data-testid="public-video-kind-shoot"
+                            onClick={() => handleSwitchVideoKind("SHOOT_AND_EDIT")}
+                            className={`rounded-xl border-2 px-3 py-2.5 text-left transition cursor-pointer flex items-center gap-2.5 ${
+                              videoKind === "SHOOT_AND_EDIT"
+                                ? "border-emerald-600 bg-emerald-50/75 text-emerald-950 shadow-2xs"
+                                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                            }`}
+                          >
+                            <span
+                              className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                                videoKind === "SHOOT_AND_EDIT"
+                                  ? "bg-emerald-600 text-white"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              <Clapperboard className="w-4 h-4" />
+                            </span>
+                            <span className="text-xs font-extrabold">
+                              {VIDEO_ORDER_KIND_META.SHOOT_AND_EDIT.label}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={videoKind === "EDIT_ONLY"}
+                            data-testid="public-video-kind-edit"
+                            onClick={() => handleSwitchVideoKind("EDIT_ONLY")}
+                            className={`rounded-xl border-2 px-3 py-2.5 text-left transition cursor-pointer flex items-center gap-2.5 ${
+                              videoKind === "EDIT_ONLY"
+                                ? "border-violet-600 bg-violet-50/75 text-violet-950 shadow-2xs"
+                                : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                            }`}
+                          >
+                            <span
+                              className={`w-7 h-7 rounded-lg inline-flex items-center justify-center shrink-0 ${
+                                videoKind === "EDIT_ONLY"
+                                  ? "bg-violet-600 text-white"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}
+                            >
+                              <Scissors className="w-4 h-4" />
+                            </span>
+                            <span className="text-xs font-extrabold">
+                              {VIDEO_ORDER_KIND_META.EDIT_ONLY.label}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
 
-                  {/* Kênh truyền thông & Dự án liên quan (2 cột gọn) */}
+                  {/* Kênh truyền thông & Dự án liên quan */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -880,19 +989,25 @@ export function PublicExternalOrderPortal({
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <label className="inline-flex items-center gap-1.5 text-xs font-extrabold text-slate-800">
                             <Ruler className="w-3.5 h-3.5 text-amber-600" />
-                            Kích thước chung
+                            {isVideoType
+                              ? "Tỷ lệ / Định dạng video chung"
+                              : "Kích thước chung"}
                           </label>
-                          {resolvedSizeSpec && (
-                            <span className="text-[10.5px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-1.5 py-0.5 truncate max-w-[200px]">
-                              {resolvedSizeSpec}
-                            </span>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => applyCommonSizeToItems(resolvedSizeSpec)}
+                            className="text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md px-2 py-0.5 cursor-pointer"
+                          >
+                            Áp dụng cho tất cả ({briefItems.length})
+                          </button>
                         </div>
 
                         <select
                           data-testid="public-size-select"
                           value={sizeSelect}
-                          onChange={(e) => setSizeSelect(e.target.value)}
+                          onChange={(e) =>
+                            handleChangeCommonSizeSelect(e.target.value)
+                          }
                           className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
                         >
                           {(isVideoType
@@ -900,7 +1015,9 @@ export function PublicExternalOrderPortal({
                             : IMAGE_RATIO_OPTIONS
                           ).map((opt) => (
                             <option key={opt} value={opt}>
-                              {opt}
+                              {opt === CUSTOM_IMAGE_RATIO_OPTION
+                                ? "✏️ Kích thước tùy chỉnh (Rộng × Cao)..."
+                                : opt}
                             </option>
                           ))}
                         </select>
@@ -972,10 +1089,21 @@ export function PublicExternalOrderPortal({
                                   key={p.label}
                                   type="button"
                                   onClick={() => {
-                                    setCustomWidth(String(p.width));
-                                    setCustomHeight(String(p.height));
+                                    const wStr = String(p.width);
+                                    const hStr = String(p.height);
+                                    const noteStr = p.label.split("(")[0].trim();
+                                    setCustomWidth(wStr);
+                                    setCustomHeight(hStr);
                                     setCustomUnit(p.unit);
-                                    setCustomNote(p.label.split("(")[0].trim());
+                                    setCustomNote(noteStr);
+                                    applyCommonSizeToItems(
+                                      formatCustomRatioText(
+                                        p.width,
+                                        p.height,
+                                        p.unit,
+                                        noteStr
+                                      )
+                                    );
                                   }}
                                   className="rounded-md border border-amber-200 bg-white hover:bg-amber-100 px-1.5 py-0.5 text-[10.5px] font-semibold text-amber-950 cursor-pointer"
                                 >
@@ -1086,17 +1214,42 @@ export function PublicExternalOrderPortal({
                 </section>
 
                 {/* =========================================================
-                    02. CHI TIẾT TỪNG ẢNH (6 cột chuẩn yêu cầu)
+                    02. CHI TIẾT TỪNG ẢNH / KỊCH BẢN VIDEO (Đồng bộ 100% nội bộ)
                    ========================================================= */}
                 {isMediaType && (
-                  <PublicBriefItemsTable
-                    rows={briefRows}
-                    isVideo={isVideoType}
-                    defaultSizeSpec={resolvedSizeSpec}
-                    onUpdateRow={handleUpdateBriefRow}
-                    onAddRow={handleAddBriefRow}
-                    onRemoveRow={handleRemoveBriefRow}
-                  />
+                  <section
+                    data-testid="public-brief-section-2"
+                    className="pt-4 border-t border-slate-100 space-y-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center ${
+                            isVideoType
+                              ? "bg-violet-100 text-violet-700"
+                              : "bg-blue-100 text-blue-700"
+                          }`}
+                        >
+                          02
+                        </span>
+                        <h2 className="text-sm font-extrabold text-slate-900">
+                          {isVideoType
+                            ? `Kịch bản & Chi tiết từng video (${VIDEO_ORDER_KIND_META[videoKind].label})`
+                            : "Chi tiết từng ảnh (Đồng bộ mẫu Design Brief chuẩn)"}
+                        </h2>
+                      </div>
+                    </div>
+
+                    <MediaBriefItemsEditor
+                      items={briefItems}
+                      onChange={setBriefItems}
+                      isVideo={isVideoType}
+                      defaultItemRatio={resolvedSizeSpec}
+                      defaultVideoKind={videoKind}
+                      showItemVideoKindSwitcher={false}
+                      compact={false}
+                    />
+                  </section>
                 )}
 
                 <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">

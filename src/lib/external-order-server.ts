@@ -4,7 +4,11 @@ import { createNotification } from "@/lib/notifications";
 import { recordActivity } from "@/lib/activity";
 import { TASK_TYPE_META, getProjectCodePrefix } from "@/lib/constants";
 import {
+  VIDEO_RATIO_OPTIONS,
   createEmptyMediaBriefItem,
+  formatSingleBriefItemText,
+  normalizeMediaBriefItems,
+  type MediaBriefItem,
   type VideoOrderKind,
 } from "@/lib/media-brief";
 import type { Prisma, TaskType } from "@/generated/prisma/client";
@@ -31,8 +35,10 @@ export async function setPublicIntakeEnabled(enabled: boolean): Promise<boolean>
 }
 
 export interface ExternalBriefRowInput {
+  id?: string;
   label?: string;
   ratio?: string;
+  content?: string;
   mainText?: string;
   subText?: string;
   illustration?: string;
@@ -40,6 +46,9 @@ export interface ExternalBriefRowInput {
   note?: string;
   visualNote?: string;
   sampleUrl?: string;
+  videoKind?: VideoOrderKind;
+  shootScript?: unknown;
+  editScript?: unknown;
 }
 
 export interface CreateExternalOrderInput {
@@ -141,34 +150,69 @@ export async function createExternalOrderTask(input: CreateExternalOrderInput) {
   const rushReason = (input.rushReason || "").trim().slice(0, 500);
   const rawDescription = (input.description || "").trim().slice(0, 4000);
 
-  const normalizedIncomingRows = Array.isArray(input.briefItems)
-    ? input.briefItems
-        .slice(0, 20)
-        .map((row) => ({
-          label: String(row.label ?? "").trim().slice(0, 120),
-          ratio: String(row.ratio ?? "").trim().slice(0, 140),
-          mainText: String(row.mainText ?? "").trim().slice(0, 1000),
-          subText: String(row.subText ?? "").trim().slice(0, 1000),
-          illustration: String(row.illustration ?? row.visualNote ?? "")
-            .trim()
-            .slice(0, 800),
-          ref: String(row.ref ?? row.sampleUrl ?? "").trim().slice(0, 500),
-          note: String(row.note ?? "").trim().slice(0, 800),
-        }))
-        .filter(
-          (r) =>
-            r.label ||
-            r.ratio ||
-            r.mainText ||
-            r.subText ||
-            r.illustration ||
-            r.ref ||
-            r.note
-        )
-    : [];
+  const isMediaOrder = TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false;
+  const isVideo = taskType === "MEDIA_VIDEO";
 
-  const effectiveQuantity =
-    normalizedIncomingRows.length > 0
+  let normalizedVideoItems: MediaBriefItem[] = [];
+  if (isVideo && Array.isArray(input.briefItems) && input.briefItems.length > 0) {
+    const rawPrepared = input.briefItems.slice(0, 20).map((row, idx) => ({
+      id: String(row.id ?? "").trim() || `ext-vid-${idx + 1}`,
+      ratio:
+        String(row.ratio ?? "").trim().slice(0, 140) ||
+        sizeSpec ||
+        VIDEO_RATIO_OPTIONS[0],
+      content: String(row.content ?? "").trim().slice(0, 2000),
+      mainText: String(row.mainText ?? "").trim().slice(0, 1000),
+      subText: String(row.subText ?? "").trim().slice(0, 1000),
+      illustration: String(row.illustration ?? row.visualNote ?? "")
+        .trim()
+        .slice(0, 800),
+      sampleUrl:
+        String(row.sampleUrl ?? row.ref ?? "").trim().slice(0, 500) ||
+        (idx === 0 ? cleanedBriefUrls[0] || "" : ""),
+      note: String(row.note ?? "").trim().slice(0, 800),
+      videoKind:
+        row.videoKind === "SHOOT_AND_EDIT" || row.videoKind === "EDIT_ONLY"
+          ? row.videoKind
+          : input.videoKind || "SHOOT_AND_EDIT",
+      shootScript: row.shootScript,
+      editScript: row.editScript,
+    }));
+    normalizedVideoItems = normalizeMediaBriefItems(rawPrepared);
+  }
+
+  const normalizedIncomingRows =
+    !isVideo && Array.isArray(input.briefItems)
+      ? input.briefItems
+          .slice(0, 20)
+          .map((row) => ({
+            label: String(row.label ?? "").trim().slice(0, 120),
+            ratio: String(row.ratio ?? "").trim().slice(0, 140),
+            mainText: String(row.mainText ?? "").trim().slice(0, 1000),
+            subText: String(row.subText ?? "").trim().slice(0, 1000),
+            illustration: String(row.illustration ?? row.visualNote ?? "")
+              .trim()
+              .slice(0, 800),
+            ref: String(row.ref ?? row.sampleUrl ?? "").trim().slice(0, 500),
+            note: String(row.note ?? "").trim().slice(0, 800),
+          }))
+          .filter(
+            (r) =>
+              r.label ||
+              r.ratio ||
+              r.mainText ||
+              r.subText ||
+              r.illustration ||
+              r.ref ||
+              r.note
+          )
+      : [];
+
+  const effectiveQuantity = isVideo
+    ? normalizedVideoItems.length > 0
+      ? Math.max(quantity, normalizedVideoItems.length)
+      : quantity
+    : normalizedIncomingRows.length > 0
       ? Math.max(quantity, normalizedIncomingRows.length)
       : quantity;
 
@@ -177,8 +221,16 @@ export async function createExternalOrderTask(input: CreateExternalOrderInput) {
       ? "Cổng Đặt Đơn Trực Tuyến (/order-ngoai)"
       : "Google Form Ngoài Team MKT";
 
-  const briefRowsSummary =
-    normalizedIncomingRows.length > 0
+  const briefRowsSummary = isVideo
+    ? normalizedVideoItems.length > 0
+      ? [
+          `\nKịch bản & Chi tiết từng video (${normalizedVideoItems.length} video):`,
+          ...normalizedVideoItems.map((it, idx) =>
+            formatSingleBriefItemText(it, idx, true)
+          ),
+        ].join("\n")
+      : null
+    : normalizedIncomingRows.length > 0
       ? [
           `\nChi tiết từng ảnh / trang (${normalizedIncomingRows.length} mục):`,
           ...normalizedIncomingRows.map((row, idx) => {
@@ -210,26 +262,42 @@ export async function createExternalOrderTask(input: CreateExternalOrderInput) {
     .filter(Boolean)
     .join("\n");
 
-  const isMediaOrder = TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false;
-  const isVideo = taskType === "MEDIA_VIDEO";
-
   let mediaBriefItemsJson: Prisma.InputJsonValue | undefined;
-  if (taskType === "MEDIA_IMAGE" || taskType === "MEDIA_VIDEO") {
+  if (taskType === "MEDIA_VIDEO") {
+    if (normalizedVideoItems.length > 0) {
+      mediaBriefItemsJson =
+        normalizedVideoItems as unknown as Prisma.InputJsonValue;
+    } else {
+      const itemCount = Math.min(effectiveQuantity, 12);
+      const items = Array.from({ length: itemCount }, (_, idx) => {
+        const base = createEmptyMediaBriefItem(
+          true,
+          sizeSpec || undefined,
+          undefined,
+          input.videoKind || "SHOOT_AND_EDIT"
+        );
+        if (idx === 0 && rawDescription) {
+          base.content = rawDescription;
+        }
+        if (idx === 0 && cleanedBriefUrls[0]) {
+          base.sampleUrl = cleanedBriefUrls[0];
+        }
+        return base;
+      });
+      mediaBriefItemsJson = items as unknown as Prisma.InputJsonValue;
+    }
+  } else if (taskType === "MEDIA_IMAGE") {
     if (normalizedIncomingRows.length > 0) {
       const items = normalizedIncomingRows.map((row, idx) => {
-        const contentLines = [
-          row.label ? `[${row.label}]` : null,
-          row.mainText ? `• Text chính: ${row.mainText}` : null,
-          row.subText ? `• Text phụ: ${row.subText}` : null,
-          row.illustration ? `• Hình minh họa: ${row.illustration}` : null,
-          row.note ? `• Note: ${row.note}` : null,
-        ].filter(Boolean);
         const base = createEmptyMediaBriefItem(
-          isVideo,
-          contentLines.join("\n") || (idx === 0 ? rawDescription : ""),
+          false,
           row.ratio || sizeSpec || undefined,
-          isVideo ? input.videoKind || "SHOOT_AND_EDIT" : undefined
+          row.note || undefined
         );
+        base.mainText = row.mainText;
+        base.subText = row.subText;
+        base.illustration = row.illustration;
+        base.content = row.label ? `[${row.label}]` : "";
         base.sampleUrl =
           row.ref || (idx === 0 ? cleanedBriefUrls[0] || "" : "");
         return base;
@@ -238,12 +306,10 @@ export async function createExternalOrderTask(input: CreateExternalOrderInput) {
     } else {
       const itemCount = Math.min(effectiveQuantity, 12);
       const items = Array.from({ length: itemCount }, (_, idx) => {
-        const base = createEmptyMediaBriefItem(
-          isVideo,
-          idx === 0 ? rawDescription : "",
-          sizeSpec || undefined,
-          isVideo ? input.videoKind || "SHOOT_AND_EDIT" : undefined
-        );
+        const base = createEmptyMediaBriefItem(false, sizeSpec || undefined);
+        if (idx === 0 && rawDescription) {
+          base.content = rawDescription;
+        }
         if (idx === 0 && cleanedBriefUrls[0]) {
           base.sampleUrl = cleanedBriefUrls[0];
         }

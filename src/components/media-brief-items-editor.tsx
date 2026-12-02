@@ -203,6 +203,8 @@ interface MediaBriefItemsEditorProps {
   items: MediaBriefItem[];
   onChange: (next: MediaBriefItem[]) => void;
   isVideo: boolean;
+  /** Kích thước mặc định khi bấm + Thêm ảnh/video mới */
+  defaultItemRatio?: string;
   defaultVideoKind?: VideoOrderKind;
   showItemVideoKindSwitcher?: boolean;
   compact?: boolean;
@@ -212,6 +214,7 @@ export function MediaBriefItemsEditor({
   items,
   onChange,
   isVideo,
+  defaultItemRatio,
   defaultVideoKind = "SHOOT_AND_EDIT",
   showItemVideoKindSwitcher = true,
   compact = false,
@@ -219,6 +222,7 @@ export function MediaBriefItemsEditor({
   const ratioPresets = isVideo ? VIDEO_RATIO_OPTIONS : IMAGE_RATIO_OPTIONS;
   const itemLabel = isVideo ? "Video" : "Ảnh";
   const unitLabel = isVideo ? "video" : "ảnh";
+  const useStructuredVideoScript = isVideo;
 
   // Bảng tạo nhanh kích thước tùy chỉnh hàng loạt cho Order hình ảnh
   const [batchCustomOpen, setBatchCustomOpen] = useState(false);
@@ -237,7 +241,7 @@ export function MediaBriefItemsEditor({
       ...items,
       createEmptyMediaBriefItem(
         isVideo,
-        undefined,
+        defaultItemRatio || undefined,
         undefined,
         isVideo ? defaultVideoKind : undefined
       ),
@@ -258,6 +262,9 @@ export function MediaBriefItemsEditor({
         id: existing?.id || createEmptyMediaBriefItem(false).id,
         ratio: `${slot.size} (${slot.label})`,
         content: existing?.content || "",
+        mainText: existing?.mainText || "",
+        subText: existing?.subText || "",
+        illustration: existing?.illustration || "",
         sampleUrl: existing?.sampleUrl || "",
         note: existing?.note || `${spec.label} — ${slot.label}`,
       };
@@ -277,6 +284,9 @@ export function MediaBriefItemsEditor({
         id: existing?.id || createEmptyMediaBriefItem(false).id,
         ratio: ratioStr,
         content: existing?.content || "",
+        mainText: existing?.mainText || "",
+        subText: existing?.subText || "",
+        illustration: existing?.illustration || "",
         sampleUrl: existing?.sampleUrl || "",
         note: existing?.note || (batchNote.trim() ? `${batchNote.trim()} #${idx + 1}` : ""),
       };
@@ -320,6 +330,7 @@ export function MediaBriefItemsEditor({
         </div>
         <button
           type="button"
+          data-testid="media-brief-add-item-btn"
           onClick={addItem}
           className={`rounded-lg px-2.5 py-1 text-xs font-bold text-white inline-flex items-center gap-1 cursor-pointer ${
             isVideo
@@ -636,14 +647,16 @@ export function MediaBriefItemsEditor({
 
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Mẫu tham khảo
+                    Ref (Mẫu tham khảo)
                   </label>
                   <input
                     type="text"
+                    data-testid={`media-item-ref-${idx + 1}`}
                     value={item.sampleUrl}
                     onChange={(e) =>
                       updateItem(item.id, { sampleUrl: e.target.value })
                     }
+                    placeholder="Link Drive/Canva/Pinterest hoặc mô tả ref..."
                     className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -651,21 +664,23 @@ export function MediaBriefItemsEditor({
                 {!compact && (
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">
-                      Ghi chú thêm
+                      Note (Ghi chú)
                     </label>
                     <input
                       type="text"
+                      data-testid={`media-item-note-${idx + 1}`}
                       value={item.note}
                       onChange={(e) =>
                         updateItem(item.id, { note: e.target.value })
                       }
+                      placeholder="Lưu ý riêng, định dạng xuất..."
                       className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
                     />
                   </div>
                 )}
               </div>
 
-              {isVideo ? (
+              {useStructuredVideoScript ? (
                 <div className="space-y-2">
                   <VideoScriptBriefEditor
                     videoIndex={idx}
@@ -717,32 +732,105 @@ export function MediaBriefItemsEditor({
                   )}
                 </div>
               ) : (
-                <div className="text-xs">
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    Nội dung chi tiết
-                  </label>
-                  <textarea
-                    rows={compact ? 2 : 3}
-                    value={item.content}
-                    onChange={(e) =>
-                      updateItem(item.id, { content: e.target.value })
-                    }
-                    className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
-                  />
+                <div className="space-y-2.5 text-xs">
+                  {/* Text chính + Text phụ cạnh nhau */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Text chính
+                      </label>
+                      <textarea
+                        rows={2}
+                        data-testid={`media-item-main-text-${idx + 1}`}
+                        value={item.mainText ?? ""}
+                        onChange={(e) =>
+                          updateItem(item.id, { mainText: e.target.value })
+                        }
+                        placeholder="Tiêu đề / chữ nổi bật nhất trên ấn phẩm..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-700 mb-1">
+                        Text phụ
+                      </label>
+                      <textarea
+                        rows={2}
+                        data-testid={`media-item-sub-text-${idx + 1}`}
+                        value={item.subText ?? ""}
+                        onChange={(e) =>
+                          updateItem(item.id, { subText: e.target.value })
+                        }
+                        placeholder="Mô tả phụ, thời gian, ưu đãi, CTA..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Hình ảnh minh họa */}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">
+                      {isVideo
+                        ? "Hình ảnh minh họa / Bối cảnh video"
+                        : "Hình ảnh minh họa"}
+                    </label>
+                    <textarea
+                      rows={2}
+                      data-testid={`media-item-illustration-${idx + 1}`}
+                      value={item.illustration ?? ""}
+                      onChange={(e) =>
+                        updateItem(item.id, { illustration: e.target.value })
+                      }
+                      placeholder={
+                        isVideo
+                          ? "Bối cảnh quay, hình ảnh minh họa, nhân vật, phong cách..."
+                          : "Hình sản phẩm, người mẫu, bối cảnh, bố cục mong muốn..."
+                      }
+                      className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Giữ tương thích ngược cho các đơn cũ chỉ lưu ô Nội dung chi tiết */}
+                  {item.content.trim() && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-amber-900">
+                          Nội dung chi tiết (dữ liệu cũ)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateItem(item.id, { content: "" })}
+                          className="text-[11px] font-semibold text-amber-700 hover:underline cursor-pointer"
+                        >
+                          Xóa phần cũ
+                        </button>
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={item.content}
+                        onChange={(e) =>
+                          updateItem(item.id, { content: e.target.value })
+                        }
+                        className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
 
               {compact && (
                 <div className="text-xs">
                   <label className="block font-semibold text-slate-700 mb-1">
-                    Ghi chú thêm
+                    Note (Ghi chú)
                   </label>
                   <input
                     type="text"
+                    data-testid={`media-item-note-${idx + 1}`}
                     value={item.note}
                     onChange={(e) =>
                       updateItem(item.id, { note: e.target.value })
                     }
+                    placeholder="Lưu ý riêng, định dạng xuất..."
                     className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs focus:border-blue-500 focus:outline-none"
                   />
                 </div>
