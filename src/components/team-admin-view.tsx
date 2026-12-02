@@ -468,7 +468,10 @@ export function TeamAdminView({
       <GoogleFormIntakeSetupCard onSimulatedCreated={() => router.refresh()} />
 
       {/* Tạo Dự án mới */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
+      <div
+        id="create-project"
+        className="scroll-mt-20 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5"
+      >
         <div className="flex items-center gap-2 mb-3">
           <FolderKanban className="w-4 h-4 text-indigo-600" />
           <h2 className="text-sm font-bold text-slate-900">

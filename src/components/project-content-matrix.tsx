@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { CustomizableOptionSelect } from "@/components/customizable-option-select";
 import {
   getContentRouteMeta,
@@ -25,11 +26,34 @@ import {
   type ProjectContentOptionKind,
 } from "@/lib/content-plan";
 import { useToast } from "@/components/toast-provider";
+import {
+  PROJECT_CHANNEL_META,
+  type ProjectChannelKey,
+} from "@/lib/tiktok-plan";
 import type { SimpleProject, TaskItem } from "@/types/crm";
+
+function extractChannelMatrixRaw(
+  rawJson: unknown,
+  channel: ProjectChannelKey
+): unknown {
+  if (channel === "FACEBOOK") return rawJson;
+  const obj =
+    rawJson && typeof rawJson === "object" && !Array.isArray(rawJson)
+      ? (rawJson as Record<string, unknown>)
+      : {};
+  const map =
+    obj.channelMatrices &&
+    typeof obj.channelMatrices === "object" &&
+    !Array.isArray(obj.channelMatrices)
+      ? (obj.channelMatrices as Record<string, unknown>)
+      : {};
+  return map[channel] ?? null;
+}
 
 export function ProjectContentMatrixPanel({
   project,
   tasks,
+  activeChannel = "FACEBOOK",
   onProjectUpdated,
   onCreatePostFromIdea,
   onOpenExistingPost,
@@ -38,6 +62,7 @@ export function ProjectContentMatrixPanel({
 }: {
   project: SimpleProject;
   tasks: TaskItem[];
+  activeChannel?: ProjectChannelKey;
   onProjectUpdated: (updated: Partial<SimpleProject>) => void;
   onCreatePostFromIdea: (prefill: {
     title: string;
@@ -55,13 +80,26 @@ export function ProjectContentMatrixPanel({
 }) {
   const { showToast } = useToast();
   const projectOptions = getProjectContentOptions(project.overviewJson);
-  const [prevMatrixJson, setPrevMatrixJson] = useState(project.contentMatrixJson);
+  const matrixSourceKey = `${project.id}:${activeChannel}`;
+  const [prevMatrixState, setPrevMatrixState] = useState<{
+    json: unknown;
+    key: string;
+  }>({ json: project.contentMatrixJson, key: matrixSourceKey });
   const [matrix, setMatrix] = useState<ContentMatrixData>(() =>
-    normalizeContentMatrix(project.contentMatrixJson)
+    normalizeContentMatrix(
+      extractChannelMatrixRaw(project.contentMatrixJson, activeChannel)
+    )
   );
-  if (prevMatrixJson !== project.contentMatrixJson) {
-    setPrevMatrixJson(project.contentMatrixJson);
-    setMatrix(normalizeContentMatrix(project.contentMatrixJson));
+  if (
+    prevMatrixState.json !== project.contentMatrixJson ||
+    prevMatrixState.key !== matrixSourceKey
+  ) {
+    setPrevMatrixState({ json: project.contentMatrixJson, key: matrixSourceKey });
+    setMatrix(
+      normalizeContentMatrix(
+        extractChannelMatrixRaw(project.contentMatrixJson, activeChannel)
+      )
+    );
   }
   const [saving, setSaving] = useState(false);
 
@@ -91,22 +129,57 @@ export function ProjectContentMatrixPanel({
   const [editIdeaFormat, setEditIdeaFormat] = useState(
     projectOptions.formats[0] || "Ảnh"
   );
+  const [deleteTarget, setDeleteTarget] = useState<
+    { kind: "TOPIC"; id: string; label: string } | { kind: "IDEA"; id: string; label: string } | null
+  >(null);
 
   async function persistMatrix(nextMatrix: ContentMatrixData, toastMsg?: string) {
     setMatrix(nextMatrix);
     setSaving(true);
     try {
+      let matrixPatch: Record<string, unknown>;
+      if (activeChannel === "FACEBOOK") {
+        matrixPatch = {
+          depths: nextMatrix.depths,
+          topics: nextMatrix.topics,
+          ideas: nextMatrix.ideas,
+        };
+      } else {
+        const existingObj =
+          project.contentMatrixJson &&
+          typeof project.contentMatrixJson === "object" &&
+          !Array.isArray(project.contentMatrixJson)
+            ? (project.contentMatrixJson as Record<string, unknown>)
+            : {};
+        const existingChannelMatrices =
+          existingObj.channelMatrices &&
+          typeof existingObj.channelMatrices === "object" &&
+          !Array.isArray(existingObj.channelMatrices)
+            ? (existingObj.channelMatrices as Record<string, unknown>)
+            : {};
+        matrixPatch = {
+          channelMatrices: {
+            ...existingChannelMatrices,
+            [activeChannel]: nextMatrix,
+          },
+        };
+      }
+
       const res = await fetch("/api/projects", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: project.id,
-          contentMatrixJson: nextMatrix,
+          contentMatrixJson: matrixPatch,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Không lưu được Matrix Content.", "error");
+        showToast(
+          data.error ||
+            `Không lưu được Matrix Content (${PROJECT_CHANNEL_META[activeChannel].shortLabel}).`,
+          "error"
+        );
         return false;
       }
       onProjectUpdated({ contentMatrixJson: data.project.contentMatrixJson });
@@ -368,7 +441,13 @@ export function ProjectContentMatrixPanel({
                         {matrix.topics.length > 1 && (
                           <button
                             type="button"
-                            onClick={() => handleDeleteTopic(topic.id)}
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: "TOPIC",
+                                id: topic.id,
+                                label: `Topic "${topic.title}"`,
+                              })
+                            }
                             title="Xóa cột Topic"
                             className="p-1 rounded hover:bg-rose-600/80 text-emerald-100 cursor-pointer"
                           >
@@ -514,7 +593,13 @@ export function ProjectContentMatrixPanel({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteIdea(idea.id)}
+                                  onClick={() =>
+                                    setDeleteTarget({
+                                      kind: "IDEA",
+                                      id: idea.id,
+                                      label: `Idea "${idea.text.slice(0, 60)}"`,
+                                    })
+                                  }
                                   title="Xóa idea"
                                   className="p-1 rounded hover:bg-rose-100 text-rose-600 cursor-pointer"
                                 >
@@ -653,6 +738,28 @@ export function ProjectContentMatrixPanel({
           </tbody>
         </table>
       </div>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        loading={saving}
+        itemName={deleteTarget?.label || ""}
+        description={
+          deleteTarget?.kind === "TOPIC"
+            ? "Toàn bộ các idea nằm trong cột Topic này cũng sẽ bị gỡ khỏi Matrix."
+            : "Idea sẽ được gỡ khỏi bảng Matrix Content."
+        }
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          setDeleteTarget(null);
+          if (target.kind === "TOPIC") {
+            await handleDeleteTopic(target.id);
+          } else {
+            await handleDeleteIdea(target.id);
+          }
+        }}
+      />
     </div>
   );
 }

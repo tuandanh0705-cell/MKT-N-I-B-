@@ -1,4 +1,9 @@
-import { normalizeMediaBriefItems, type MediaBriefItem } from "@/lib/media-brief";
+import {
+  countFilledScriptRows,
+  normalizeMediaBriefItems,
+  type MediaBriefItem,
+} from "@/lib/media-brief";
+import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
 import type { AssetLinkItem, TaskItem } from "@/types/crm";
 import type { TaskType } from "@/generated/prisma/client";
 
@@ -314,9 +319,21 @@ export function analyzeTaskOutputs(task: TaskItem): AnalyzedTaskOutput {
   }
 
   const mediaBriefItems = normalizeMediaBriefItems(task.mediaBriefItemsJson);
+  const tiktokMeta = task.tiktokMetaJson
+    ? normalizeTikTokEpisodeMeta(task.tiktokMetaJson)
+    : null;
+  const hasTikTokOutput = Boolean(
+    tiktokMeta &&
+      (tiktokMeta.hook.trim() ||
+        tiktokMeta.storyline.trim() ||
+        mediaBriefItems.some((it) => countFilledScriptRows(it) > 0))
+  );
   const hasProductLink = Boolean((task.productLink || "").trim());
   const hasSubmittedOutput =
-    caption.length > 0 || deliverableAssets.length > 0 || hasProductLink;
+    caption.length > 0 ||
+    deliverableAssets.length > 0 ||
+    hasProductLink ||
+    hasTikTokOutput;
 
   const unitLabel =
     category === "IMAGE"

@@ -137,6 +137,7 @@ export interface TaskItem {
   qcChecklistJson?: unknown;
   subtasksJson?: unknown;
   mediaBriefItemsJson?: unknown;
+  tiktokMetaJson?: unknown;
   contentPillar?: string | null;
   campaignWeek?: number | null;
   contentAngle?: string | null;

@@ -1,18 +1,15 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import {
   BookOpen,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
-  FolderOpen,
-  LayoutGrid,
-  Link2,
   Pencil,
-  Plus,
   Save,
   Settings2,
-  TableProperties,
+  Sparkles,
   X,
 } from "lucide-react";
 import { PlatformLogo } from "@/components/platform-logo";
@@ -24,24 +21,38 @@ import {
   type ProjectContentOptionKind,
   type ProjectOverviewData,
 } from "@/lib/content-plan";
+import {
+  DEFAULT_ENABLED_CHANNELS,
+  PROJECT_CHANNEL_META,
+  getTikTokOptions,
+  isTaskInChannel,
+  normalizeChannelStrategy,
+  type ChannelStrategyData,
+  type ProjectChannelKey,
+} from "@/lib/tiktok-plan";
 import { useToast } from "@/components/toast-provider";
 import type { SimpleProject, TaskItem } from "@/types/crm";
 
 export function ProjectContentOverviewPanel({
   project,
   tasks,
-  membersLabel,
+  activeChannel = "FACEBOOK",
+  enabledChannels = DEFAULT_ENABLED_CHANNELS,
+  tiktokSeriesCount = 0,
   onProjectUpdated,
-  onJumpTab,
-  onNewPost,
   onOpenOptionsModal,
 }: {
   project: SimpleProject;
   tasks: TaskItem[];
-  membersLabel: string[];
+  membersLabel?: string[];
+  activeChannel?: ProjectChannelKey;
+  enabledChannels?: ProjectChannelKey[];
+  tiktokSeriesCount?: number;
   onProjectUpdated: (updated: Partial<SimpleProject>) => void;
-  onJumpTab: (tab: "MATRIX" | "CONTENT_CALENDAR") => void;
-  onNewPost: () => void;
+  onJumpTab?: (
+    tab: "MATRIX" | "CONTENT_CALENDAR" | "TIKTOK_SERIES" | "TIKTOK_SCRIPTS"
+  ) => void;
+  onNewPost?: () => void;
   onOpenOptionsModal?: (tab: ProjectContentOptionKind) => void;
 }) {
   const { showToast } = useToast();
@@ -50,13 +61,51 @@ export function ProjectContentOverviewPanel({
     project.description
   );
   const projectOptions = getProjectContentOptions(project.overviewJson);
+  const tiktokOptions = getTikTokOptions(project.overviewJson);
+  const channelMeta = PROJECT_CHANNEL_META[activeChannel];
+  const isTikTok = activeChannel === "TIKTOK";
+  const isFacebook = activeChannel === "FACEBOOK";
 
-  const [editing, setEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [editingCore, setEditingCore] = useState(false);
+  const [savingCore, setSavingCore] = useState(false);
   const [form, setForm] = useState<ProjectOverviewData>(initialOverview);
 
+  const [editingChannel, setEditingChannel] = useState(false);
+  const [savingChannel, setSavingChannel] = useState(false);
+  const [channelForm, setChannelForm] = useState<ChannelStrategyData>(() =>
+    normalizeChannelStrategy(project.overviewJson, activeChannel)
+  );
+  const [prevChannelKey, setPrevChannelKey] = useState<string>(
+    `${project.id}:${activeChannel}`
+  );
+
+  // Thêm nhanh Ngành / Format cho TikTok ngay trong Tổng quan
+  const [newIndustryDraft, setNewIndustryDraft] = useState("");
+  const [newFormatDraft, setNewFormatDraft] = useState("");
+  const [savingOpt, setSavingOpt] = useState(false);
+  const [overviewSection, setOverviewSection] = useState<"CHANNEL" | "CORE">(
+    isFacebook ? "CORE" : "CHANNEL"
+  );
+  const [optionsExpanded, setOptionsExpanded] = useState(false);
+
+  const currentChannelKey = `${project.id}:${activeChannel}`;
+  if (prevChannelKey !== currentChannelKey) {
+    setPrevChannelKey(currentChannelKey);
+    setEditingChannel(false);
+    setOverviewSection(activeChannel === "FACEBOOK" ? "CORE" : "CHANNEL");
+    setChannelForm(normalizeChannelStrategy(project.overviewJson, activeChannel));
+  }
+
+  const savedChannelStrategy = normalizeChannelStrategy(
+    project.overviewJson,
+    activeChannel
+  );
+
   const contentTasks = tasks.filter(
-    (t) => !t.isMediaOrder || Boolean(t.postFormat || t.contentAngle || t.caption)
+    (t) =>
+      !t.archivedAt &&
+      (!t.isMediaOrder || Boolean(t.postFormat || t.contentAngle || t.caption)) &&
+      isTaskInChannel(t, activeChannel, enabledChannels)
   );
   const waitingCount = contentTasks.filter(
     (t) => t.status === "WAITING_APPROVAL"
@@ -71,9 +120,9 @@ export function ProjectContentOverviewPanel({
     ["DRAFT", "IN_PROGRESS", "REVISION_NEEDED"].includes(t.status)
   ).length;
 
-  async function handleSave(e: React.FormEvent) {
+  async function handleSaveCore(e: React.FormEvent) {
     e.preventDefault();
-    setSaving(true);
+    setSavingCore(true);
     try {
       const res = await fetch("/api/projects", {
         method: "PATCH",
@@ -89,108 +138,669 @@ export function ProjectContentOverviewPanel({
         return;
       }
       onProjectUpdated({ overviewJson: data.project.overviewJson });
-      setEditing(false);
+      setEditingCore(false);
       showToast("Đã lưu Hồ sơ Tổng Quan Dự Án!");
     } finally {
-      setSaving(false);
+      setSavingCore(false);
+    }
+  }
+
+  async function handleSaveChannelStrategy(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingChannel(true);
+    try {
+      const existingOverview =
+        project.overviewJson &&
+        typeof project.overviewJson === "object" &&
+        !Array.isArray(project.overviewJson)
+          ? (project.overviewJson as Record<string, unknown>)
+          : {};
+      const existingChannelOverviews =
+        existingOverview.channelOverviews &&
+        typeof existingOverview.channelOverviews === "object" &&
+        !Array.isArray(existingOverview.channelOverviews)
+          ? (existingOverview.channelOverviews as Record<string, unknown>)
+          : {};
+
+      const res = await fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: project.id,
+          overviewJson: {
+            channelOverviews: {
+              ...existingChannelOverviews,
+              [activeChannel]: channelForm,
+            },
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không lưu được chiến lược kênh.", "error");
+        return;
+      }
+      onProjectUpdated({ overviewJson: data.project.overviewJson });
+      setEditingChannel(false);
+      showToast(`Đã lưu Chiến lược kênh ${channelMeta.label}!`);
+    } finally {
+      setSavingChannel(false);
+    }
+  }
+
+  async function updateTikTokOptionList(
+    field: "tiktokIndustries" | "tiktokFormats",
+    nextList: string[]
+  ) {
+    if (nextList.length === 0) return;
+    setSavingOpt(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: project.id,
+          overviewJson: {
+            [field]: nextList,
+          },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không cập nhật được danh sách tùy chọn.", "error");
+        return;
+      }
+      onProjectUpdated({ overviewJson: data.project.overviewJson });
+      showToast("Đã cập nhật tùy chọn TikTok!");
+    } finally {
+      setSavingOpt(false);
     }
   }
 
   return (
-    <div className="space-y-4">
-      {/* Thống kê tiến độ bài viết & KPI nhanh */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="rounded-2xl bg-white border border-slate-200 p-3.5">
-          <div className="text-xs font-semibold text-slate-500">Tổng bài Content</div>
-          <div className="text-2xl font-black text-slate-900 mt-1">
-            {contentTasks.length}
-          </div>
+    <div className="space-y-3.5">
+      {/* Thanh tóm tắt chỉ số gọn 1 dòng thay cho 5 ô KPI cồng kềnh */}
+      <div className="bg-white rounded-2xl border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <span className="text-slate-500">
+            {isTikTok ? "Tập TikTok:" : `Bài ${channelMeta.shortLabel}:`}{" "}
+            <strong className="text-slate-900 font-black">{contentTasks.length}</strong>
+          </span>
+          {isTikTok ? (
+            <span className="text-slate-500">
+              Series:{" "}
+              <strong className="text-violet-700 font-black">{tiktokSeriesCount}</strong>
+            </span>
+          ) : (
+            <span className="text-slate-500">
+              Đang làm:{" "}
+              <strong className="text-sky-700 font-black">{draftCount}</strong>
+            </span>
+          )}
+          <span className="text-slate-500">
+            Chờ duyệt:{" "}
+            <strong className="text-violet-700 font-black">{waitingCount}</strong>
+          </span>
+          <span className="text-slate-500">
+            Đã duyệt / Air:{" "}
+            <strong className="text-emerald-700 font-black">
+              {approvedCount} / {airedCount}
+            </strong>
+          </span>
         </div>
-        <div className="rounded-2xl bg-sky-50 border border-sky-200 p-3.5">
-          <div className="text-xs font-semibold text-sky-700">Đang viết / Sửa</div>
-          <div className="text-2xl font-black text-sky-950 mt-1">{draftCount}</div>
-        </div>
-        <div className="rounded-2xl bg-violet-50 border border-violet-200 p-3.5">
-          <div className="text-xs font-semibold text-violet-700">Chờ Leader duyệt</div>
-          <div className="text-2xl font-black text-violet-950 mt-1">
-            {waitingCount}
-          </div>
-        </div>
-        <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-3.5">
-          <div className="text-xs font-semibold text-emerald-700">Đã duyệt / Air</div>
-          <div className="text-2xl font-black text-emerald-950 mt-1">
-            {approvedCount} / {airedCount}
-          </div>
-        </div>
-        <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 col-span-2 lg:col-span-1">
-          <div className="text-xs font-semibold text-amber-800">KPI / Tuần</div>
-          <div className="text-xs font-bold text-slate-900 mt-1 space-y-0.5">
-            <div>Social: {project.weeklySocialTarget || 0} • Ads: {project.weeklyAdsTarget || 0}</div>
-            <div>Ảnh: {project.weeklyImageTarget || 0} • Video: {project.weeklyVideoTarget || 0}</div>
-          </div>
+
+        <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1">
+          {isTikTok ? (
+            <>
+              <span>
+                Mục tiêu:{" "}
+                <strong>
+                  {savedChannelStrategy.weeklyTarget ||
+                    `${project.weeklyVideoTarget || 0} clip/tuần`}
+                </strong>
+              </span>
+              {savedChannelStrategy.postingSchedule && (
+                <span className="text-amber-700">
+                  · {savedChannelStrategy.postingSchedule}
+                </span>
+              )}
+            </>
+          ) : (
+            <span>
+              KPI/tuần: Social <strong>{project.weeklySocialTarget || 0}</strong> · Ads{" "}
+              <strong>{project.weeklyAdsTarget || 0}</strong> · Ảnh{" "}
+              <strong>{project.weeklyImageTarget || 0}</strong> · Video{" "}
+              <strong>{project.weeklyVideoTarget || 0}</strong>
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Hồ sơ Tổng quan Dự án cho người viết Content */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-5 space-y-4">
+      {/* Bộ chuyển gọn 2 phần cho TikTok / Kênh khác (không chồng 2 card dài cùng lúc) */}
+      {!isFacebook && (
+        <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setOverviewSection("CHANNEL")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold cursor-pointer transition ${
+              overviewSection === "CHANNEL"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <PlatformLogo platform={channelMeta.defaultPlatform} size="xs" />
+            Chiến lược {channelMeta.label}
+          </button>
+          <button
+            type="button"
+            onClick={() => setOverviewSection("CORE")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-bold cursor-pointer transition ${
+              overviewSection === "CORE"
+                ? "bg-white text-slate-900 shadow-2xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+            Thông tin lõi dự án (dùng chung)
+          </button>
+        </div>
+      )}
+
+      {/* =================================================================
+          PHẦN 1 (RIÊNG CHO TIKTOK & NỀN TẢNG KHÁC): CHIẾN LƯỢC KÊNH RIÊNG
+         ================================================================= */}
+      {!isFacebook && overviewSection === "CHANNEL" && (
+        <div
+          data-testid={`channel-strategy-card-${activeChannel}`}
+          className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-2xs"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${channelMeta.badgeClass}`}
+              >
+                <PlatformLogo
+                  platform={channelMeta.defaultPlatform}
+                  size="xs"
+                />
+                {channelMeta.label}
+              </span>
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                {isTikTok
+                  ? `Hồ sơ kênh TikTok — ${project.name}`
+                  : `Chiến lược kênh ${channelMeta.label} — ${project.name}`}
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="edit-channel-strategy-btn"
+                onClick={() => {
+                  setChannelForm(
+                    normalizeChannelStrategy(project.overviewJson, activeChannel)
+                  );
+                  setEditingChannel((v) => !v);
+                }}
+                className="rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {editingChannel ? (
+                  <X className="w-3.5 h-3.5" />
+                ) : (
+                  <Pencil className="w-3.5 h-3.5" />
+                )}
+                {editingChannel ? "Đóng" : `Sửa chiến lược ${channelMeta.shortLabel}`}
+              </button>
+            </div>
+          </div>
+
+          {editingChannel ? (
+            <form onSubmit={handleSaveChannelStrategy} className="space-y-3.5 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isTikTok
+                      ? "1. Định vị kênh TikTok & Mục tiêu tăng trưởng"
+                      : `1. Định vị kênh ${channelMeta.label}`}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={channelForm.channelPositioning}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        channelPositioning: e.target.value,
+                      }))
+                    }
+                    placeholder="VD: Kênh chia sẻ thực chiến lên sàn cho chủ xưởng & mẹ bỉm, kéo inbox tư vấn và gắn giỏ..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isTikTok
+                      ? "2. Hình tượng VJ / Host & Phong cách nói"
+                      : "2. Giọng điệu / Người dẫn nội dung"}
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={channelForm.vjPersona}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        vjPersona: e.target.value,
+                      }))
+                    }
+                    placeholder="VD: VJ nữ 25–30 tuổi, giọng dứt khoát, gần gũi, mặc trang phục gọn gàng theo bối cảnh xưởng/nhà..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {isTikTok
+                      ? "3. Nhịp dựng, Thời lượng & Style Video"
+                      : "3. Format & Quy cách hình ảnh / Video"}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={channelForm.editingStyle}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        editingStyle: e.target.value,
+                      }))
+                    }
+                    placeholder="VD: 45–60s, Hook 3s cắt jump-cut nhanh, sub chữ to giữa khung an toàn, nhạc nền nhẹ..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    4. Lưu ý kiểm chứng / Chính sách nền tảng
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={channelForm.notes}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({ ...p, notes: e.target.value }))
+                    }
+                    placeholder="VD: Không nhắc từ cấm TikTok, che logo đối thủ, ghi rõ nguồn số liệu..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    KPI / Tuần riêng
+                  </label>
+                  <input
+                    type="text"
+                    value={channelForm.weeklyTarget}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        weeklyTarget: e.target.value,
+                      }))
+                    }
+                    placeholder="VD: 5 clip/tuần"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Khung giờ đăng chuẩn
+                  </label>
+                  <input
+                    type="text"
+                    value={channelForm.postingSchedule}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        postingSchedule: e.target.value,
+                      }))
+                    }
+                    placeholder="VD: 11:30 & 19:30 T2-T7"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Hashtag kênh mặc định
+                  </label>
+                  <input
+                    type="text"
+                    value={channelForm.hashtagsDefault}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        hashtagsDefault: e.target.value,
+                      }))
+                    }
+                    placeholder="#tiktokshop #metaecom"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Link kênh / Sheet kế hoạch
+                  </label>
+                  <input
+                    type="url"
+                    value={channelForm.channelUrl}
+                    onChange={(e) =>
+                      setChannelForm((p) => ({
+                        ...p,
+                        channelUrl: e.target.value,
+                      }))
+                    }
+                    placeholder="https://www.tiktok.com/@..."
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setEditingChannel(false)}
+                  className="rounded-xl border border-slate-200 bg-white px-4 py-2 font-semibold text-slate-600 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingChannel}
+                  className="rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 px-5 py-2 font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {savingChannel
+                    ? "Đang lưu..."
+                    : `Lưu chiến lược ${channelMeta.shortLabel}`}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {[
+                {
+                  title: isTikTok ? "🎬 Định vị kênh TikTok" : "🎯 Định vị kênh",
+                  value: savedChannelStrategy.channelPositioning,
+                  accent: "bg-slate-50 border-slate-200",
+                },
+                {
+                  title: isTikTok ? "🎤 Hình tượng VJ / Host" : "🗣️ Giọng điệu",
+                  value: savedChannelStrategy.vjPersona,
+                  accent: "bg-violet-50/60 border-violet-200",
+                },
+                {
+                  title: isTikTok ? "✂️ Nhịp dựng & Thời lượng" : "📐 Quy cách",
+                  value: savedChannelStrategy.editingStyle,
+                  accent: "bg-sky-50/60 border-sky-200",
+                },
+                {
+                  title: "✅ Lưu ý kiểm chứng / Chính sách",
+                  value: savedChannelStrategy.notes,
+                  accent: "bg-emerald-50/60 border-emerald-200",
+                },
+              ].map((card) => (
+                <div
+                  key={card.title}
+                  className={`rounded-xl border p-3.5 space-y-1 ${card.accent}`}
+                >
+                  <div className="font-extrabold text-slate-900">
+                    {card.title}
+                  </div>
+                  {card.value.trim() ? (
+                    <p className="text-slate-700 whitespace-pre-line leading-relaxed">
+                      {card.value}
+                    </p>
+                  ) : (
+                    <p className="text-slate-400 italic">
+                      Chưa nhập — bấm Sửa để điền định vị kênh
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {!editingChannel &&
+            (savedChannelStrategy.hashtagsDefault ||
+              savedChannelStrategy.channelUrl) && (
+              <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                {savedChannelStrategy.hashtagsDefault && (
+                  <div>
+                    <span className="font-bold text-slate-700 mr-1.5">
+                      Hashtag {channelMeta.shortLabel}:
+                    </span>
+                    <span className="font-mono text-slate-900 bg-slate-100 px-2.5 py-1 rounded-lg">
+                      {savedChannelStrategy.hashtagsDefault}
+                    </span>
+                  </div>
+                )}
+                {savedChannelStrategy.channelUrl && (
+                  <a
+                    href={savedChannelStrategy.channelUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800 px-3 py-1.5 font-bold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Mở kênh {channelMeta.shortLabel}
+                  </a>
+                )}
+              </div>
+            )}
+
+          {/* Bộ Option riêng cho TikTok (Ngành hàng & Bối cảnh / Format) — thu gọn mặc định */}
+          {isTikTok && (
+            <div className="pt-2.5 border-t border-slate-100 text-xs">
+              <button
+                type="button"
+                onClick={() => setOptionsExpanded((v) => !v)}
+                className="inline-flex items-center gap-1.5 font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-violet-600" />
+                Tùy chỉnh Ngành hàng ({tiktokOptions.industries.length}) &amp; Format ({tiktokOptions.formats.length})
+                {optionsExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+
+              {optionsExpanded && (
+                <div className="mt-2.5 grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="font-extrabold text-slate-800">
+                  🏷️ Danh mục Ngành hàng TikTok ({tiktokOptions.industries.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {tiktokOptions.industries.map((ind) => (
+                    <span
+                      key={ind}
+                      className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[11px] font-bold text-violet-900"
+                    >
+                      {ind}
+                      {tiktokOptions.industries.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={savingOpt}
+                          onClick={() =>
+                            void updateTikTokOptionList(
+                              "tiktokIndustries",
+                              tiktokOptions.industries.filter((x) => x !== ind)
+                            )
+                          }
+                          title={`Xóa ngành ${ind}`}
+                          className="text-violet-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newIndustryDraft}
+                    onChange={(e) => setNewIndustryDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newIndustryDraft.trim()) {
+                        e.preventDefault();
+                        const val = newIndustryDraft.trim();
+                        if (
+                          !tiktokOptions.industries.some(
+                            (x) => x.toLowerCase() === val.toLowerCase()
+                          )
+                        ) {
+                          void updateTikTokOptionList("tiktokIndustries", [
+                            ...tiktokOptions.industries,
+                            val,
+                          ]);
+                        }
+                        setNewIndustryDraft("");
+                      }
+                    }}
+                    placeholder="Thêm ngành mới (vd: Mỹ phẩm, Nội thất)..."
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs focus:border-violet-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingOpt || !newIndustryDraft.trim()}
+                    onClick={() => {
+                      const val = newIndustryDraft.trim();
+                      if (!val) return;
+                      if (
+                        !tiktokOptions.industries.some(
+                          (x) => x.toLowerCase() === val.toLowerCase()
+                        )
+                      ) {
+                        void updateTikTokOptionList("tiktokIndustries", [
+                          ...tiktokOptions.industries,
+                          val,
+                        ]);
+                      }
+                      setNewIndustryDraft("");
+                    }}
+                    className="rounded-lg bg-violet-600 hover:bg-violet-700 disabled:opacity-45 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                  >
+                    + Thêm
+                  </button>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+                <div className="font-extrabold text-slate-800">
+                  🎥 Bối cảnh / Format TikTok ({tiktokOptions.formats.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {tiktokOptions.formats.map((fmt) => (
+                    <span
+                      key={fmt}
+                      className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-900"
+                    >
+                      {fmt}
+                      {tiktokOptions.formats.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={savingOpt}
+                          onClick={() =>
+                            void updateTikTokOptionList(
+                              "tiktokFormats",
+                              tiktokOptions.formats.filter((x) => x !== fmt)
+                            )
+                          }
+                          title={`Xóa format ${fmt}`}
+                          className="text-sky-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={newFormatDraft}
+                    onChange={(e) => setNewFormatDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && newFormatDraft.trim()) {
+                        e.preventDefault();
+                        const val = newFormatDraft.trim();
+                        if (
+                          !tiktokOptions.formats.some(
+                            (x) => x.toLowerCase() === val.toLowerCase()
+                          )
+                        ) {
+                          void updateTikTokOptionList("tiktokFormats", [
+                            ...tiktokOptions.formats,
+                            val,
+                          ]);
+                        }
+                        setNewFormatDraft("");
+                      }
+                    }}
+                    placeholder="Thêm bối cảnh / format mới..."
+                    className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs focus:border-sky-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingOpt || !newFormatDraft.trim()}
+                    onClick={() => {
+                      const val = newFormatDraft.trim();
+                      if (!val) return;
+                      if (
+                        !tiktokOptions.formats.some(
+                          (x) => x.toLowerCase() === val.toLowerCase()
+                        )
+                      ) {
+                        void updateTikTokOptionList("tiktokFormats", [
+                          ...tiktokOptions.formats,
+                          val,
+                        ]);
+                      }
+                      setNewFormatDraft("");
+                    }}
+                    className="rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-45 text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                  >
+                    + Thêm
+                  </button>
+                </div>
+              </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =================================================================
+          PHẦN 2: HỒ SƠ THÔNG TIN LÕI DỰ ÁN (DÙNG CHUNG TOÀN DỰ ÁN)
+         ================================================================= */}
+      {(isFacebook || overviewSection === "CORE") && (
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-amber-600" />
-              Tổng Quan Dự Án — {project.name}
-            </h2>
-            {membersLabel.length > 0 && (
-              <p className="text-xs text-slate-500 mt-0.5">
-                Team: <strong className="text-slate-700">{membersLabel.join(", ")}</strong>
-              </p>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-amber-600" />
+                {isFacebook
+                  ? `Tổng Quan Dự Án — ${project.name}`
+                  : `Thông tin lõi Dự Án — ${project.name}`}
+              </h2>
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                <Sparkles className="w-3 h-3" />
+                Dùng chung mọi nền tảng
+              </span>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => onJumpTab("MATRIX")}
-              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-emerald-600" />
-              Matrix Content
-            </button>
-            <button
-              type="button"
-              onClick={() => onJumpTab("CONTENT_CALENDAR")}
-              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <TableProperties className="w-3.5 h-3.5 text-sky-600" />
-              Nội dung chi tiết
-            </button>
-            <button
-              type="button"
-              onClick={onNewPost}
-              className="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Viết bài
-            </button>
-            {project.masterResourceUrl && (
-              <a
-                href={project.masterResourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={project.masterResourceNote || project.masterResourceUrl}
-                className="rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Link2 className="w-3.5 h-3.5" />
-                Link tổng
-                <ExternalLink className="w-3 h-3 opacity-75" />
-              </a>
-            )}
-            <Link
-              href={`/resources?projectId=${project.id}`}
-              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
-              Tài nguyên
-            </Link>
             <button
               type="button"
               onClick={() => {
@@ -200,18 +810,22 @@ export function ProjectContentOverviewPanel({
                     project.description
                   )
                 );
-                setEditing((v) => !v);
+                setEditingCore((v) => !v);
               }}
               className="rounded-xl bg-[#0B2545] hover:bg-[#13315C] text-amber-300 px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              {editing ? <X className="w-3.5 h-3.5" /> : <Pencil className="w-3.5 h-3.5" />}
-              {editing ? "Đóng" : "Chỉnh sửa"}
+              {editingCore ? (
+                <X className="w-3.5 h-3.5" />
+              ) : (
+                <Pencil className="w-3.5 h-3.5" />
+              )}
+              {editingCore ? "Đóng" : "Chỉnh sửa lõi"}
             </button>
           </div>
         </div>
 
-        {editing ? (
-          <form onSubmit={handleSave} className="space-y-4">
+        {editingCore ? (
+          <form onSubmit={handleSaveCore} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -243,7 +857,7 @@ export function ProjectContentOverviewPanel({
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  3. Nỗi đau & Insight khách hàng
+                  3. Nỗi đau &amp; Insight khách hàng
                 </label>
                 <textarea
                   rows={3}
@@ -271,7 +885,7 @@ export function ProjectContentOverviewPanel({
               </div>
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  5. Giọng văn (Tone & Voice) & Cách xưng hô
+                  5. Giọng văn (Tone &amp; Voice) &amp; Cách xưng hô (Fanpage / Chung)
                 </label>
                 <textarea
                   rows={3}
@@ -279,7 +893,7 @@ export function ProjectContentOverviewPanel({
                   onChange={(e) =>
                     setForm((p) => ({ ...p, toneAndVoice: e.target.value }))
                   }
-                  placeholder="Chuyên gia gần gũi, thẳng thắn, thực chiến; xưng Ecom / chúng mình — gọi chủ thương hiệu / bạn..."
+                  placeholder="Chuyên gia gần gũi, thẳng thắn, thực chiến..."
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-blue-500 focus:outline-none"
                 />
               </div>
@@ -302,7 +916,7 @@ export function ProjectContentOverviewPanel({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Bộ Hashtag mặc định của dự án
+                  Bộ Hashtag mặc định (Facebook / Chung)
                 </label>
                 <input
                   type="text"
@@ -333,18 +947,18 @@ export function ProjectContentOverviewPanel({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setEditing(false)}
+                onClick={() => setEditingCore(false)}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 cursor-pointer"
               >
                 Hủy
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={savingCore}
                 className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5" />
-                {saving ? "Đang lưu..." : "Lưu Tổng Quan Dự Án"}
+                {savingCore ? "Đang lưu..." : "Lưu Tổng Quan Dự Án"}
               </button>
             </div>
           </form>
@@ -399,8 +1013,9 @@ export function ProjectContentOverviewPanel({
           </div>
         )}
 
-        {(initialOverview.hashtagsDefault || initialOverview.planSheetUrl) &&
-          !editing && (
+        {isFacebook &&
+          (initialOverview.hashtagsDefault || initialOverview.planSheetUrl) &&
+          !editingCore && (
             <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs">
               {initialOverview.hashtagsDefault && (
                 <div className="text-slate-700">
@@ -425,115 +1040,130 @@ export function ProjectContentOverviewPanel({
               )}
             </div>
           )}
-        {/* Bộ Option riêng của dự án (Tuyến nội dung / Nền tảng / Format) */}
-        <div className="pt-3 border-t border-slate-100 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-              <Settings2 className="w-3.5 h-3.5 text-indigo-600" />
-              Bộ Option riêng của dự án {project.name}
-            </div>
-            {onOpenOptionsModal && (
+
+        {/* Bộ Option riêng cho Facebook / Fanpage — thu gọn gọn gàng */}
+        {isFacebook && (
+          <div className="pt-3 border-t border-slate-100 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <button
                 type="button"
-                onClick={() => onOpenOptionsModal("ROUTES")}
-                className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                onClick={() => setOptionsExpanded((v) => !v)}
+                className="inline-flex items-center gap-1.5 font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
               >
-                <Settings2 className="w-3.5 h-3.5" />
-                Tự điền / Đổi Option
+                <Settings2 className="w-3.5 h-3.5 text-indigo-600" />
+                Bộ Option Facebook ({projectOptions.routes.length} tuyến · {projectOptions.platforms.length} nền tảng · {projectOptions.formats.length} format)
+                {optionsExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
               </button>
+              {onOpenOptionsModal && (
+                <button
+                  type="button"
+                  onClick={() => onOpenOptionsModal("ROUTES")}
+                  className="rounded-lg border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Settings2 className="w-3 h-3" />
+                  Tùy chỉnh Option
+                </button>
+              )}
+            </div>
+            {optionsExpanded && (
+            <div className="mt-2.5 grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">
+                    Tuyến nội dung ({projectOptions.routes.length})
+                  </span>
+                  {onOpenOptionsModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenOptionsModal("ROUTES")}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Sửa
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {projectOptions.routes.map((r) => {
+                    const meta = getContentRouteMeta(r);
+                    return (
+                      <span
+                        key={r}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                      >
+                        {r}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">
+                    Nền tảng ({projectOptions.platforms.length})
+                  </span>
+                  {onOpenOptionsModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenOptionsModal("PLATFORMS")}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Sửa
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {projectOptions.platforms.map((p) => (
+                    <span
+                      key={p}
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                    >
+                      <PlatformLogo platform={p} size="xs" />
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">
+                    Format ({projectOptions.formats.length})
+                  </span>
+                  {onOpenOptionsModal && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenOptionsModal("FORMATS")}
+                      className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
+                    >
+                      Sửa
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {projectOptions.formats.map((f) => {
+                    const meta = getPostFormatMeta(f);
+                    return (
+                      <span
+                        key={f}
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
+                      >
+                        {f}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
             )}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700">
-                  Tuyến nội dung ({projectOptions.routes.length})
-                </span>
-                {onOpenOptionsModal && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenOptionsModal("ROUTES")}
-                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    Sửa
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {projectOptions.routes.map((r) => {
-                  const meta = getContentRouteMeta(r);
-                  return (
-                    <span
-                      key={r}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
-                    >
-                      {r}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700">
-                  Nền tảng ({projectOptions.platforms.length})
-                </span>
-                {onOpenOptionsModal && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenOptionsModal("PLATFORMS")}
-                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    Sửa
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {projectOptions.platforms.map((p) => (
-                  <span
-                    key={p}
-                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-700"
-                  >
-                    <PlatformLogo platform={p} size="xs" />
-                    {p}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-slate-700">
-                  Format ({projectOptions.formats.length})
-                </span>
-                {onOpenOptionsModal && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenOptionsModal("FORMATS")}
-                    className="text-[11px] font-semibold text-blue-600 hover:underline cursor-pointer"
-                  >
-                    Sửa
-                  </button>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {projectOptions.formats.map((f) => {
-                  const meta = getPostFormatMeta(f);
-                  return (
-                    <span
-                      key={f}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${meta.badgeClass}`}
-                    >
-                      {f}
-                    </span>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+        )}
       </div>
+      )}
     </div>
   );
 }

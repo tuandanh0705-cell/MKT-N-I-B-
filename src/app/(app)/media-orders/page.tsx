@@ -31,6 +31,7 @@ export default async function MediaOrdersPage({
       where: {
         AND: [
           buildTaskVisibilityWhere(user),
+          { archivedAt: null },
           { dailyKpiKey: null },
           {
             OR: [

@@ -333,6 +333,7 @@ model Task {
   qcChecklistJson       Json?
   subtasksJson          Json?
   mediaBriefItemsJson   Json?
+  tiktokMetaJson        Json?
   contentPillar         String?
   campaignWeek          Int?
   contentAngle          String?

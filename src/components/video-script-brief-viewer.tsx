@@ -250,7 +250,7 @@ export function VideoScriptBriefViewer({
                   <th className="p-2 border-r border-[#C9DBC0] w-[170px]">
                     Text on Screen
                   </th>
-                  <th className="p-2 w-[140px]">Comment</th>
+                  <th className="p-2 w-[150px]">Link Ref / Ghi chú</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200">
@@ -285,7 +285,7 @@ export function VideoScriptBriefViewer({
                         {row.textOnScreen || "—"}
                       </td>
                       <td className="p-2 whitespace-pre-wrap text-slate-600 leading-snug">
-                        {row.comment || "—"}
+                        {row.comment ? renderTextWithLinks(row.comment) : "—"}
                       </td>
                     </tr>
                   );

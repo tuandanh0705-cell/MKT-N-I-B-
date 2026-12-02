@@ -626,46 +626,24 @@ export function MyWorkMediaOrdersBoard({
         </button>
       </div>
 
-      {/* Thanh Tab trạng thái + Bộ lọc chi tiết */}
-      <div className="space-y-3">
+      {/* Thanh lọc nhanh gọn (4 thẻ KPI phía trên đã kiêm lọc trạng thái — bỏ hàng pill trùng lặp) */}
+      <div className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-0.5">
             {(
               [
-                {
-                  id: "OPEN",
-                  label: `Đang mở (${summary.openCount})`,
-                },
-                {
-                  id: "REVISION",
-                  label: `Cần sửa (${summary.revisionCount})`,
-                },
-                {
-                  id: "WORKING",
-                  label: `Đang làm (${summary.workingCount})`,
-                },
-                {
-                  id: "WAITING",
-                  label: `Chờ duyệt (${summary.waitingCount})`,
-                },
-                {
-                  id: "COMPLETED",
-                  label: `Đã xong (${summary.completedCount})`,
-                },
-                {
-                  id: "ALL",
-                  label: `Tất cả (${summary.total})`,
-                },
+                { id: "OPEN", label: `Đang mở (${summary.openCount})` },
+                { id: "ALL", label: `Tất cả (${summary.total})` },
               ] as const
             ).map((pill) => (
               <button
                 key={pill.id}
                 type="button"
                 onClick={() => setStatusFilter(pill.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
                   statusFilter === pill.id
-                    ? "bg-[#0B2545] text-amber-300 shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    ? "bg-[#0B2545] text-amber-300 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 {pill.label}

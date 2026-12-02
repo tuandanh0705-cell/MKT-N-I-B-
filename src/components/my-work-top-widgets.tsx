@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { ArrowRight, GraduationCap, Plus } from "lucide-react";
+import { ArrowRight, GraduationCap, Plus, Sparkles } from "lucide-react";
 import {
   CheckinWidget,
   type TodayPlanCheckinSummary,
@@ -64,6 +65,7 @@ export function MyWorkTopWidgets({
   onCheckinStatusChange,
 }: MyWorkTopWidgetsProps) {
   const tone = getToneCopy(currentUserTone);
+  const [showPirateExtras, setShowPirateExtras] = useState(false);
   const pirateChar = getPirateCharacter(
     currentUserName,
     currentUserScope,
@@ -92,28 +94,52 @@ export function MyWorkTopWidgets({
           </div>
         </div>
 
-        {!hideCreateButton && projects.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={onOpenCreate}
-            className="rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2.5 text-sm font-bold inline-flex items-center gap-2 shadow-md transition hover:-translate-y-0.5 cursor-pointer"
+            onClick={() => setShowPirateExtras((v) => !v)}
+            className={`rounded-xl border px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              showPirateExtras
+                ? "border-amber-400 bg-amber-50 text-amber-950"
+                : "border-slate-200 bg-white hover:bg-amber-50/70 text-slate-600"
+            }`}
+            title="Ẩn/hiện Nhân vật 3D & Câu nói động lực"
           >
-            <Plus className="w-4 h-4" />
-            Tạo Task / Order Media
+            <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+            {showPirateExtras ? "Thu gọn 3D" : "3D & Động lực"}
           </button>
-        )}
+
+          {!hideCreateButton && projects.length > 0 && (
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              className="rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition hover:-translate-y-0.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              Tạo Task / Order Media
+            </button>
+          )}
+        </div>
       </div>
 
-      <MotivationalQuoteWidget toneMode={currentUserTone} compact />
+      {showPirateExtras && (
+        <MotivationalQuoteWidget toneMode={currentUserTone} compact />
+      )}
 
       <BirthdayCelebrationBanner
         todayBirthdays={todayBirthdays}
         currentUserId={currentUserId}
       />
 
-      {/* Widget Check-in 9h sáng bên trái + Nhân vật 3D đồng hành bên phải */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-        <div className="lg:col-span-8 flex">
+      {/* Check-in 9h sáng gọn full-width; khi bật 3D thì chia 8/4 với Nhân vật 3D */}
+      <div
+        className={
+          showPirateExtras
+            ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch"
+            : ""
+        }
+      >
+        <div className={showPirateExtras ? "lg:col-span-8 flex" : "flex"}>
           <CheckinWidget
             todayDate={todayDate}
             initialCheckin={initialCheckin}
@@ -121,17 +147,19 @@ export function MyWorkTopWidgets({
             onStatusChange={onCheckinStatusChange}
           />
         </div>
-        <div className="lg:col-span-4">
-          <Pirate3DSoloStage
-            name={currentUserName}
-            scope={currentUserScope}
-            pirateCharacter={currentUserPirateCharacter}
-            checkinStatus={liveCheckinStatus}
-            celebrateNonce={celebrateNonce}
-            caption={`${pirateChar.characterName} • ${currentUserName}`}
-            className="h-48 lg:h-full min-h-[185px] w-full"
-          />
-        </div>
+        {showPirateExtras && (
+          <div className="lg:col-span-4">
+            <Pirate3DSoloStage
+              name={currentUserName}
+              scope={currentUserScope}
+              pirateCharacter={currentUserPirateCharacter}
+              checkinStatus={liveCheckinStatus}
+              celebrateNonce={celebrateNonce}
+              caption={`${pirateChar.characterName} • ${currentUserName}`}
+              className="h-48 lg:h-full min-h-[185px] w-full"
+            />
+          </div>
+        )}
       </div>
 
       {/* Widget Khu Luyện Tập: Nhắc các khóa học bắt buộc chưa xong */}

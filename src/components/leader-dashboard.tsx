@@ -70,7 +70,7 @@ interface LeaderDashboardProps {
   leaderIcon?: string | null;
 }
 
-type QuickFilterMode = "OPEN" | "WAITING" | "OVERDUE" | "OUTSIDE" | "ALL";
+type QuickFilterMode = "OPEN" | "WAITING" | "OVERDUE" | "OUTSIDE" | "DONE" | "ALL";
 
 export function LeaderDashboard({
   initialTasks,
@@ -105,6 +105,7 @@ export function LeaderDashboard({
   const [checkingOrderId, setCheckingOrderId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [showCrewPanel, setShowCrewPanel] = useState(false);
   const [showShipDeck, setShowShipDeck] = useState(false);
   const listSectionRef = useRef<HTMLDivElement>(null);
 
@@ -221,6 +222,14 @@ export function LeaderDashboard({
         }
       } else if (quickMode === "OUTSIDE") {
         if (!t.isOutsideDepartment) return false;
+      } else if (quickMode === "DONE") {
+        if (
+          t.status !== "APPROVED_FINAL" &&
+          t.status !== "PUBLISHED" &&
+          t.status !== "DONE"
+        ) {
+          return false;
+        }
       }
 
       if (searchQuery.trim()) {
@@ -348,14 +357,12 @@ export function LeaderDashboard({
         <button
           type="button"
           onClick={() => setCreateOpen(true)}
-          className="rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2.5 text-sm font-bold inline-flex items-center gap-2 shadow-md transition hover:-translate-y-0.5 cursor-pointer"
+          className="rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition hover:-translate-y-0.5 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           {tone.assignBtnLabel.replace(/^\+\s*/, "")}
         </button>
       </div>
-
-      <MotivationalQuoteWidget toneMode={leaderTone} compact />
 
       <BirthdayCelebrationBanner
         todayBirthdays={todayBirthdays}
@@ -452,9 +459,9 @@ export function LeaderDashboard({
 
         <button
           type="button"
-          onClick={() => setQuickMode("ALL")}
+          onClick={() => setQuickMode((cur) => (cur === "DONE" ? "OPEN" : "DONE"))}
           className={`text-left bg-white rounded-xl border-2 px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
-            quickMode === "ALL"
+            quickMode === "DONE"
               ? "border-emerald-400 bg-emerald-50/40"
               : "border-amber-200/80 hover:border-emerald-300"
           }`}
@@ -613,45 +620,64 @@ export function LeaderDashboard({
         </div>
       )}
 
-      {/* Biệt Đội Mũ Rơm: Tên bên trái + Nhân vật 3D chuyển động bên phải */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-4 space-y-3.5">
+      {/* Biệt Đội Mũ Rơm (thu gọn gọn gàng mặc định để bảng Nhiệm vụ lên ngay trên màn hình) */}
+      <div className="bg-white rounded-2xl border border-amber-200/80 p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900">
-            ⚓ Biệt đội 3D
-          </h2>
-          <div className="flex items-center gap-3">
-            {selectedAssigneeId !== "ALL" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-bold text-slate-900">
+              ⚓ Biệt đội 3D ({crewCards.length} thành viên)
+            </h2>
+            {selectedAssigneeName && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 text-[11px] font-bold">
+                Đang lọc: {selectedAssigneeName}
+                <button
+                  type="button"
+                  onClick={() => setSelectedAssigneeId("ALL")}
+                  className="hover:text-slate-950 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {showCrewPanel && (
               <button
                 type="button"
-                onClick={() => setSelectedAssigneeId("ALL")}
-                className="text-xs font-bold text-sky-600 hover:underline cursor-pointer"
+                onClick={() => setShowShipDeck((v) => !v)}
+                className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 transition cursor-pointer"
               >
-                Hiện cả băng
+                {showShipDeck ? "Ẩn boong 3D" : "⛵ Boong Sunny 3D"}
               </button>
             )}
             <button
               type="button"
-              onClick={() => setShowShipDeck((v) => !v)}
-              className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-3 py-1 text-xs font-bold text-amber-900 transition cursor-pointer"
+              onClick={() => setShowCrewPanel((v) => !v)}
+              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 transition cursor-pointer"
             >
-              {showShipDeck ? "Thu gọn boong 3D" : "⛵ Boong Sunny 3D"}
+              {showCrewPanel ? "Thu gọn" : "Xem tải công việc & 3D"}
             </button>
           </div>
         </div>
 
-        <Pirate3DCrewCardGrid
-          cards={crewCards}
-          selectedUserId={selectedAssigneeId}
-          onSelectMember={handleSelectAssignee}
-        />
+        {showCrewPanel && (
+          <>
+            <MotivationalQuoteWidget toneMode={leaderTone} compact />
+            <Pirate3DCrewCardGrid
+              cards={crewCards}
+              selectedUserId={selectedAssigneeId}
+              onSelectMember={handleSelectAssignee}
+            />
 
-        {showShipDeck && (
-          <Pirate3DCrewStage
-            members={crew3DMembers}
-            selectedUserId={selectedAssigneeId}
-            onSelectMember={handleSelectAssignee}
-            heightClassName="h-[265px] sm:h-[305px]"
-          />
+            {showShipDeck && (
+              <Pirate3DCrewStage
+                members={crew3DMembers}
+                selectedUserId={selectedAssigneeId}
+                onSelectMember={handleSelectAssignee}
+                heightClassName="h-[265px] sm:h-[305px]"
+              />
+            )}
+          </>
         )}
       </div>
 
@@ -733,28 +759,47 @@ export function LeaderDashboard({
           </div>
         </div>
 
+        {/* Bỏ lặp 3 pill đã có trên thanh KPI — chỉ giữ nút chuyển bổ sung (Ngoài team / Tất cả) + nút mở Hàng đợi Output */}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            {[
-              { id: "OPEN" as const, label: "⛵ Đang ra khơi" },
-              { id: "WAITING" as const, label: `👀 Chờ duyệt (${waitingReviewCount})` },
-              { id: "OVERDUE" as const, label: `🌊 Quá hạn (${overdueTasks.length})` },
-              { id: "OUTSIDE" as const, label: `📋 Ngoài team (${outsideDeptCount})` },
-              { id: "ALL" as const, label: "Tất cả" },
-            ].map((tab) => (
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            <span className="text-slate-500 font-semibold mr-0.5">
+              Đang xem:{" "}
+              <strong className="text-slate-900">
+                {quickMode === "OPEN"
+                  ? "Đang chạy"
+                  : quickMode === "WAITING"
+                    ? "Chờ duyệt"
+                    : quickMode === "OVERDUE"
+                      ? "Quá hạn"
+                      : quickMode === "DONE"
+                        ? "Đã xong"
+                        : quickMode === "OUTSIDE"
+                          ? "Đơn ngoài team"
+                          : "Tất cả"}
+              </strong>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setQuickMode((cur) => (cur === "OUTSIDE" ? "OPEN" : "OUTSIDE"))
+              }
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
+                quickMode === "OUTSIDE"
+                  ? "bg-orange-600 text-white"
+                  : "bg-orange-50 text-orange-800 hover:bg-orange-100"
+              }`}
+            >
+              📋 Ngoài team ({outsideDeptCount})
+            </button>
+            {quickMode !== "ALL" && (
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => setQuickMode(tab.id)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                  quickMode === tab.id
-                    ? "bg-[#0B2545] text-amber-300"
-                    : "bg-amber-50 text-slate-700 hover:bg-amber-100"
-                }`}
+                onClick={() => setQuickMode("ALL")}
+                className="rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1 text-xs font-bold cursor-pointer"
               >
-                {tab.label}
+                Xem tất cả ({tasks.length})
               </button>
-            ))}
+            )}
           </div>
 
           {waitingReviewCount > 0 && (

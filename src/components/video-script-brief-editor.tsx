@@ -305,8 +305,8 @@ export function VideoScriptBriefEditor({
                 <th className="p-2 border-r border-[#C9DBC0] w-[180px]">
                   Text on Screen
                 </th>
-                <th className="p-2 border-r border-[#C9DBC0] w-[145px]">
-                  Comment
+                <th className="p-2 border-r border-[#C9DBC0] w-[160px]">
+                  Link Ref / Ghi chú
                 </th>
                 <th className="p-2 w-[56px] text-center">Xếp</th>
               </tr>
@@ -411,16 +411,28 @@ export function VideoScriptBriefEditor({
                         className="w-full rounded-md border border-slate-200 px-1.5 py-1 text-[11.5px] leading-snug focus:border-emerald-500 focus:outline-none"
                       />
                     </td>
-                    <td className="p-1.5 border-r border-slate-200">
+                    <td className="p-1.5 border-r border-slate-200 space-y-1">
                       <textarea
                         rows={isFullscreen ? 4 : 3}
-                        aria-label={`Comment cảnh ${idx + 1}`}
+                        aria-label={`Link Ref / Ghi chú cảnh ${idx + 1}`}
                         value={row.comment}
                         onChange={(e) =>
                           updateShootRow(row.id, { comment: e.target.value })
                         }
+                        placeholder="Link Ref (https://...) hoặc note voice..."
                         className="w-full rounded-md border border-slate-200 px-1.5 py-1 text-[11.5px] leading-snug focus:border-emerald-500 focus:outline-none"
                       />
+                      {isHttpUrl(row.comment) && (
+                        <a
+                          href={row.comment.trim()}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[10.5px] font-bold text-blue-600 hover:underline"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          Mở Link Ref
+                        </a>
+                      )}
                     </td>
                     <td className="p-1.5 text-center">
                       <div className="flex flex-col items-center gap-1">

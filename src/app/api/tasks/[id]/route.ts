@@ -527,6 +527,12 @@ export async function PATCH(
         updateData.quantity = normalizedBriefItems.length;
       }
     }
+    if (body.tiktokMetaJson !== undefined) {
+      updateData.tiktokMetaJson =
+        body.tiktokMetaJson && typeof body.tiktokMetaJson === "object"
+          ? (body.tiktokMetaJson as Prisma.InputJsonValue)
+          : null;
+    }
     if (body.contentPillar !== undefined) {
       updateData.contentPillar = body.contentPillar ? String(body.contentPillar) : null;
     }

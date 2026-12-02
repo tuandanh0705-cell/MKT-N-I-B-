@@ -25,12 +25,19 @@ import {
 import { formatVnDateTime, getVnDateString, getVnTimeString } from "@/lib/dates";
 import { formatTaskAssigneesLabel } from "@/lib/task-assignees";
 import { softDeleteTasksByIds } from "@/lib/task-delete";
+import {
+  DEFAULT_ENABLED_CHANNELS,
+  isTaskInChannel,
+  type ProjectChannelKey,
+} from "@/lib/tiktok-plan";
 import type { SimpleProject, TaskItem } from "@/types/crm";
 
 interface ContentArchiveModalProps {
   open: boolean;
   project: SimpleProject;
   syncTick?: number;
+  activeChannel?: ProjectChannelKey;
+  enabledChannels?: ProjectChannelKey[];
   onClose: () => void;
   onRestored: (restoredTasks: TaskItem[]) => void;
   onCountSync?: (count: number) => void;
@@ -41,6 +48,8 @@ export function ContentArchiveModal({
   open,
   project,
   syncTick = 0,
+  activeChannel,
+  enabledChannels = DEFAULT_ENABLED_CHANNELS,
   onClose,
   onRestored,
   onCountSync,
@@ -75,10 +84,19 @@ export function ContentArchiveModal({
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active) return;
-        const list = Array.isArray(data?.tasks) ? (data.tasks as TaskItem[]) : [];
-        setItems(list);
+        const rawList = Array.isArray(data?.tasks)
+          ? (data.tasks as TaskItem[])
+          : [];
+        const scopedList = activeChannel
+          ? rawList.filter((t) =>
+              isTaskInChannel(t, activeChannel, enabledChannels)
+            )
+          : rawList;
+        setItems(scopedList);
         setSelectedIds([]);
-        onCountSync?.(list.length);
+        if (!activeChannel) {
+          onCountSync?.(rawList.length);
+        }
       })
       .catch(() => {
         if (active) {
@@ -91,7 +109,7 @@ export function ContentArchiveModal({
     return () => {
       active = false;
     };
-  }, [open, project.id, reqKey, onCountSync, showToast]);
+  }, [open, project.id, reqKey, onCountSync, showToast, activeChannel, enabledChannels]);
 
   useEffect(() => {
     if (!open) return;

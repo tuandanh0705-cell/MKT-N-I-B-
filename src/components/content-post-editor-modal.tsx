@@ -74,6 +74,7 @@ export interface ContentPostPrefill {
   topic?: string;
   matrixIdeaId?: string;
   publishDate?: string;
+  platform?: string;
 }
 
 export type ContentEditorRightTab = "PREVIEW" | "AI_QC" | "CHAT";
@@ -154,7 +155,9 @@ function ContentPostEditorInner({
   const [platform, setPlatform] = useState(
     task?.platform
       ? normalizePlatformSelectValue(task.platform)
-      : projectOptions.platforms[0] || "Fanpage"
+      : prefill?.platform
+        ? normalizePlatformSelectValue(prefill.platform)
+        : projectOptions.platforms[0] || "Fanpage"
   );
   const [publishChannel, setPublishChannel] = useState(
     task?.publishChannel || ""

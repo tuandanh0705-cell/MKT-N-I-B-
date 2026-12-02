@@ -321,6 +321,10 @@ export async function POST(request: Request) {
           normalizedMediaBriefItems.length > 0
             ? (normalizedMediaBriefItems as unknown as Prisma.InputJsonValue)
             : undefined,
+        tiktokMetaJson:
+          body.tiktokMetaJson && typeof body.tiktokMetaJson === "object"
+            ? (body.tiktokMetaJson as Prisma.InputJsonValue)
+            : undefined,
         proposedBriefDueAt,
         proposedPublishAt,
         timelineNote: body.timelineNote ? String(body.timelineNote) : null,

@@ -51,6 +51,7 @@ interface MediaBriefBoardProps {
   currentUserId: string;
   currentUserRole: UserRole;
   showProjectColumn?: boolean;
+  hideOutsideTeamTab?: boolean;
   onSelectTask: (taskId: string) => void;
   onTaskCreated: (task: TaskItem) => void;
   onTaskUpdated: (task: TaskItem) => void;
@@ -90,6 +91,7 @@ export function MediaBriefBoard({
   currentUserId,
   currentUserRole,
   showProjectColumn = false,
+  hideOutsideTeamTab = false,
   onSelectTask,
   onTaskCreated,
   onTaskUpdated,
@@ -514,28 +516,30 @@ export function MediaBriefBoard({
                 </span>
               </button>
 
-              <button
-                type="button"
-                role="radio"
-                data-testid="tab-outside-team"
-                aria-checked={briefKind === "OUTSIDE_TEAM"}
-                onClick={() => switchBriefTab("OUTSIDE_TEAM")}
-                className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-extrabold transition cursor-pointer whitespace-nowrap ${
-                  briefKind === "OUTSIDE_TEAM"
-                    ? "bg-white text-amber-800 shadow-sm ring-1 ring-amber-300"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <span>📋 Đơn Ngoài Team</span>
-                <span className="rounded-full bg-amber-50 text-amber-800 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold">
-                  {outsideCount}
-                </span>
-                {outsidePendingTriageCount > 0 && (
-                  <span className="rounded-full bg-orange-600 text-white px-1.5 py-0.5 text-[10px] font-extrabold">
-                    {outsidePendingTriageCount} mới
+              {!hideOutsideTeamTab && (
+                <button
+                  type="button"
+                  role="radio"
+                  data-testid="tab-outside-team"
+                  aria-checked={briefKind === "OUTSIDE_TEAM"}
+                  onClick={() => switchBriefTab("OUTSIDE_TEAM")}
+                  className={`w-full sm:w-auto inline-flex items-center justify-center gap-1.5 sm:gap-2 rounded-lg px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-extrabold transition cursor-pointer whitespace-nowrap ${
+                    briefKind === "OUTSIDE_TEAM"
+                      ? "bg-white text-amber-800 shadow-sm ring-1 ring-amber-300"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <span>📋 Đơn Ngoài Team</span>
+                  <span className="rounded-full bg-amber-50 text-amber-800 px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold">
+                    {outsideCount}
                   </span>
-                )}
-              </button>
+                  {outsidePendingTriageCount > 0 && (
+                    <span className="rounded-full bg-orange-600 text-white px-1.5 py-0.5 text-[10px] font-extrabold">
+                      {outsidePendingTriageCount} mới
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           </div>
 
@@ -694,29 +698,6 @@ export function MediaBriefBoard({
                 Loại 2: Dựng Video ({editVideoCount})
               </button>
             </div>
-
-            {onOpenCreateModal && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenCreateModal("MEDIA_VIDEO", "SHOOT_AND_EDIT")
-                  }
-                  className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                >
-                  <Clapperboard className="w-3 h-3" />
-                  + Order Quay &amp; Dựng
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenCreateModal("MEDIA_VIDEO", "EDIT_ONLY")}
-                  className="rounded-lg bg-violet-700 hover:bg-violet-800 text-white px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                >
-                  <Scissors className="w-3 h-3" />
-                  + Order Dựng Video
-                </button>
-              </div>
-            )}
           </div>
         )}
 

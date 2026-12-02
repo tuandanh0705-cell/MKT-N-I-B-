@@ -1,5 +1,5 @@
 import type { TaskItem } from "@/types/crm";
-import type { TaskStatus, TaskType } from "@/generated/prisma/client";
+import type { TaskStatus, TaskType, UserRole } from "@/generated/prisma/client";
 
 export interface ProjectOverviewData {
   productSummary: string;
@@ -335,6 +335,44 @@ export function getPostFormatMeta(format?: string | null): {
   };
 }
 
+export const UNIFIED_CONTENT_STATUS_OPTIONS: Array<{
+  value: TaskStatus;
+  label: string;
+}> = [
+  { value: "DRAFT", label: "Nháp" },
+  { value: "BRIEF_REVIEW", label: "Duyệt Brief" },
+  { value: "IN_PROGRESS", label: "Đang làm" },
+  { value: "WAITING_APPROVAL", label: "Chờ Leader duyệt" },
+  { value: "REVISION_NEEDED", label: "Cần sửa lại" },
+  { value: "APPROVED_FINAL", label: "Đã duyệt Final" },
+  { value: "PUBLISHED", label: "Đã Air / Đăng" },
+  { value: "DONE", label: "Hoàn tất" },
+];
+
+export function getAllowedContentStatusesForRole(
+  role: UserRole,
+  currentStatus: TaskStatus
+): Array<{ value: TaskStatus; label: string; disabled?: boolean }> {
+  if (role === "LEADER") {
+    return UNIFIED_CONTENT_STATUS_OPTIONS;
+  }
+  const canPublishOrDone =
+    currentStatus === "APPROVED_FINAL" ||
+    currentStatus === "PUBLISHED" ||
+    currentStatus === "DONE";
+  return UNIFIED_CONTENT_STATUS_OPTIONS.map((opt) => {
+    const allowed =
+      opt.value === "DRAFT" ||
+      opt.value === "BRIEF_REVIEW" ||
+      opt.value === "IN_PROGRESS" ||
+      opt.value === "WAITING_APPROVAL" ||
+      (canPublishOrDone &&
+        (opt.value === "PUBLISHED" || opt.value === "DONE")) ||
+      opt.value === currentStatus;
+    return { ...opt, disabled: !allowed };
+  });
+}
+
 export function getContentStatusDisplay(
   status: TaskStatus,
   isAired?: boolean
@@ -342,44 +380,44 @@ export function getContentStatusDisplay(
   if (isAired || status === "PUBLISHED") {
     return {
       label: "Đã Air / Đăng",
-      badgeClass: "bg-teal-100 text-teal-800 border-teal-300",
+      badgeClass: "bg-teal-50 text-teal-800 border-teal-200",
     };
   }
   switch (status) {
     case "DRAFT":
       return {
         label: "Nháp",
-        badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
+        badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
       };
     case "BRIEF_REVIEW":
       return {
-        label: "Chờ ảnh / Brief",
-        badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
+        label: "Duyệt Brief",
+        badgeClass: "bg-orange-50 text-orange-800 border-orange-200",
       };
     case "IN_PROGRESS":
       return {
-        label: "Đang viết",
-        badgeClass: "bg-sky-50 text-sky-700 border-sky-200",
+        label: "Đang làm",
+        badgeClass: "bg-sky-50 text-sky-800 border-sky-200",
       };
     case "WAITING_APPROVAL":
       return {
         label: "Chờ Leader duyệt",
-        badgeClass: "bg-violet-100 text-violet-800 border-violet-300",
+        badgeClass: "bg-violet-50 text-violet-800 border-violet-200",
       };
     case "REVISION_NEEDED":
       return {
         label: "Cần sửa lại",
-        badgeClass: "bg-rose-100 text-rose-700 border-rose-300",
+        badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
       };
     case "APPROVED_FINAL":
       return {
         label: "Đã duyệt Final",
-        badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+        badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
       };
     case "DONE":
       return {
         label: "Hoàn tất",
-        badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300",
+        badgeClass: "bg-emerald-100 text-emerald-900 border-emerald-300",
       };
     default:
       return {

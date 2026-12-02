@@ -32,6 +32,7 @@ import {
   getTaskPreviewAssets,
   getTaskPreviewMediaUrls,
 } from "@/lib/output-helpers";
+import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
 import type {
   GeminiConfigInfo,
   GeminiQcCheckResponse,
@@ -536,6 +537,103 @@ function OutputInspectorInner({
                   </div>
                 )}
 
+                {Boolean(task.tiktokMetaJson) &&
+                  (() => {
+                    const tt = normalizeTikTokEpisodeMeta(task.tiktokMetaJson);
+                    const hasAny = Boolean(
+                      tt.hook ||
+                        tt.storyline ||
+                        tt.textOnScreen ||
+                        tt.ctaComment ||
+                        tt.audioSfx ||
+                        tt.verificationNote
+                    );
+                    if (!hasAny) return null;
+                    return (
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-2.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-extrabold uppercase tracking-wide text-slate-700">
+                            🎬 Khung ý tập TikTok
+                            {tt.seriesName ? ` · ${tt.seriesName}` : ""}
+                            {tt.episodeNumber ? ` (Tập ${tt.episodeNumber})` : ""}
+                          </span>
+                          {tt.industries.length > 0 && (
+                            <div className="flex flex-wrap gap-1">
+                              {tt.industries.map((ind) => (
+                                <span
+                                  key={ind}
+                                  className="rounded-full bg-violet-100 text-violet-900 px-2 py-0.5 text-[10px] font-bold"
+                                >
+                                  {ind}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        {tt.hook && (
+                          <div className="rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2">
+                            <span className="font-bold text-rose-800">🎣 Hook 3–5s: </span>
+                            <span className="text-slate-800 whitespace-pre-wrap">{tt.hook}</span>
+                          </div>
+                        )}
+                        {tt.storyline && (
+                          <div>
+                            <div className="font-bold text-slate-600 mb-0.5">Mạch kể chuyện:</div>
+                            <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
+                              {tt.storyline}
+                            </p>
+                          </div>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {tt.textOnScreen && (
+                            <div className="rounded-xl bg-white border border-slate-200 px-3 py-2">
+                              <span className="font-bold text-slate-600">Text on screen: </span>
+                              <span className="text-slate-800">{tt.textOnScreen}</span>
+                            </div>
+                          )}
+                          {tt.ctaComment && (
+                            <div className="rounded-xl bg-white border border-slate-200 px-3 py-2">
+                              <span className="font-bold text-slate-600">Câu chốt / CTA: </span>
+                              <span className="text-slate-800">{tt.ctaComment}</span>
+                            </div>
+                          )}
+                          {tt.audioSfx && (
+                            <div className="rounded-xl bg-white border border-slate-200 px-3 py-2">
+                              <span className="font-bold text-slate-600">Âm thanh / SFX: </span>
+                              <span className="text-slate-800">{tt.audioSfx}</span>
+                            </div>
+                          )}
+                          {tt.verificationNote && (
+                            <div className="rounded-xl bg-white border border-slate-200 px-3 py-2">
+                              <span className="font-bold text-slate-600">Kiểm chứng: </span>
+                              <span className="text-slate-800">{tt.verificationNote}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                {analyzed.mediaBriefItems.some((it) =>
+                  Boolean(it.videoKind || it.shootScript || it.editScript)
+                ) && (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
+                    <div className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
+                      Kịch bản chi tiết ({analyzed.mediaBriefItems.length} video)
+                    </div>
+                    <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                      {analyzed.mediaBriefItems.map((item, idx) => (
+                        <VideoScriptBriefViewer
+                          key={item.id}
+                          item={item}
+                          index={idx}
+                          compact
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {analyzed.hasDescription && (
                   <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1.5">
                     <div className="text-xs font-extrabold uppercase tracking-wide text-slate-600">
@@ -649,61 +747,74 @@ function OutputInspectorInner({
                   </div>
                 )}
 
-                {analyzed.mediaBriefItems.length > 0 && (
-                  <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 space-y-2.5">
-                    <div className="text-xs font-extrabold text-amber-950">
-                      Đối chiếu Brief từng {analyzed.category === "VIDEO" ? "Video" : "Ảnh"} (
-                      {analyzed.mediaBriefItems.length} mục)
-                    </div>
-                    <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                      {analyzed.mediaBriefItems.map((item, idx) =>
-                        analyzed.category === "VIDEO" ? (
-                          <VideoScriptBriefViewer
-                            key={item.id}
-                            item={item}
-                            index={idx}
-                            compact
-                          />
-                        ) : (
-                          <div
-                            key={item.id}
-                            className="rounded-xl border border-amber-200/80 bg-white p-3 text-xs space-y-1"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-extrabold text-slate-900">
-                                Ảnh {idx + 1}
-                              </span>
-                              <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
-                                Tỷ lệ: {item.ratio}
-                              </span>
-                            </div>
-                            {item.content && (
-                              <p className="text-slate-700 whitespace-pre-wrap">
-                                {item.content}
-                              </p>
-                            )}
-                            {item.note && (
-                              <p className="text-slate-500 italic">
-                                Ghi chú: {item.note}
-                              </p>
-                            )}
-                            {item.sampleUrl && (
-                              <a
-                                href={item.sampleUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline"
+                {analyzed.mediaBriefItems.length > 0 &&
+                  (() => {
+                    const hasVideoScript =
+                      analyzed.category === "VIDEO" ||
+                      analyzed.mediaBriefItems.some((it) =>
+                        Boolean(it.videoKind || it.shootScript || it.editScript)
+                      );
+                    return (
+                      <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 space-y-2.5">
+                        <div className="text-xs font-extrabold text-amber-950">
+                          Đối chiếu Brief từng {hasVideoScript ? "Video" : "Ảnh"} (
+                          {analyzed.mediaBriefItems.length} mục)
+                        </div>
+                        <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+                          {analyzed.mediaBriefItems.map((item, idx) =>
+                            hasVideoScript ||
+                            Boolean(
+                              item.videoKind ||
+                                item.shootScript ||
+                                item.editScript
+                            ) ? (
+                              <VideoScriptBriefViewer
+                                key={item.id}
+                                item={item}
+                                index={idx}
+                                compact
+                              />
+                            ) : (
+                              <div
+                                key={item.id}
+                                className="rounded-xl border border-amber-200/80 bg-white p-3 text-xs space-y-1"
                               >
-                                <ExternalLink className="w-3 h-3" />
-                                Mẫu tham khảo
-                              </a>
-                            )}
-                          </div>
-                        )
-                      )}
-                    </div>
-                  </div>
-                )}
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-extrabold text-slate-900">
+                                    Ảnh {idx + 1}
+                                  </span>
+                                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                                    Tỷ lệ: {item.ratio}
+                                  </span>
+                                </div>
+                                {item.content && (
+                                  <p className="text-slate-700 whitespace-pre-wrap">
+                                    {item.content}
+                                  </p>
+                                )}
+                                {item.note && (
+                                  <p className="text-slate-500 italic">
+                                    Ghi chú: {item.note}
+                                  </p>
+                                )}
+                                {item.sampleUrl && (
+                                  <a
+                                    href={item.sampleUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-blue-600 font-semibold hover:underline"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                    Mẫu tham khảo
+                                  </a>
+                                )}
+                              </div>
+                            )
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
               </div>
             )}
 

@@ -421,7 +421,21 @@ export function FanpageReportsView({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 print:hidden">
+        <Link
+          href="/reports"
+          className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
+        >
+          <BarChart3 className="w-3.5 h-3.5 text-amber-600" />
+          Báo Cáo Công Việc
+        </Link>
+        <span className="inline-flex items-center gap-1.5 rounded-lg bg-white text-slate-900 shadow-2xs px-3.5 py-1.5 text-xs font-extrabold">
+          <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
+          Dữ Liệu Fanpage
+        </span>
+      </div>
+
       <div className="bg-white rounded-2xl border-2 border-blue-200/80 p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>

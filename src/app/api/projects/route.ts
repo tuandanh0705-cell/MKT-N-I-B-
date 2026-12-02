@@ -310,7 +310,28 @@ export async function PATCH(request: Request) {
       data.overviewJson = mergedOverview;
     }
     if (body.contentMatrixJson !== undefined) {
-      data.contentMatrixJson = body.contentMatrixJson;
+      if (
+        body.contentMatrixJson &&
+        typeof body.contentMatrixJson === "object" &&
+        !Array.isArray(body.contentMatrixJson)
+      ) {
+        const existingMatrixProj = await prisma.project.findUnique({
+          where: { id },
+          select: { contentMatrixJson: true },
+        });
+        const existingMatrixObj =
+          existingMatrixProj?.contentMatrixJson &&
+          typeof existingMatrixProj.contentMatrixJson === "object" &&
+          !Array.isArray(existingMatrixProj.contentMatrixJson)
+            ? (existingMatrixProj.contentMatrixJson as Record<string, unknown>)
+            : {};
+        data.contentMatrixJson = {
+          ...existingMatrixObj,
+          ...(body.contentMatrixJson as Record<string, unknown>),
+        };
+      } else {
+        data.contentMatrixJson = body.contentMatrixJson;
+      }
     }
 
     let renamedTasksCount = 0;

@@ -1,10 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Calendar,
+  Check,
+  FileSpreadsheet,
+  Layers,
+  MoreHorizontal,
   Plus,
   Settings2,
   LayoutGrid,
@@ -22,6 +26,7 @@ import {
   type AiAndStandardsTab,
 } from "@/components/ai-and-standards-modal";
 import { TaskDrawer } from "@/components/task-drawer";
+import { PlatformLogo } from "@/components/platform-logo";
 import { ProjectContentOverviewPanel } from "@/components/project-content-overview";
 import { ProjectContentMatrixPanel } from "@/components/project-content-matrix";
 import { ProjectContentCalendarPanel } from "@/components/project-content-calendar";
@@ -35,6 +40,13 @@ import {
   ContentPostEditorModal,
   type ContentPostPrefill,
 } from "@/components/content-post-editor-modal";
+import { TikTokSeriesPanel } from "@/components/tiktok-series-panel";
+import { TikTokContentPlanPanel } from "@/components/tiktok-content-plan-panel";
+import { TikTokScriptsWorkspace } from "@/components/tiktok-scripts-workspace";
+import {
+  TikTokEpisodeModal,
+  type TikTokEpisodePrefill,
+} from "@/components/tiktok-episode-modal";
 import { useToast } from "@/components/toast-provider";
 import {
   getProjectContentOptions,
@@ -42,6 +54,17 @@ import {
   isContentTaskItem,
   type ProjectContentOptionKind,
 } from "@/lib/content-plan";
+import {
+  ALL_PROJECT_CHANNELS,
+  PROJECT_CHANNEL_META,
+  getNextEpisodeNumberForSeries,
+  getProjectEnabledChannels,
+  isTaskInChannel,
+  normalizeTikTokSeriesList,
+  resolveTaskChannelKey,
+  type ProjectChannelKey,
+} from "@/lib/tiktok-plan";
+import type { MediaBriefItem } from "@/lib/media-brief";
 import { buildProjectChannelSuggestions } from "@/lib/platform-meta";
 import type { GeminiConfigInfo } from "@/lib/gemini-shared";
 import type {
@@ -57,6 +80,8 @@ export type ProjectViewTab =
   | "OVERVIEW"
   | "MATRIX"
   | "CONTENT_CALENDAR"
+  | "TIKTOK_SERIES"
+  | "TIKTOK_SCRIPTS"
   | "CALENDAR"
   | "MEDIA_BRIEF";
 
@@ -81,6 +106,8 @@ const VALID_TABS: ProjectViewTab[] = [
   "OVERVIEW",
   "MATRIX",
   "CONTENT_CALENDAR",
+  "TIKTOK_SERIES",
+  "TIKTOK_SCRIPTS",
   "CALENDAR",
   "MEDIA_BRIEF",
 ];
@@ -148,6 +175,73 @@ export function ProjectWorkspace({
     renames: AppliedOptionRename[];
   } | null>(null);
   const [viewMode, setViewMode] = useState<ProjectViewTab>(normalizedTab);
+  const enabledChannels = useMemo(
+    () => getProjectEnabledChannels(project.overviewJson),
+    [project.overviewJson]
+  );
+  const [activeChannel, setActiveChannel] = useState<ProjectChannelKey>(() => {
+    if (normalizedTab === "TIKTOK_SERIES" || normalizedTab === "TIKTOK_SCRIPTS") {
+      return "TIKTOK";
+    }
+    if (initialMatchedTask) {
+      return resolveTaskChannelKey(
+        initialMatchedTask.platform,
+        getProjectEnabledChannels(initialProject.overviewJson)
+      );
+    }
+    const initEnabled = getProjectEnabledChannels(initialProject.overviewJson);
+    return initEnabled[0] ?? "FACEBOOK";
+  });
+  const effectiveChannel: ProjectChannelKey = enabledChannels.includes(
+    activeChannel
+  )
+    ? activeChannel
+    : enabledChannels[0] ?? "FACEBOOK";
+
+  const [channelMenuOpen, setChannelMenuOpen] = useState(false);
+  const [savingChannels, setSavingChannels] = useState(false);
+  const channelMenuRef = useRef<HTMLDivElement | null>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const [tiktokSeriesFilter, setTiktokSeriesFilter] = useState("ALL");
+  const [tiktokCreatePrefill, setTiktokCreatePrefill] =
+    useState<TikTokEpisodePrefill | null>(null);
+  const [openScriptSheetIds, setOpenScriptSheetIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!channelMenuOpen && !moreMenuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      const target = e.target as Node;
+      if (
+        channelMenuOpen &&
+        channelMenuRef.current &&
+        !channelMenuRef.current.contains(target)
+      ) {
+        setChannelMenuOpen(false);
+      }
+      if (
+        moreMenuOpen &&
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(target)
+      ) {
+        setMoreMenuOpen(false);
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setChannelMenuOpen(false);
+        setMoreMenuOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [channelMenuOpen, moreMenuOpen]);
+
   const [createOpen, setCreateOpen] = useState(false);
   const [matrixDefaults, setMatrixDefaults] = useState<{
     pillar?: string;
@@ -159,7 +253,23 @@ export function ProjectWorkspace({
     outsideDepartment?: boolean;
     parentTaskId?: string;
     parentLabel?: string;
+    mediaBriefItems?: MediaBriefItem[];
   }>({});
+  const isTikTokContentTask = (t: TaskItem | null | undefined): boolean => {
+    if (!t || !isContentTaskItem(t)) return false;
+    return (
+      Boolean(t.tiktokMetaJson) ||
+      resolveTaskChannelKey(t.platform, enabledChannels) === "TIKTOK"
+    );
+  };
+
+  const initialIsTikTokContent = isTikTokContentTask(initialMatchedTask);
+  const initialIsFbContent = Boolean(
+    initialMatchedTask &&
+      isContentTaskItem(initialMatchedTask) &&
+      !initialIsTikTokContent
+  );
+
   const [prevDeepLinkKey, setPrevDeepLinkKey] = useState<string>(
     `${initialTaskId ?? ""}:${initialOpenChat ? "1" : "0"}`
   );
@@ -171,16 +281,21 @@ export function ProjectWorkspace({
       ? initialMatchedTask.id
       : null
   );
-  const [contentEditorOpen, setContentEditorOpen] = useState<boolean>(
-    Boolean(initialMatchedTask && isContentTaskItem(initialMatchedTask))
-  );
+  const [contentEditorOpen, setContentEditorOpen] =
+    useState<boolean>(initialIsFbContent);
   const [contentEditorTask, setContentEditorTask] = useState<TaskItem | null>(
-    initialMatchedTask && isContentTaskItem(initialMatchedTask)
-      ? initialMatchedTask
-      : null
+    initialIsFbContent ? initialMatchedTask : null
   );
   const [contentEditorPrefill, setContentEditorPrefill] =
     useState<ContentPostPrefill | null>(null);
+  const [quickTikTokOpen, setQuickTikTokOpen] = useState<boolean>(
+    initialIsTikTokContent
+  );
+  const [quickTikTokTask, setQuickTikTokTask] = useState<TaskItem | null>(
+    initialIsTikTokContent ? initialMatchedTask : null
+  );
+  const [quickTikTokPrefill, setQuickTikTokPrefill] =
+    useState<TikTokEpisodePrefill | null>(null);
 
   const currentDeepLinkKey = `${initialTaskId ?? ""}:${initialOpenChat ? "1" : "0"}`;
   if (prevDeepLinkKey !== currentDeepLinkKey) {
@@ -189,14 +304,26 @@ export function ProjectWorkspace({
       const target = tasks.find((t) => t.id === initialTaskId) || null;
       if (target) {
         setOpenChatInitially(Boolean(initialOpenChat));
-        if (isContentTaskItem(target)) {
+        if (isTikTokContentTask(target)) {
           setActiveTaskId(null);
+          setContentEditorOpen(false);
+          setContentEditorTask(null);
+          setActiveChannel("TIKTOK");
+          setQuickTikTokTask(target);
+          setQuickTikTokPrefill(null);
+          setQuickTikTokOpen(true);
+        } else if (isContentTaskItem(target)) {
+          setActiveTaskId(null);
+          setQuickTikTokOpen(false);
+          setQuickTikTokTask(null);
           setContentEditorTask(target);
           setContentEditorPrefill(null);
           setContentEditorOpen(true);
         } else {
           setContentEditorOpen(false);
           setContentEditorTask(null);
+          setQuickTikTokOpen(false);
+          setQuickTikTokTask(null);
           setActiveTaskId(target.id);
         }
       }
@@ -221,7 +348,7 @@ export function ProjectWorkspace({
     };
   }, [baseChannelSuggestions, tasks]);
 
-  const contentPostsCount = useMemo(
+  const allContentTasks = useMemo(
     () =>
       tasks.filter(
         (t) =>
@@ -230,9 +357,52 @@ export function ProjectWorkspace({
             (!t.isMediaOrder &&
               t.taskType !== "ADS_CAMPAIGN" &&
               t.taskType !== "WEB_SEO"))
-      ).length,
+      ),
     [tasks]
   );
+
+  const channelCounts = useMemo(() => {
+    const counts: Record<ProjectChannelKey, number> = {
+      FACEBOOK: 0,
+      TIKTOK: 0,
+      YOUTUBE: 0,
+      INSTAGRAM: 0,
+      THREADS: 0,
+      WEBSITE: 0,
+    };
+    for (const t of allContentTasks) {
+      const ch = resolveTaskChannelKey(t.platform, enabledChannels);
+      counts[ch] += 1;
+    }
+    return counts;
+  }, [allContentTasks, enabledChannels]);
+
+  const tiktokContentTasks = useMemo(
+    () =>
+      allContentTasks.filter((t) =>
+        isTaskInChannel(t, "TIKTOK", enabledChannels)
+      ),
+    [allContentTasks, enabledChannels]
+  );
+
+  const tiktokSeriesList = useMemo(
+    () => normalizeTikTokSeriesList(project.contentMatrixJson),
+    [project.contentMatrixJson]
+  );
+
+  const activeChannelTasksForCalendar = useMemo(() => {
+    return tasks.filter((t) => {
+      if (t.archivedAt) return false;
+      const isMedia =
+        t.isMediaOrder ||
+        t.taskType === "MEDIA_IMAGE" ||
+        t.taskType === "MEDIA_VIDEO";
+      if (isMedia) return true;
+      return isTaskInChannel(t, effectiveChannel, enabledChannels);
+    });
+  }, [tasks, effectiveChannel, enabledChannels]);
+
+  const contentPostsCount = channelCounts[effectiveChannel] ?? 0;
 
   const mediaBriefsCount = useMemo(
     () =>
@@ -244,6 +414,55 @@ export function ProjectWorkspace({
       ).length,
     [tasks]
   );
+
+  function handleSwitchChannel(nextChannel: ProjectChannelKey) {
+    setActiveChannel(nextChannel);
+    if (nextChannel === "TIKTOK") {
+      if (viewMode === "MATRIX") setViewMode("TIKTOK_SERIES");
+    } else {
+      if (viewMode === "TIKTOK_SERIES") setViewMode("MATRIX");
+      if (viewMode === "TIKTOK_SCRIPTS") setViewMode("CONTENT_CALENDAR");
+    }
+  }
+
+  async function handleToggleProjectChannel(ch: ProjectChannelKey) {
+    const exists = enabledChannels.includes(ch);
+    if (exists && enabledChannels.length <= 1) {
+      showToast("Mỗi dự án cần giữ ít nhất 1 nền tảng đang bật.", "error");
+      return;
+    }
+    const nextEnabled = exists
+      ? enabledChannels.filter((x) => x !== ch)
+      : [...enabledChannels, ch];
+    setSavingChannels(true);
+    try {
+      const res = await fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: project.id,
+          overviewJson: { enabledChannels: nextEnabled },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không lưu được danh sách nền tảng.", "error");
+        return;
+      }
+      setProject((prev) => ({ ...prev, overviewJson: data.project.overviewJson }));
+      if (!exists) {
+        handleSwitchChannel(ch);
+        showToast(`Đã bật không gian ${PROJECT_CHANNEL_META[ch].label}!`);
+      } else {
+        if (effectiveChannel === ch) {
+          handleSwitchChannel(nextEnabled[0]);
+        }
+        showToast(`Đã ẩn không gian ${PROJECT_CHANNEL_META[ch].label}.`);
+      }
+    } finally {
+      setSavingChannels(false);
+    }
+  }
 
   // Leader sửa thông tin / KPI dự án
   const [editProjectOpen, setEditProjectOpen] = useState(false);
@@ -482,103 +701,243 @@ export function ProjectWorkspace({
   }
 
   return (
-    <div className="space-y-5">
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm p-4 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5 max-w-2xl">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <span className="text-lg leading-none" aria-hidden>🗺️</span>
-              <span
-                className="w-3.5 h-3.5 rounded-full shrink-0 ring-2 ring-amber-200"
-                style={{ backgroundColor: project.color }}
-              />
-              <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-                {project.name}
-              </h1>
-              {project.channelSummary && (
-                <span className="rounded-lg bg-slate-100 text-slate-700 px-2.5 py-0.5 text-xs font-medium">
-                  {project.channelSummary}
-                </span>
-              )}
-            </div>
-            {project.description && (
-              <p className="text-xs sm:text-sm text-slate-600">
-                {project.description}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-slate-500">
-              {project.kpiNote && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 text-blue-800 px-2.5 py-1 font-semibold">
-                  KPI: {project.kpiNote}
-                </span>
-              )}
-              {membersLabel.length > 0 && (
-                <span>
-                  Phụ trách dự án:{" "}
-                  <strong className="text-slate-800">
-                    {membersLabel.join(", ")}
-                  </strong>
-                </span>
-              )}
+    <div className="space-y-4">
+      <div className="bg-white rounded-2xl border border-amber-200/80 shadow-2xs p-3.5 sm:p-4">
+        {/* HÀNG 1: Tên dự án + Nền tảng + 1 CTA chính + Menu tiện ích (⋯) */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span
+              className="w-3 h-3 rounded-full shrink-0 ring-2 ring-amber-200"
+              style={{ backgroundColor: project.color }}
+            />
+            <h1 className="text-lg sm:text-xl font-black text-slate-900 truncate">
+              {project.name}
+            </h1>
+
+            <span className="hidden sm:inline-block h-4 w-px bg-slate-200 mx-0.5" />
+
+            {/* TẦNG 1: Bộ chuyển Kênh / Nền tảng gọn ngay trên hàng 1 */}
+            <div
+              data-testid="project-platform-switcher"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {enabledChannels.map((ch) => {
+                const meta = PROJECT_CHANNEL_META[ch];
+                const isActive = effectiveChannel === ch;
+                const count = channelCounts[ch] ?? 0;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    data-testid={`project-channel-pill-${ch}`}
+                    onClick={() => handleSwitchChannel(ch)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-extrabold transition cursor-pointer ${
+                      isActive
+                        ? meta.activeBgClass
+                        : "border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    <PlatformLogo platform={meta.defaultPlatform} size="xs" />
+                    <span>{meta.label}</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-black leading-none ${
+                        isActive
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-200/80 text-slate-600"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+
+              <div ref={channelMenuRef} className="relative">
+                <button
+                  type="button"
+                  data-testid="manage-project-channels-btn"
+                  onClick={() => setChannelMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-dashed border-slate-300 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 px-2 py-1 text-xs font-bold cursor-pointer transition"
+                  title="Bật / tắt nền tảng của dự án"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Nền tảng</span>
+                </button>
+
+                {channelMenuOpen && (
+                  <div
+                    data-testid="manage-project-channels-menu"
+                    className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl p-2 z-40 space-y-1 text-xs"
+                  >
+                    <div className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                      Bật / Tắt nền tảng của dự án
+                    </div>
+                    {ALL_PROJECT_CHANNELS.map((ch) => {
+                      const meta = PROJECT_CHANNEL_META[ch];
+                      const enabled = enabledChannels.includes(ch);
+                      return (
+                        <button
+                          key={ch}
+                          type="button"
+                          data-testid={`toggle-project-channel-${ch}`}
+                          disabled={savingChannels}
+                          onClick={() => void handleToggleProjectChannel(ch)}
+                          className={`w-full rounded-xl px-2.5 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition ${
+                            enabled
+                              ? "bg-blue-50/70 hover:bg-blue-100/70"
+                              : "hover:bg-slate-50"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <PlatformLogo
+                              platform={meta.defaultPlatform}
+                              size="xs"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-extrabold text-slate-900 truncate">
+                                {meta.label}
+                              </div>
+                              <div className="text-[10px] text-slate-500 truncate">
+                                {meta.description}
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                              enabled
+                                ? "bg-blue-600 border-blue-600 text-white"
+                                : "border-slate-300 bg-white"
+                            }`}
+                          >
+                            {enabled && <Check className="w-3 h-3" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {project.masterResourceUrl && (
-              <a
-                href={project.masterResourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={project.masterResourceNote || project.masterResourceUrl}
-                className="rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-800 px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
-              >
-                <Link2 className="w-4 h-4" />
-                Link Tổng Dự Án
-                <ExternalLink className="w-3.5 h-3.5 opacity-75" />
-              </a>
-            )}
-            <Link
-              href={`/resources?projectId=${project.id}`}
-              className="rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <FolderOpen className="w-4 h-4" />
-              Kho Tài Nguyên
-            </Link>
-            {currentUserRole === "LEADER" && (
-              <button
-                type="button"
-                onClick={() => setEditProjectOpen((v) => !v)}
-                className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 py-2 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <Settings2 className="w-4 h-4" />
-                Sửa KPI Dự án
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setMatrixDefaults({});
-                setCreateOpen(true);
-              }}
-              className="rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              Order Media / Giao việc
-            </button>
-            {viewMode !== "CONTENT_CALENDAR" && viewMode !== "CALENDAR" && (
+          <div className="flex items-center gap-1.5 shrink-0">
+            {(viewMode === "OVERVIEW" || viewMode === "MATRIX") && (
               <button
                 type="button"
                 onClick={() => {
+                  if (effectiveChannel === "TIKTOK") {
+                    setTiktokCreatePrefill({});
+                    setViewMode("CONTENT_CALENDAR");
+                    return;
+                  }
                   setContentEditorTask(null);
-                  setContentEditorPrefill(null);
+                  setContentEditorPrefill({
+                    platform:
+                      PROJECT_CHANNEL_META[effectiveChannel].defaultPlatform,
+                  });
                   setContentEditorOpen(true);
                 }}
-                className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
               >
-                <PenLine className="w-4 h-4" />
-                Viết bài mới
+                <PenLine className="w-3.5 h-3.5" />
+                {effectiveChannel === "TIKTOK"
+                  ? "Tạo tập TikTok"
+                  : "Viết bài mới"}
               </button>
             )}
+
+            <div ref={moreMenuRef} className="relative">
+              <button
+                type="button"
+                data-testid="project-more-menu-btn"
+                onClick={() => setMoreMenuOpen((v) => !v)}
+                aria-label="Tiện ích dự án"
+                title="Tiện ích dự án (Order Media, Link tổng, Tài nguyên, Sửa KPI)"
+                className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <MoreHorizontal className="w-4 h-4" />
+                <span className="hidden sm:inline">Tiện ích</span>
+              </button>
+
+              {moreMenuOpen && (
+                <div
+                  data-testid="project-more-menu"
+                  className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl p-2 z-40 space-y-1 text-xs"
+                >
+                  {(project.description || project.kpiNote || membersLabel.length > 0) && (
+                    <div className="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-100 space-y-1 mb-1">
+                      {project.description && (
+                        <p className="text-[11px] text-slate-600 line-clamp-2">
+                          {project.description}
+                        </p>
+                      )}
+                      {project.kpiNote && (
+                        <div className="text-[11px] font-bold text-blue-800">
+                          KPI: {project.kpiNote}
+                        </div>
+                      )}
+                      {membersLabel.length > 0 && (
+                        <div className="text-[11px] text-slate-500">
+                          Team: <strong className="text-slate-800">{membersLabel.join(", ")}</strong>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreMenuOpen(false);
+                      setMatrixDefaults({});
+                      setCreateOpen(true);
+                    }}
+                    className="w-full rounded-xl px-2.5 py-2 text-left font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-blue-600" />
+                    Order Media / Giao việc mới
+                  </button>
+
+                  {project.masterResourceUrl && (
+                    <a
+                      href={project.masterResourceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMoreMenuOpen(false)}
+                      className="w-full rounded-xl px-2.5 py-2 text-left font-semibold text-blue-800 hover:bg-blue-50 flex items-center justify-between gap-2"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Link2 className="w-3.5 h-3.5" />
+                        Link Tổng Dự Án
+                      </span>
+                      <ExternalLink className="w-3 h-3 opacity-70" />
+                    </a>
+                  )}
+
+                  <Link
+                    href={`/resources?projectId=${project.id}`}
+                    onClick={() => setMoreMenuOpen(false)}
+                    className="w-full rounded-xl px-2.5 py-2 text-left font-semibold text-amber-900 hover:bg-amber-50 flex items-center gap-2"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-amber-600" />
+                    Kho Tài Nguyên Dự Án
+                  </Link>
+
+                  {currentUserRole === "LEADER" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        setEditProjectOpen((v) => !v);
+                      }}
+                      className="w-full rounded-xl px-2.5 py-2 text-left font-semibold text-slate-700 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Settings2 className="w-3.5 h-3.5 text-slate-500" />
+                      {editProjectOpen ? "Đóng form Sửa KPI" : "Sửa KPI & Thông tin dự án"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -693,10 +1052,12 @@ export function ProjectWorkspace({
           </form>
         )}
 
-        <div className="mt-4 pt-3.5 border-t border-slate-100 relative">
-          <div className="flex sm:inline-flex items-center overflow-x-auto no-scrollbar rounded-xl bg-slate-100 p-1 pr-7 sm:pr-1 gap-1">
+        {/* HÀNG 2: Các Tab làm việc (Trái: theo Nền tảng | Phải: chung Dự án) */}
+        <div className="mt-2.5 pt-2.5 border-t border-slate-100 relative">
+          <div className="flex sm:inline-flex sm:flex-wrap max-w-full items-center overflow-x-auto sm:overflow-visible no-scrollbar rounded-xl bg-slate-100 p-1 pr-7 sm:pr-1 gap-1">
             <button
               type="button"
+              data-testid="project-tab-overview"
               onClick={() => setViewMode("OVERVIEW")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
                 viewMode === "OVERVIEW"
@@ -707,30 +1068,84 @@ export function ProjectWorkspace({
               <BookOpen className="w-3.5 h-3.5" />
               Tổng quan
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("MATRIX")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
-                viewMode === "MATRIX"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600"
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              Matrix Content
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("CONTENT_CALENDAR")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
-                viewMode === "CONTENT_CALENDAR"
-                  ? "bg-white text-slate-900 shadow-sm"
-                  : "text-slate-600"
-              }`}
-            >
-              <TableProperties className="w-3.5 h-3.5" />
-              Nội dung chi tiết ({contentPostsCount})
-            </button>
+
+            {effectiveChannel === "TIKTOK" ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="project-tab-tiktok-series"
+                  onClick={() => setViewMode("TIKTOK_SERIES")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
+                    viewMode === "TIKTOK_SERIES"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  Danh sách Series ({tiktokSeriesList.length})
+                </button>
+                <button
+                  type="button"
+                  data-testid="project-tab-tiktok-plan"
+                  onClick={() => setViewMode("CONTENT_CALENDAR")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
+                    viewMode === "CONTENT_CALENDAR"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                >
+                  <TableProperties className="w-3.5 h-3.5" />
+                  Kế hoạch nội dung ({contentPostsCount})
+                </button>
+                <button
+                  type="button"
+                  data-testid="project-tab-tiktok-scripts"
+                  onClick={() => setViewMode("TIKTOK_SCRIPTS")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
+                    viewMode === "TIKTOK_SCRIPTS"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  Kịch bản chi tiết
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-testid="project-tab-matrix"
+                  onClick={() => setViewMode("MATRIX")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
+                    viewMode === "MATRIX"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  Matrix Content
+                </button>
+                <button
+                  type="button"
+                  data-testid="project-tab-content-detail"
+                  onClick={() => setViewMode("CONTENT_CALENDAR")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0 whitespace-nowrap cursor-pointer ${
+                    viewMode === "CONTENT_CALENDAR"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600"
+                  }`}
+                >
+                  <TableProperties className="w-3.5 h-3.5" />
+                  Nội dung chi tiết ({contentPostsCount})
+                </button>
+              </>
+            )}
+
+            <span
+              aria-hidden="true"
+              className="hidden sm:inline-block h-4 w-px bg-slate-300 mx-0.5 shrink-0"
+            />
             <button
               type="button"
               onClick={() => setViewMode("CALENDAR")}
@@ -758,12 +1173,12 @@ export function ProjectWorkspace({
           </div>
           <div
             aria-hidden="true"
-            className="sm:hidden pointer-events-none absolute right-0 top-3.5 bottom-0 w-8 bg-gradient-to-l from-white via-white/80 to-transparent rounded-r-xl"
+            className="sm:hidden pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-white via-white/80 to-transparent rounded-r-xl"
           />
         </div>
       </div>
 
-      {/* View: Brief Media (Brief Ảnh / Brief Video) */}
+      {/* View: Brief Media (Brief Ảnh / Brief Video — ẩn Đơn Ngoài Team vì xử lý tập trung ở /media-orders) */}
       {viewMode === "MEDIA_BRIEF" && (
         <MediaBriefBoard
           tasks={tasks}
@@ -773,6 +1188,7 @@ export function ProjectWorkspace({
           capacity={capacity}
           currentUserId={currentUserId}
           currentUserRole={currentUserRole}
+          hideOutsideTeamTab
           onSelectTask={(taskId) => setActiveTaskId(taskId)}
           onTaskCreated={(createdTask) =>
             setTasks((prev) => [createdTask, ...prev])
@@ -801,49 +1217,187 @@ export function ProjectWorkspace({
           onTaskUpdated={handleTaskUpdated}
           onTaskDeleted={handleTaskDeleted}
           onOpenContentPost={(post) => {
+            if (isTikTokContentTask(post)) {
+              setQuickTikTokTask(post);
+              setQuickTikTokPrefill(null);
+              setQuickTikTokOpen(true);
+              return;
+            }
             setContentEditorTask(post);
             setContentEditorPrefill(null);
             setContentEditorOpen(true);
           }}
           onOpenTaskDrawer={(task) => setActiveTaskId(task.id)}
           onCreatePostForDate={(dateStr) => {
+            if (effectiveChannel === "TIKTOK") {
+              setQuickTikTokTask(null);
+              setQuickTikTokPrefill({ publishDate: dateStr });
+              setQuickTikTokOpen(true);
+              return;
+            }
             setContentEditorTask(null);
-            setContentEditorPrefill({ publishDate: dateStr });
+            setContentEditorPrefill({
+              publishDate: dateStr,
+              platform: PROJECT_CHANNEL_META[effectiveChannel].defaultPlatform,
+            });
             setContentEditorOpen(true);
           }}
         />
       )}
 
-      {/* View 0: Tổng quan về dự án */}
+      {/* View 0: Tổng quan về dự án (Lõi chung + Chiến lược theo nền tảng đang chọn) */}
       {viewMode === "OVERVIEW" && (
         <ProjectContentOverviewPanel
           project={project}
           tasks={tasks}
           membersLabel={membersLabel}
+          activeChannel={effectiveChannel}
+          enabledChannels={enabledChannels}
+          tiktokSeriesCount={tiktokSeriesList.length}
           onProjectUpdated={(updated) =>
             setProject((prev) => ({ ...prev, ...updated }))
           }
           onJumpTab={(nextTab) => setViewMode(nextTab)}
           onNewPost={() => {
+            if (effectiveChannel === "TIKTOK") {
+              setTiktokCreatePrefill({});
+              setViewMode("CONTENT_CALENDAR");
+              return;
+            }
             setContentEditorTask(null);
-            setContentEditorPrefill(null);
+            setContentEditorPrefill({
+              platform: PROJECT_CHANNEL_META[effectiveChannel].defaultPlatform,
+            });
             setContentEditorOpen(true);
           }}
           onOpenOptionsModal={(tab) => setOptionsModalTab(tab)}
         />
       )}
 
-      {/* View 4: Matrix Content (7 tầng chiều sâu x nhiều Topic) */}
-      {viewMode === "MATRIX" && (
+      {/* View TikTok Tab 2: Danh sách Series */}
+      {effectiveChannel === "TIKTOK" && viewMode === "TIKTOK_SERIES" && (
+        <TikTokSeriesPanel
+          project={project}
+          tiktokTasks={tiktokContentTasks}
+          onProjectUpdated={(updated) =>
+            setProject((prev) => ({ ...prev, ...updated }))
+          }
+          onCreateEpisodeForSeries={(series) => {
+            setTiktokSeriesFilter(series.id);
+            setTiktokCreatePrefill({
+              seriesId: series.id,
+              industries: [...series.industries],
+              episodeNumber: getNextEpisodeNumberForSeries(
+                tiktokContentTasks,
+                series.id
+              ),
+            });
+            setViewMode("CONTENT_CALENDAR");
+          }}
+          onJumpToSeriesEpisodes={(seriesId) => {
+            setTiktokSeriesFilter(seriesId);
+            setViewMode("CONTENT_CALENDAR");
+          }}
+        />
+      )}
+
+      {/* View TikTok Tab 3: Kế hoạch nội dung TikTok (gọn 9 cột) */}
+      {effectiveChannel === "TIKTOK" && viewMode === "CONTENT_CALENDAR" && (
+        <TikTokContentPlanPanel
+          project={project}
+          tiktokTasks={tiktokContentTasks}
+          archivedCount={archivedCount}
+          archiveSyncTick={archiveSyncTick}
+          onArchivedCountSync={setArchivedCount}
+          users={users}
+          currentUserId={currentUserId}
+          currentUserRole={currentUserRole}
+          initialSeriesFilter={tiktokSeriesFilter}
+          createPrefill={tiktokCreatePrefill}
+          onConsumeCreatePrefill={() => setTiktokCreatePrefill(null)}
+          onTaskUpdated={handleTaskUpdated}
+          onTaskDeleted={handleTaskDeleted}
+          onTasksArchived={handleTasksArchived}
+          onTasksRestoredFromArchive={handleTasksRestoredFromArchive}
+          onTasksAdded={(added) => setTasks((prev) => [...added, ...prev])}
+          onOpenScriptsMultiSheet={(taskIds) => {
+            setOpenScriptSheetIds((prev) => {
+              const merged = Array.from(new Set([...taskIds, ...prev]));
+              return merged.slice(0, 12);
+            });
+            setViewMode("TIKTOK_SCRIPTS");
+          }}
+          onRequestVideoOrder={(sourceTask, briefItem) => {
+            setMatrixDefaults({
+              title: `[Quay TikTok · ${sourceTask.code}] ${sourceTask.title}`,
+              taskType: "MEDIA_VIDEO",
+              orderMode: "MEDIA",
+              videoKind:
+                briefItem.videoKind === "EDIT_ONLY"
+                  ? "EDIT_ONLY"
+                  : "SHOOT_AND_EDIT",
+              pillar: sourceTask.contentPillar || undefined,
+              parentTaskId: sourceTask.id,
+              parentLabel: `${sourceTask.code} — ${sourceTask.title}`,
+              mediaBriefItems: [briefItem],
+            });
+            setCreateOpen(true);
+          }}
+        />
+      )}
+
+      {/* View TikTok Tab 4: Kịch bản chi tiết Multi-sheet */}
+      {effectiveChannel === "TIKTOK" && viewMode === "TIKTOK_SCRIPTS" && (
+        <TikTokScriptsWorkspace
+          project={project}
+          tiktokTasks={tiktokContentTasks}
+          openSheetTaskIds={openScriptSheetIds}
+          onChangeOpenSheetTaskIds={setOpenScriptSheetIds}
+          onTaskUpdated={handleTaskUpdated}
+          onCreateNewEpisode={() => {
+            setTiktokCreatePrefill({});
+            setViewMode("CONTENT_CALENDAR");
+          }}
+          onBatchOrderVideoShoot={(sourceTasks, briefItems) => {
+            const first = sourceTasks[0];
+            setMatrixDefaults({
+              title:
+                sourceTasks.length === 1 && first
+                  ? `[Quay TikTok · ${first.code}] ${first.title}`
+                  : `[Quay gộp ${sourceTasks.length} tập TikTok] ${project.name}`,
+              taskType: "MEDIA_VIDEO",
+              orderMode: "MEDIA",
+              videoKind:
+                briefItems[0]?.videoKind === "EDIT_ONLY"
+                  ? "EDIT_ONLY"
+                  : "SHOOT_AND_EDIT",
+              parentTaskId: first?.id,
+              parentLabel:
+                sourceTasks.length === 1 && first
+                  ? `${first.code} — ${first.title}`
+                  : `${sourceTasks.length} tập TikTok`,
+              mediaBriefItems: briefItems,
+            });
+            setCreateOpen(true);
+          }}
+        />
+      )}
+
+      {/* View 4: Matrix Content (Facebook & các nền tảng khác) */}
+      {effectiveChannel !== "TIKTOK" && viewMode === "MATRIX" && (
         <ProjectContentMatrixPanel
           project={project}
-          tasks={tasks}
+          tasks={activeChannelTasksForCalendar}
+          activeChannel={effectiveChannel}
           onProjectUpdated={(updated) =>
             setProject((prev) => ({ ...prev, ...updated }))
           }
           onCreatePostFromIdea={(prefill) => {
             setContentEditorTask(null);
-            setContentEditorPrefill(prefill);
+            setContentEditorPrefill({
+              ...prefill,
+              platform: PROJECT_CHANNEL_META[effectiveChannel].defaultPlatform,
+            });
             setContentEditorOpen(true);
           }}
           onOpenExistingPost={(linkedTask) => {
@@ -856,11 +1410,13 @@ export function ProjectWorkspace({
         />
       )}
 
-      {/* View 4B: Lịch Đăng Bài & Soạn Thảo Trực Tiếp */}
-      {viewMode === "CONTENT_CALENDAR" && (
+      {/* View 4B: Nội dung chi tiết (Facebook & các nền tảng khác) */}
+      {effectiveChannel !== "TIKTOK" && viewMode === "CONTENT_CALENDAR" && (
         <ProjectContentCalendarPanel
           project={project}
-          tasks={tasks.filter((t) => !t.archivedAt)}
+          tasks={activeChannelTasksForCalendar}
+          activeChannel={effectiveChannel}
+          enabledChannels={enabledChannels}
           archivedCount={archivedCount}
           archiveSyncTick={archiveSyncTick}
           onArchivedCountSync={setArchivedCount}
@@ -871,7 +1427,14 @@ export function ProjectWorkspace({
           onOpenTaskDrawer={(taskId) => setActiveTaskId(taskId)}
           onOpenEditor={(targetTask) => {
             setContentEditorTask(targetTask);
-            setContentEditorPrefill(null);
+            setContentEditorPrefill(
+              targetTask
+                ? null
+                : {
+                    platform:
+                      PROJECT_CHANNEL_META[effectiveChannel].defaultPlatform,
+                  }
+            );
             setContentEditorOpen(true);
           }}
           onTaskUpdated={handleTaskUpdated}
@@ -910,7 +1473,7 @@ export function ProjectWorkspace({
       )}
 
       <CreateTaskModal
-        key={`${project.id}-${matrixDefaults.pillar || ""}-${matrixDefaults.week || 0}-${matrixDefaults.title || ""}-${matrixDefaults.taskType || ""}-${matrixDefaults.orderMode || ""}-${matrixDefaults.videoKind || ""}-${matrixDefaults.outsideDepartment ? "ext" : "int"}-${matrixDefaults.parentTaskId || ""}`}
+        key={`${project.id}-${matrixDefaults.pillar || ""}-${matrixDefaults.week || 0}-${matrixDefaults.title || ""}-${matrixDefaults.taskType || ""}-${matrixDefaults.orderMode || ""}-${matrixDefaults.videoKind || ""}-${matrixDefaults.outsideDepartment ? "ext" : "int"}-${matrixDefaults.parentTaskId || ""}-${matrixDefaults.mediaBriefItems?.length || 0}`}
         open={createOpen}
         onClose={() => {
           setCreateOpen(false);
@@ -934,6 +1497,7 @@ export function ProjectWorkspace({
         defaultOutsideDepartment={matrixDefaults.outsideDepartment}
         defaultParentTaskId={matrixDefaults.parentTaskId}
         defaultParentLabel={matrixDefaults.parentLabel}
+        defaultMediaBriefItems={matrixDefaults.mediaBriefItems}
         onCreated={(newTask) => {
           if (newTask.project.id === project.id) {
             setTasks((prev) => [newTask, ...prev]);
@@ -1012,6 +1576,54 @@ export function ProjectWorkspace({
           }
         />
       )}
+
+      <TikTokEpisodeModal
+        open={quickTikTokOpen}
+        project={project}
+        seriesList={tiktokSeriesList}
+        allTikTokTasks={tiktokContentTasks}
+        users={users}
+        currentUserId={currentUserId}
+        currentUserRole={currentUserRole}
+        task={quickTikTokTask}
+        prefill={quickTikTokPrefill}
+        onClose={() => {
+          setQuickTikTokOpen(false);
+          setQuickTikTokTask(null);
+          setQuickTikTokPrefill(null);
+        }}
+        onSaved={(savedTask, isNew) => {
+          if (isNew) {
+            setTasks((prev) => [savedTask, ...prev]);
+          } else {
+            handleTaskUpdated(savedTask);
+          }
+        }}
+        onOpenInMultiSheet={(tid) => {
+          setOpenScriptSheetIds((prev) =>
+            Array.from(new Set([tid, ...prev])).slice(0, 12)
+          );
+          setActiveChannel("TIKTOK");
+          setViewMode("TIKTOK_SCRIPTS");
+        }}
+        onOrderVideoShoot={(sourceTask, briefItem) => {
+          setQuickTikTokOpen(false);
+          setMatrixDefaults({
+            title: `[Quay TikTok · ${sourceTask.code}] ${sourceTask.title}`,
+            taskType: "MEDIA_VIDEO",
+            orderMode: "MEDIA",
+            videoKind:
+              briefItem.videoKind === "EDIT_ONLY"
+                ? "EDIT_ONLY"
+                : "SHOOT_AND_EDIT",
+            pillar: sourceTask.contentPillar || undefined,
+            parentTaskId: sourceTask.id,
+            parentLabel: `${sourceTask.code} — ${sourceTask.title}`,
+            mediaBriefItems: [briefItem],
+          });
+          setCreateOpen(true);
+        }}
+      />
 
       <TaskDrawer
         taskId={activeTaskId}

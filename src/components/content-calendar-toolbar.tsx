@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { FilterSelectDropdown } from "@/components/filter-select-dropdown";
 import type { ProjectContentOptionKind } from "@/lib/content-plan";
 
 export type ContentCalendarSortMode = "TIME_DESC" | "TIME_ASC" | "MANUAL";
@@ -520,75 +521,73 @@ export function ContentCalendarToolbar({
             className="w-full h-9 rounded-xl border border-slate-200 pl-8 pr-2.5 text-xs"
           />
         </div>
-        <select
+        <FilterSelectDropdown
+          ariaLabel="Lọc theo tháng"
           value={monthFilter}
-          onChange={(e) => onChangeMonthFilter(e.target.value)}
-          className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 truncate"
-        >
-          <option value="ALL">Tất cả tháng</option>
-          <option value="UNSCHEDULED">⚠️ Chưa xếp lịch đăng</option>
-          {availableMonths.map((m) => (
-            <option key={m} value={m}>
-              Tháng {m}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onChangeMonthFilter}
+          options={[
+            { value: "ALL", label: "Tất cả tháng" },
+            { value: "UNSCHEDULED", label: "⚠️ Chưa xếp lịch đăng" },
+            ...availableMonths.map((m) => ({ value: m, label: `Tháng ${m}` })),
+          ]}
+        />
+        <FilterSelectDropdown
+          ariaLabel="Lọc theo PIC"
           value={picFilter}
-          onChange={(e) => onChangePicFilter(e.target.value)}
-          className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 truncate"
-        >
-          <option value="ALL">Tất cả PIC</option>
-          <option value="MINE">📌 Bài của tôi</option>
-          {users.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.name}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onChangePicFilter}
+          options={[
+            { value: "ALL", label: "Tất cả PIC" },
+            { value: "MINE", label: "📌 Bài của tôi" },
+            ...users.map((u) => ({ value: u.id, label: u.name })),
+          ]}
+        />
+        <FilterSelectDropdown
+          ariaLabel="Lọc theo Tuyến nội dung"
           value={routeFilter}
-          onChange={(e) => onChangeRouteFilter(e.target.value)}
-          className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 truncate"
-        >
-          <option value="ALL">Tất cả Tuyến</option>
-          {routeOptions.map((opt) => (
-            <option key={opt} value={opt}>
-              {opt}
-            </option>
-          ))}
-        </select>
-        <select
+          onChange={onChangeRouteFilter}
+          options={[
+            { value: "ALL", label: "Tất cả Tuyến" },
+            ...routeOptions.map((opt) => ({ value: opt, label: opt })),
+          ]}
+        />
+        <FilterSelectDropdown
+          ariaLabel="Lọc theo trạng thái"
           value={statusFilter}
-          onChange={(e) => onChangeStatusFilter(e.target.value)}
-          className="h-9 rounded-xl border border-slate-200 bg-white px-2.5 truncate"
-        >
-          <option value="ALL">Mọi tình trạng</option>
-          <option value="DRAFT">Nháp</option>
-          <option value="IN_PROGRESS">Đang viết</option>
-          <option value="WAITING_APPROVAL">Chờ Leader duyệt</option>
-          <option value="REVISION_NEEDED">Cần sửa lại</option>
-          <option value="APPROVED_FINAL">Đã duyệt Final</option>
-          <option value="AIRED">Đã Air / Đăng</option>
-        </select>
-        <div className="relative col-span-2 sm:col-span-1">
-          <ArrowDownUp className="w-3.5 h-3.5 text-sky-600 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <select
-            aria-label="Chế độ sắp xếp"
+          onChange={onChangeStatusFilter}
+          options={[
+            { value: "ALL", label: "Mọi trạng thái" },
+            { value: "DRAFT", label: "Nháp" },
+            { value: "BRIEF_REVIEW", label: "Duyệt Brief" },
+            { value: "IN_PROGRESS", label: "Đang làm" },
+            { value: "WAITING_APPROVAL", label: "Chờ Leader duyệt" },
+            { value: "REVISION_NEEDED", label: "Cần sửa lại" },
+            { value: "APPROVED_FINAL", label: "Đã duyệt Final" },
+            { value: "AIRED", label: "Đã Air / Đăng" },
+            { value: "DONE", label: "Hoàn tất" },
+          ]}
+        />
+        <div className="col-span-2 sm:col-span-1">
+          <FilterSelectDropdown
+            ariaLabel="Chế độ sắp xếp"
             value={sortMode}
-            onChange={(e) =>
-              onChangeSortMode(e.target.value as ContentCalendarSortMode)
+            onChange={(v) => onChangeSortMode(v as ContentCalendarSortMode)}
+            leadingIcon={
+              <ArrowDownUp className="w-3.5 h-3.5 text-sky-600 shrink-0" />
             }
-            className={`w-full h-9 rounded-xl border pl-8 pr-2.5 font-bold cursor-pointer truncate ${
+            buttonClassName={
               sortMode === "MANUAL"
-                ? "border-amber-300 bg-amber-50/70 text-amber-900"
-                : "border-sky-200 bg-sky-50/60 text-sky-900"
-            }`}
-          >
-            <option value="TIME_DESC">Muộn → Sớm</option>
-            <option value="TIME_ASC">Sớm → Muộn</option>
-            <option value="MANUAL">✋ Thủ công (Kéo thả)</option>
-          </select>
+                ? "border-amber-300 bg-amber-50/70 text-amber-900 font-bold hover:border-amber-400"
+                : "border-sky-200 bg-sky-50/60 text-sky-900 font-bold hover:border-sky-300"
+            }
+            chevronClassName={
+              sortMode === "MANUAL" ? "text-amber-700" : "text-sky-600"
+            }
+            options={[
+              { value: "TIME_DESC", label: "Muộn → Sớm" },
+              { value: "TIME_ASC", label: "Sớm → Muộn" },
+              { value: "MANUAL", label: "✋ Thủ công (Kéo thả)" },
+            ]}
+          />
         </div>
       </div>
 

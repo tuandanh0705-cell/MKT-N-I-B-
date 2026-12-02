@@ -57,6 +57,7 @@ import {
 import { getPlatformChannelMeta } from "@/lib/platform-meta";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
 import { normalizeSubtasks } from "@/lib/subtasks";
+import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
 import type { SimpleUser, TaskItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
@@ -268,6 +269,12 @@ function TaskDrawerInner({
           isMediaOrder: task.isMediaOrder,
           description: task.description,
           caption: task.caption,
+          contentAngle: task.contentAngle || null,
+          contentPillar: task.contentPillar || null,
+          postFormat: task.postFormat || null,
+          fbPostLayout: task.fbPostLayout || null,
+          productLink: task.productLink || null,
+          tiktokMetaJson: task.tiktokMetaJson ?? undefined,
           mediaBriefItemsJson: task.mediaBriefItemsJson,
         }),
       });
@@ -533,7 +540,7 @@ function TaskDrawerInner({
               </div>
               {task.parentTask.project?.slug && (
                 <a
-                  href={`/projects/${task.parentTask.project.slug}?tab=CONTENT_CALENDAR&taskId=${task.parentTask.id}`}
+                  href={`/projects/${task.parentTask.project.slug}?taskId=${task.parentTask.id}`}
                   className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-bold shrink-0 inline-flex items-center gap-1"
                 >
                   Mở bài
@@ -844,14 +851,24 @@ function TaskDrawerInner({
                               : `Số lượng ảnh: ${task.quantity}`}
                           </span>
                         )}
-                        {task.contentPillar && (
+                        {task.tiktokMetaJson ? (
+                          (() => {
+                            const tt = normalizeTikTokEpisodeMeta(task.tiktokMetaJson);
+                            return (
+                              <span className="text-xs font-semibold text-violet-800 bg-violet-50 border border-violet-200 px-2 py-0.5 rounded">
+                                TikTok{tt.seriesName ? ` · ${tt.seriesName}` : ""}
+                                {tt.episodeNumber ? ` (Tập ${tt.episodeNumber})` : ""}
+                              </span>
+                            );
+                          })()
+                        ) : task.contentPillar ? (
                           <span className="text-xs font-semibold text-sky-800 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded">
                             Matrix: {task.contentPillar}
                             {task.campaignWeek
                               ? ` (Tuần ${task.campaignWeek})`
                               : ""}
                           </span>
-                        )}
+                        ) : null}
                         {task.isOutsideDepartment && (
                           <span className="text-xs font-bold text-orange-800 bg-orange-50 border border-orange-200 px-2 py-0.5 rounded">
                             📋 Đơn Ngoài Team
@@ -951,93 +968,177 @@ function TaskDrawerInner({
                     </div>
                   </div>
 
-                  {(task.isMediaOrder ||
-                    task.taskType === "MEDIA_IMAGE" ||
-                    task.taskType === "MEDIA_VIDEO") &&
+                  {Boolean(task.tiktokMetaJson) &&
                     (() => {
-                      const isVideoMedia = task.taskType === "MEDIA_VIDEO";
-                      const briefItems = normalizeMediaBriefItems(
-                        task.mediaBriefItemsJson
+                      const tt = normalizeTikTokEpisodeMeta(task.tiktokMetaJson);
+                      const hasAny = Boolean(
+                        tt.hook ||
+                          tt.storyline ||
+                          tt.textOnScreen ||
+                          tt.ctaComment ||
+                          tt.audioSfx ||
+                          tt.verificationNote ||
+                          tt.industries.length > 0
                       );
+                      if (!hasAny) return null;
                       return (
-                        <div className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3.5 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                              {isVideoMedia
-                                ? `Brief chi tiết từng video (${briefItems.length || task.quantity} video)`
-                                : `Brief chi tiết từng ảnh (${briefItems.length || task.quantity} ảnh)`}
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2 text-xs">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-extrabold uppercase tracking-wider text-slate-700">
+                              🎬 Khung ý tập TikTok
+                              {tt.episodeNumber ? ` — Tập ${tt.episodeNumber}` : ""}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => setEditingMediaBrief((v) => !v)}
-                              className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
-                            >
-                              {editingMediaBrief ? "Hủy" : "Sửa / Thêm"}
-                            </button>
-                          </div>
-
-                          {editingMediaBrief ? (
-                            <div className="space-y-2.5">
-                              <MediaBriefItemsEditor
-                                items={mediaBriefDraft}
-                                onChange={setMediaBriefDraft}
-                                isVideo={isVideoMedia}
-                                compact
-                              />
-                              <div className="flex justify-end">
-                                <button
-                                  type="button"
-                                  disabled={saving}
-                                  onClick={async () => {
-                                    await runPatch(
-                                      {
-                                        mediaBriefItemsJson: mediaBriefDraft,
-                                        quantity: Math.max(
-                                          1,
-                                          mediaBriefDraft.length
-                                        ),
-                                      },
-                                      `Đã cập nhật brief chi tiết ${
-                                        isVideoMedia ? "từng video" : "từng ảnh"
-                                      }.`
-                                    );
-                                    setEditingMediaBrief(false);
-                                  }}
-                                  className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer"
-                                >
-                                  {saving ? "Đang lưu..." : "Lưu chi tiết"}
-                                </button>
+                            {tt.industries.length > 0 && (
+                              <div className="flex flex-wrap gap-1">
+                                {tt.industries.map((ind) => (
+                                  <span
+                                    key={ind}
+                                    className="rounded-full bg-violet-100 text-violet-900 px-2 py-0.5 text-[10px] font-bold"
+                                  >
+                                    {ind}
+                                  </span>
+                                ))}
                               </div>
-                            </div>
-                          ) : briefItems.length === 0 ? (
-                            <div className="text-xs text-slate-500">
-                              Chưa nhập chi tiết từng{" "}
-                              {isVideoMedia ? "video" : "ảnh"} — bấm{" "}
-                              <strong>Sửa / Thêm</strong> để bổ sung tỷ lệ, nội dung và mẫu.
-                            </div>
-                          ) : (
-                            <div className="space-y-2.5">
-                              {briefItems.map((it, idx) =>
-                                isVideoMedia ? (
-                                  <VideoScriptBriefViewer
-                                    key={it.id}
-                                    item={it}
-                                    index={idx}
-                                    compact={!useCenteredPopup}
-                                  />
-                                ) : (
-                                  <ImageBriefItemViewer
-                                    key={it.id}
-                                    item={it}
-                                    index={idx}
-                                  />
-                                )
-                              )}
+                            )}
+                          </div>
+                          {tt.hook && (
+                            <div className="rounded-lg bg-rose-50/70 border border-rose-200/80 px-2.5 py-1.5">
+                              <span className="font-bold text-rose-800">🎣 Hook 3–5s: </span>
+                              <span className="text-slate-800 whitespace-pre-wrap">{tt.hook}</span>
                             </div>
                           )}
+                          {tt.storyline && (
+                            <div>
+                              <span className="font-bold text-slate-700">Mạch kể chuyện: </span>
+                              <span className="text-slate-700 whitespace-pre-wrap">{tt.storyline}</span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {tt.textOnScreen && (
+                              <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                                <span className="font-bold text-slate-600">Text on screen: </span>
+                                <span className="text-slate-800">{tt.textOnScreen}</span>
+                              </div>
+                            )}
+                            {tt.ctaComment && (
+                              <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                                <span className="font-bold text-slate-600">Câu chốt / CTA: </span>
+                                <span className="text-slate-800">{tt.ctaComment}</span>
+                              </div>
+                            )}
+                            {tt.audioSfx && (
+                              <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                                <span className="font-bold text-slate-600">Âm thanh / SFX: </span>
+                                <span className="text-slate-800">{tt.audioSfx}</span>
+                              </div>
+                            )}
+                            {tt.verificationNote && (
+                              <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5">
+                                <span className="font-bold text-slate-600">Kiểm chứng: </span>
+                                <span className="text-slate-800">{tt.verificationNote}</span>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       );
                     })()}
+
+                  {(() => {
+                    const briefItems = normalizeMediaBriefItems(
+                      task.mediaBriefItemsJson
+                    );
+                    const hasScriptBrief = briefItems.some((it) =>
+                      Boolean(it.videoKind || it.shootScript || it.editScript)
+                    );
+                    const shouldShowBrief =
+                      task.isMediaOrder ||
+                      task.taskType === "MEDIA_IMAGE" ||
+                      task.taskType === "MEDIA_VIDEO" ||
+                      hasScriptBrief;
+                    if (!shouldShowBrief) return null;
+                    const isVideoMedia =
+                      task.taskType === "MEDIA_VIDEO" || hasScriptBrief;
+                    return (
+                      <div className="rounded-xl border border-blue-200/80 bg-blue-50/20 p-3.5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                            {isVideoMedia
+                              ? hasScriptBrief && !task.isMediaOrder
+                                ? `Kịch bản chi tiết (${briefItems.length} video)`
+                                : `Brief chi tiết từng video (${briefItems.length || task.quantity} video)`
+                              : `Brief chi tiết từng ảnh (${briefItems.length || task.quantity} ảnh)`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setEditingMediaBrief((v) => !v)}
+                            className="text-xs font-bold text-blue-600 hover:underline cursor-pointer"
+                          >
+                            {editingMediaBrief ? "Hủy" : "Sửa / Thêm"}
+                          </button>
+                        </div>
+
+                        {editingMediaBrief ? (
+                          <div className="space-y-2.5">
+                            <MediaBriefItemsEditor
+                              items={mediaBriefDraft}
+                              onChange={setMediaBriefDraft}
+                              isVideo={isVideoMedia}
+                              compact
+                            />
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                disabled={saving}
+                                onClick={async () => {
+                                  await runPatch(
+                                    {
+                                      mediaBriefItemsJson: mediaBriefDraft,
+                                      quantity: Math.max(
+                                        1,
+                                        mediaBriefDraft.length
+                                      ),
+                                    },
+                                    `Đã cập nhật brief chi tiết ${
+                                      isVideoMedia ? "từng video" : "từng ảnh"
+                                    }.`
+                                  );
+                                  setEditingMediaBrief(false);
+                                }}
+                                className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                              >
+                                {saving ? "Đang lưu..." : "Lưu chi tiết"}
+                              </button>
+                            </div>
+                          </div>
+                        ) : briefItems.length === 0 ? (
+                          <div className="text-xs text-slate-500">
+                            Chưa nhập chi tiết từng{" "}
+                            {isVideoMedia ? "video" : "ảnh"} — bấm{" "}
+                            <strong>Sửa / Thêm</strong> để bổ sung tỷ lệ, nội dung và mẫu.
+                          </div>
+                        ) : (
+                          <div className="space-y-2.5">
+                            {briefItems.map((it, idx) =>
+                              isVideoMedia ? (
+                                <VideoScriptBriefViewer
+                                  key={it.id}
+                                  item={it}
+                                  index={idx}
+                                  compact={!useCenteredPopup}
+                                />
+                              ) : (
+                                <ImageBriefItemViewer
+                                  key={it.id}
+                                  item={it}
+                                  index={idx}
+                                />
+                              )
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {task.description && (
                     <div className="rounded-xl border border-slate-200 p-3.5">

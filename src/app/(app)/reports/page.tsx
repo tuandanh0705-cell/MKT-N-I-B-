@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
+import { isMediaProductionUser } from "@/lib/constants";
 import { getVnMonthKey, getVnWeekBounds } from "@/lib/dates";
 import { WeeklyReportsView } from "@/components/weekly-reports-view";
 
@@ -9,6 +10,7 @@ export default async function ReportsPage() {
 
   const { weekStartStr, weekEndStr } = getVnWeekBounds();
   const monthKey = getVnMonthKey();
+  const showFanpageTab = !isMediaProductionUser(user.role, user.departmentScope);
 
   return (
     <WeeklyReportsView
@@ -18,6 +20,7 @@ export default async function ReportsPage() {
       currentUserId={user.id}
       currentUserName={user.name}
       currentUserRole={user.role}
+      showFanpageTab={showFanpageTab}
     />
   );
 }

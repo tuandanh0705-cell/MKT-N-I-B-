@@ -66,6 +66,7 @@ interface CreateTaskModalProps {
   defaultOutsideDepartment?: boolean;
   defaultParentTaskId?: string;
   defaultParentLabel?: string;
+  defaultMediaBriefItems?: MediaBriefItem[];
   onCreated: (task: TaskItem) => void;
 }
 
@@ -124,6 +125,7 @@ export function CreateTaskModal({
   defaultOutsideDepartment = false,
   defaultParentTaskId,
   defaultParentLabel,
+  defaultMediaBriefItems,
   onCreated,
 }: CreateTaskModalProps) {
   const router = useRouter();
@@ -153,15 +155,23 @@ export function CreateTaskModal({
   const [assigneeIds, setAssigneeIds] = useState<string[]>(() =>
     !initialIsMedia && defaultAssigneeId ? [defaultAssigneeId] : []
   );
-  const [quantity, setQuantity] = useState(1);
-  const [mediaBriefItems, setMediaBriefItems] = useState<MediaBriefItem[]>(() => [
-    createEmptyMediaBriefItem(
-      initialIsMedia && defaultTaskType === "MEDIA_VIDEO",
-      undefined,
-      undefined,
-      defaultVideoKind
-    ),
-  ]);
+  const [quantity, setQuantity] = useState(
+    defaultMediaBriefItems && defaultMediaBriefItems.length > 0
+      ? defaultMediaBriefItems.length
+      : 1
+  );
+  const [mediaBriefItems, setMediaBriefItems] = useState<MediaBriefItem[]>(() =>
+    defaultMediaBriefItems && defaultMediaBriefItems.length > 0
+      ? defaultMediaBriefItems
+      : [
+          createEmptyMediaBriefItem(
+            initialIsMedia && defaultTaskType === "MEDIA_VIDEO",
+            undefined,
+            undefined,
+            defaultVideoKind
+          ),
+        ]
+  );
   const [dueAt, setDueAt] = useState(() =>
     defaultOutsideDepartment
       ? getCompliantD7DateTimeLocal(17, 30)

@@ -25,6 +25,11 @@ import {
 import { getVnDateString } from "@/lib/dates";
 import { isUserAssignedToTask } from "@/lib/task-assignees";
 import { canUserDeleteTask, softDeleteTasksByIds } from "@/lib/task-delete";
+import {
+  DEFAULT_ENABLED_CHANNELS,
+  PROJECT_CHANNEL_META,
+  type ProjectChannelKey,
+} from "@/lib/tiktok-plan";
 import type {
   ProjectChannelSuggestions,
   SimpleProject,
@@ -36,6 +41,8 @@ import type { UserRole } from "@/generated/prisma/client";
 export function ProjectContentCalendarPanel({
   project,
   tasks,
+  activeChannel = "FACEBOOK",
+  enabledChannels = DEFAULT_ENABLED_CHANNELS,
   archivedCount = 0,
   archiveSyncTick = 0,
   onArchivedCountSync,
@@ -57,6 +64,8 @@ export function ProjectContentCalendarPanel({
 }: {
   project: SimpleProject;
   tasks: TaskItem[];
+  activeChannel?: ProjectChannelKey;
+  enabledChannels?: ProjectChannelKey[];
   archivedCount?: number;
   archiveSyncTick?: number;
   onArchivedCountSync?: (count: number) => void;
@@ -106,14 +115,22 @@ export function ProjectContentCalendarPanel({
   const [archiving, setArchiving] = useState(false);
   const [archiveModalOpen, setArchiveModalOpen] = useState(false);
 
+  const defaultChannelPlatform =
+    activeChannel === "FACEBOOK"
+      ? projectOptions.platforms[0] || "Fanpage"
+      : PROJECT_CHANNEL_META[activeChannel].defaultPlatform;
+
   const [quickOpen, setQuickOpen] = useState(false);
   const [qDate, setQDate] = useState(todayStr);
   const [qTime, setQTime] = useState("09:00");
   const [qRoute, setQRoute] = useState(projectOptions.routes[0] || "");
   const [qTitle, setQTitle] = useState("");
-  const [qPlatform, setQPlatform] = useState(
-    projectOptions.platforms[0] || "Fanpage"
-  );
+  const [qPlatform, setQPlatform] = useState(defaultChannelPlatform);
+  const [prevChannelPlatKey, setPrevChannelPlatKey] = useState(activeChannel);
+  if (prevChannelPlatKey !== activeChannel) {
+    setPrevChannelPlatKey(activeChannel);
+    setQPlatform(defaultChannelPlatform);
+  }
   const [qFormat, setQFormat] = useState(projectOptions.formats[0] || "Ảnh");
   const [qPicId, setQPicId] = useState(currentUserId);
   const [creatingQuick, setCreatingQuick] = useState(false);
@@ -823,19 +840,19 @@ export function ProjectContentCalendarPanel({
         )}
       </div>
 
-      {/* Bảng Timeline Đăng Bài (Desktop 11 cột chuẩn Google Sheets) */}
-      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-sm">
+      {/* Bảng Timeline Đăng Bài (Desktop 11 cột tinh gọn đồng bộ) */}
+      <div className="hidden md:block bg-white rounded-2xl border border-slate-200 overflow-x-auto shadow-xs">
         <table className="w-full text-left border-collapse text-xs min-w-[1040px]">
           <thead>
-            <tr className="bg-[#38761d] text-white uppercase text-[11px] font-extrabold">
+            <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 uppercase text-[11px] font-bold">
               <th
-                className="py-3 px-1 w-9 text-center"
+                className="py-2.5 px-1 w-9 text-center text-slate-400"
                 title="Di chuột vào đầu dòng (hiện biểu tượng bàn tay) rồi kéo lên xuống để sắp xếp"
               >
                 <GripVertical className="w-3.5 h-3.5 mx-auto opacity-75" />
               </th>
               {archiveMode && (
-                <th className="py-3 px-2 whitespace-nowrap bg-amber-600 text-center w-20">
+                <th className="py-2.5 px-2 whitespace-nowrap bg-amber-50 text-amber-900 text-center w-20">
                   <div className="inline-flex items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -852,14 +869,14 @@ export function ProjectContentCalendarPanel({
                             : archivableFilteredIds
                         )
                       }
-                      className="rounded border-amber-200 cursor-pointer accent-amber-800"
+                      className="rounded border-amber-300 cursor-pointer accent-amber-600"
                     />
                     <span>Ẩn</span>
                   </div>
                 </th>
               )}
               {deleteMode && (
-                <th className="py-3 px-2 whitespace-nowrap bg-rose-700 text-center w-20">
+                <th className="py-2.5 px-2 whitespace-nowrap bg-rose-50 text-rose-800 text-center w-20">
                   <div className="inline-flex items-center gap-1.5">
                     <input
                       type="checkbox"
@@ -876,13 +893,13 @@ export function ProjectContentCalendarPanel({
                             : deletableFilteredIds
                         )
                       }
-                      className="rounded border-rose-300 cursor-pointer"
+                      className="rounded border-rose-300 cursor-pointer accent-rose-600"
                     />
                     <span>Xóa</span>
                   </div>
                 </th>
               )}
-              <th className="py-3 px-2 whitespace-nowrap">
+              <th className="py-2.5 px-2 whitespace-nowrap">
                 <button
                   type="button"
                   onClick={() =>
@@ -891,30 +908,26 @@ export function ProjectContentCalendarPanel({
                     )
                   }
                   title="Bấm để đảo chiều sắp xếp theo Ngày & Giờ đăng"
-                  className="inline-flex items-center gap-1 uppercase font-extrabold hover:text-amber-200 transition cursor-pointer"
+                  className="inline-flex items-center gap-1 uppercase font-bold hover:text-slate-900 transition cursor-pointer"
                 >
                   <span>Ngày / Giờ đăng</span>
                   {sortMode === "TIME_DESC" ? (
-                    <ArrowDown className="w-3.5 h-3.5 text-amber-300" />
+                    <ArrowDown className="w-3.5 h-3.5 text-sky-600" />
                   ) : sortMode === "TIME_ASC" ? (
-                    <ArrowUp className="w-3.5 h-3.5 text-amber-300" />
+                    <ArrowUp className="w-3.5 h-3.5 text-sky-600" />
                   ) : null}
                 </button>
               </th>
-              <th className="py-3 px-2 whitespace-nowrap">Tuyến</th>
-              <th className="py-3 px-2 min-w-[165px]">Nội dung</th>
-              <th className="py-3 px-2 whitespace-nowrap">Nền tảng</th>
-              <th className="py-3 px-2 min-w-[230px]">Bài viết</th>
-              <th className="py-3 px-2 whitespace-nowrap bg-[#4a86e8]">Format</th>
-              <th className="py-3 px-2 whitespace-nowrap bg-[#f1c232] text-slate-900">
-                Tình trạng
-              </th>
-              <th className="py-3 px-2 whitespace-nowrap bg-[#6aa84f]">
-                Deadline
-              </th>
-              <th className="py-3 px-2 whitespace-nowrap">Link SP</th>
-              <th className="py-3 px-2 whitespace-nowrap">PIC</th>
-              <th className="py-3 px-2 whitespace-nowrap text-right">
+              <th className="py-2.5 px-2 whitespace-nowrap">Tuyến</th>
+              <th className="py-2.5 px-2 min-w-[165px]">Nội dung</th>
+              <th className="py-2.5 px-2 whitespace-nowrap">Nền tảng</th>
+              <th className="py-2.5 px-2 min-w-[230px]">Bài viết</th>
+              <th className="py-2.5 px-2 whitespace-nowrap">Format</th>
+              <th className="py-2.5 px-2 whitespace-nowrap">Tình trạng</th>
+              <th className="py-2.5 px-2 whitespace-nowrap">Deadline</th>
+              <th className="py-2.5 px-2 whitespace-nowrap">Link SP</th>
+              <th className="py-2.5 px-2 whitespace-nowrap">PIC</th>
+              <th className="py-2.5 px-2 whitespace-nowrap text-right">
                 Thao tác
               </th>
             </tr>
@@ -1182,6 +1195,8 @@ export function ProjectContentCalendarPanel({
         open={archiveModalOpen}
         project={project}
         syncTick={archiveSyncTick}
+        activeChannel={activeChannel}
+        enabledChannels={enabledChannels}
         onClose={() => setArchiveModalOpen(false)}
         onCountSync={onArchivedCountSync}
         onRestored={(restored) => onTasksRestoredFromArchive?.(restored)}

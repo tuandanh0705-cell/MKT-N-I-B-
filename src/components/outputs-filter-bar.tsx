@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import {
   Bot,
   ChevronDown,
@@ -122,6 +121,7 @@ export function OutputsFilterBar({
   onOpenAiAndStandards,
 }: OutputsFilterBarProps) {
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [showMemberStrip, setShowMemberStrip] = useState(false);
 
   const activeAdvancedFilterCount = [
     selectedMemberId !== "ALL",
@@ -218,19 +218,13 @@ export function OutputsFilterBar({
               {aiConfig.configured ? "Gemini QC: Sẵn sàng" : "Gemini QC: Chưa bật"}
             </span>
           ) : null}
-          <Link
-            href="/reports"
-            className="rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1"
-          >
-            Báo cáo SL
-          </Link>
           <button
             type="button"
             onClick={onExportCsv}
-            className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+            className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" />
-            Xuất CSV
+            <Download className="w-3.5 h-3.5 text-emerald-600" />
+            CSV
           </button>
           <button
             type="button"
@@ -337,304 +331,227 @@ export function OutputsFilterBar({
         </div>
       )}
 
-      {/* Khối thống kê + lọc nhân viên + lọc loại (thu gọn được trên mobile, luôn hiện trên sm+) */}
-      <div className={showMobileFilters ? "space-y-3" : "hidden sm:block space-y-3.5"}>
-
-      {/* Row 3: Dải thống kê mảnh (Compact KPI Strip ~1/2 chiều cao, bấm lọc nhanh) */}
-      {!isMediaProduction && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            onSelectCategory("ALL");
-            onSelectReadiness("HAS_OUTPUT");
-          }}
-          className="rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <span className="text-[11px] font-bold text-emerald-800">Đã có Output</span>
-          <span className="text-sm font-black text-slate-900">
-            {summaryCounts.withOutput}
-            <span className="text-[11px] font-normal text-slate-500">
-              /{summaryCounts.total}
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            onSelectCategory("CONTENT");
-            onSelectReadiness("ALL");
-          }}
-          className="rounded-xl border border-sky-200 bg-sky-50/60 hover:bg-sky-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <span className="text-[11px] font-bold text-sky-800">Content</span>
-          <span className="text-sm font-black text-slate-900">
-            {summaryCounts.contentWithCaption}
-            <span className="text-[11px] font-normal text-slate-500">
-              /{summaryCounts.contentTasks}
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            onSelectCategory("IMAGE");
-            onSelectReadiness("ALL");
-          }}
-          className="rounded-xl border border-amber-200 bg-amber-50/60 hover:bg-amber-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <span className="text-[11px] font-bold text-amber-800">Ấn phẩm Ảnh</span>
-          <span className="text-sm font-black text-slate-900">
-            {summaryCounts.imageTasks}
-            <span className="text-[11px] font-normal text-slate-500 ml-0.5">
-              ({summaryCounts.imagePiecesTotal})
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            onSelectCategory("VIDEO");
-            onSelectReadiness("ALL");
-          }}
-          className="rounded-xl border border-violet-200 bg-violet-50/60 hover:bg-violet-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <span className="text-[11px] font-bold text-violet-800">Video &amp; Khác</span>
-          <span className="text-sm font-black text-slate-900">
-            {summaryCounts.videoTasks}
-            <span className="text-[11px] font-normal text-slate-500 ml-0.5">
-              • {summaryCounts.otherTasks}
-            </span>
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            onSelectCategory("ALL");
-            onSelectReadiness("NEEDS_REVIEW");
-          }}
-          className="col-span-2 sm:col-span-1 rounded-xl border border-rose-200 bg-rose-50/70 hover:bg-rose-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
-        >
-          <span className="text-[11px] font-bold text-rose-700">Chờ duyệt</span>
-          <span className="text-sm font-black text-rose-700">
-            {summaryCounts.needsReview}
-          </span>
-        </button>
-      </div>
-      )}
-
-      {/* Row 4: Dải chọn nhân viên gọn nhẹ + Nút Chỉ xem ai đang có bài chờ check */}
-      {isLeader && (
-        <div className="pt-1 space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-extrabold uppercase tracking-wide text-slate-500">
-              Nhân viên thực hiện
-            </span>
-            <button
-              type="button"
-              onClick={onToggleOnlyPendingMembers}
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold cursor-pointer transition ${
-                onlyPendingMembers
-                  ? "border-rose-300 bg-rose-50 text-rose-800"
-                  : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              <Filter className="w-3 h-3" />
-              {onlyPendingMembers
-                ? "Đang lọc: Có bài chờ check"
-                : "Chỉ xem ai đang có bài chờ check"}
-            </button>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => onSelectMemberId("ALL")}
-              className={`rounded-full border px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                selectedMemberId === "ALL"
-                  ? "border-[#0B2545] bg-[#0B2545] text-amber-300"
-                  : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-              }`}
-            >
-              <span>Tất cả</span>
-              <span className="text-[10px] opacity-80">({scopedTotalCount})</span>
-            </button>
-
-            {visibleUsers.map((u) => {
-              const st = memberStats.map.get(u.id);
-              const active = selectedMemberId === u.id;
-              return (
+      {/* Thanh bộ lọc 1 dòng gọn gàng (bỏ 5 ô KPI lặp lại số đã có trên Tab trạng thái) */}
+      <div className={showMobileFilters ? "space-y-2.5" : "hidden sm:block space-y-2.5"}>
+        {!isMediaProduction && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="hidden sm:block relative flex-1 min-w-[200px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onChangeSearchQuery(e.target.value)}
+                placeholder="Tìm bài viết, mã task, link..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none pl-9 pr-8 py-1.5 text-xs text-slate-800"
+              />
+              {searchQuery && (
                 <button
-                  key={u.id}
                   type="button"
-                  onClick={() => onSelectMemberId(u.id)}
-                  className={`rounded-full border px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                    active
-                      ? "border-amber-500 bg-amber-50 text-amber-950 ring-2 ring-amber-200"
-                      : "border-slate-200 bg-white text-slate-700 hover:border-amber-300"
-                  }`}
+                  onClick={() => onChangeSearchQuery("")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
-                  <PirateAvatar
-                    name={u.name}
-                    color={u.avatarColor}
-                    scope={u.departmentScope}
-                    pirateCharacter={u.pirateCharacter}
-                    size="sm"
-                  />
-                  <span>{u.name}</span>
-                  {st && (
-                    <span className="text-[10px] font-semibold text-slate-500">
-                      {st.withOutput}/{st.total}
-                    </span>
-                  )}
-                  {(st?.needsReview ?? 0) > 0 && (
-                    <span className="rounded-full bg-rose-100 text-rose-700 px-1.5 py-0 text-[10px] font-extrabold">
-                      {st?.needsReview} chờ
-                    </span>
-                  )}
+                  <X className="w-3.5 h-3.5" />
                 </button>
-              );
-            })}
+              )}
+            </div>
 
-            {memberStats.unassignedTotal > 0 && !onlyPendingMembers && (
-              <button
-                type="button"
-                onClick={() => onSelectMemberId("UNASSIGNED")}
-                className={`rounded-full border px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
-                  selectedMemberId === "UNASSIGNED"
-                    ? "border-slate-900 bg-slate-900 text-white"
-                    : "border-slate-200 bg-slate-50 text-slate-600"
-                }`}
+            {isLeader && (
+              <select
+                aria-label="Lọc theo nhân sự"
+                value={selectedMemberId}
+                onChange={(e) => onSelectMemberId(e.target.value)}
+                className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
               >
-                Chưa gán ({memberStats.unassignedTotal})
-              </button>
+                <option value="ALL">Tất cả nhân sự ({scopedTotalCount})</option>
+                {users.map((u) => {
+                  const st = memberStats.map.get(u.id);
+                  return (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                      {st?.needsReview ? ` (${st.needsReview} chờ)` : ""}
+                    </option>
+                  );
+                })}
+                {memberStats.unassignedTotal > 0 && (
+                  <option value="UNASSIGNED">
+                    Chưa gán ({memberStats.unassignedTotal})
+                  </option>
+                )}
+              </select>
             )}
-          </div>
-        </div>
-      )}
 
-      {/* Row 5: Category Pills + View Mode + Search & Dropdowns (ẩn với Design & Edit) */}
-      {!isMediaProduction && (
-        <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-1.5">
-            {(
-              [
-                { id: "ALL", label: `Tất cả (${summaryCounts.total})` },
-                { id: "CONTENT", label: `Content (${summaryCounts.contentTasks})` },
-                { id: "IMAGE", label: `Ảnh (${summaryCounts.imageTasks})` },
-                { id: "VIDEO", label: `Video (${summaryCounts.videoTasks})` },
-                { id: "OTHER", label: `Web / Seeding (${summaryCounts.otherTasks})` },
-              ] as const
-            ).map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => onSelectCategory(c.id)}
-                className={`rounded-xl px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
-                  categoryFilter === c.id
-                    ? "bg-[#0B2545] text-white"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {c.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="inline-flex flex-wrap rounded-xl bg-slate-100 p-1 gap-0.5">
-            <button
-              type="button"
-              onClick={() => onChangeViewMode("CARDS")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                viewMode === "CARDS"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600"
-              }`}
+            <select
+              aria-label="Lọc theo loại output"
+              value={categoryFilter}
+              onChange={(e) =>
+                onSelectCategory(e.target.value as OutputCategoryFilter)
+              }
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
             >
-              <LayoutGrid className="w-3.5 h-3.5 text-sky-600" />
-              Thẻ Chi Tiết
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode("GALLERY")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                viewMode === "GALLERY"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600"
-              }`}
-            >
-              <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
-              Kho Ấn Phẩm
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode("TABLE")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
-                viewMode === "TABLE"
-                  ? "bg-white text-slate-900 shadow-xs"
-                  : "text-slate-600"
-              }`}
-            >
-              <List className="w-3.5 h-3.5 text-emerald-600" />
-              Bảng Đối Chiếu
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="hidden sm:block relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onChangeSearchQuery(e.target.value)}
-              placeholder="Tìm bài viết, mã task, kênh đăng, link file..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none pl-9 pr-8 py-1.5 text-xs text-slate-800"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => onChangeSearchQuery("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <select
-            value={projectFilter}
-            onChange={(e) => onChangeProjectFilter(e.target.value)}
-            className="flex-1 sm:flex-initial rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="ALL">Tất cả dự án ({projects.length})</option>
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
+              <option value="ALL">Mọi loại ({summaryCounts.total})</option>
+              <option value="CONTENT">
+                Content ({summaryCounts.contentTasks})
               </option>
-            ))}
-          </select>
+              <option value="IMAGE">Ảnh ({summaryCounts.imageTasks})</option>
+              <option value="VIDEO">Video ({summaryCounts.videoTasks})</option>
+              <option value="OTHER">
+                Web / Seeding ({summaryCounts.otherTasks})
+              </option>
+            </select>
 
-          <select
-            value={periodFilter}
-            onChange={(e) =>
-              onChangePeriodFilter(e.target.value as OutputsPeriodFilter)
-            }
-            className="flex-1 sm:flex-initial rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-          >
-            <option value="ALL">Tất cả thời gian</option>
-            <option value="WEEK">Tuần này</option>
-            <option value="MONTH">Tháng này</option>
-            <option value="LAST_30">30 ngày gần nhất</option>
-          </select>
-        </div>
-      </div>
-      )}
+            <select
+              value={projectFilter}
+              onChange={(e) => onChangeProjectFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="ALL">Tất cả dự án ({projects.length})</option>
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={periodFilter}
+              onChange={(e) =>
+                onChangePeriodFilter(e.target.value as OutputsPeriodFilter)
+              }
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+            >
+              <option value="ALL">Mọi thời gian</option>
+              <option value="WEEK">Tuần này</option>
+              <option value="MONTH">Tháng này</option>
+              <option value="LAST_30">30 ngày gần nhất</option>
+            </select>
+
+            {isLeader && (
+              <button
+                type="button"
+                onClick={() => setShowMemberStrip((v) => !v)}
+                className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition ${
+                  showMemberStrip || onlyPendingMembers
+                    ? "border-amber-300 bg-amber-50 text-amber-900"
+                    : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                <span className="hidden xl:inline">Thẻ nhân sự</span>
+              </button>
+            )}
+
+            <div className="inline-flex rounded-xl bg-slate-100 p-0.5 gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => onChangeViewMode("CARDS")}
+                title="Thẻ chi tiết"
+                className={`rounded-lg px-2 py-1 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                  viewMode === "CARDS"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600"
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-sky-600" />
+                <span className="hidden xl:inline">Thẻ</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeViewMode("GALLERY")}
+                title="Kho ấn phẩm"
+                className={`rounded-lg px-2 py-1 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                  viewMode === "GALLERY"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600"
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
+                <span className="hidden xl:inline">Ảnh</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeViewMode("TABLE")}
+                title="Bảng đối chiếu"
+                className={`rounded-lg px-2 py-1 text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                  viewMode === "TABLE"
+                    ? "bg-white text-slate-900 shadow-2xs"
+                    : "text-slate-600"
+                }`}
+              >
+                <List className="w-3.5 h-3.5 text-emerald-600" />
+                <span className="hidden xl:inline">Bảng</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Dải thẻ nhân sự (chỉ mở khi Leader bấm nút Thẻ nhân sự) */}
+        {isLeader && showMemberStrip && (
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-slate-500">
+                Chọn nhanh nhân sự:
+              </span>
+              <button
+                type="button"
+                onClick={onToggleOnlyPendingMembers}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold cursor-pointer transition ${
+                  onlyPendingMembers
+                    ? "border-rose-300 bg-rose-50 text-rose-800"
+                    : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                <Filter className="w-3 h-3" />
+                {onlyPendingMembers
+                  ? "Đang lọc: Có bài chờ check"
+                  : "Chỉ hiện người có bài chờ"}
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onSelectMemberId("ALL")}
+                className={`rounded-full border px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                  selectedMemberId === "ALL"
+                    ? "border-[#0B2545] bg-[#0B2545] text-amber-300"
+                    : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                }`}
+              >
+                <span>Tất cả</span>
+                <span className="text-[10px] opacity-80">({scopedTotalCount})</span>
+              </button>
+              {visibleUsers.map((u) => {
+                const st = memberStats.map.get(u.id);
+                const active = selectedMemberId === u.id;
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => onSelectMemberId(u.id)}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                      active
+                        ? "border-amber-500 bg-amber-50 text-amber-950 ring-2 ring-amber-200"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-amber-300"
+                    }`}
+                  >
+                    <PirateAvatar
+                      name={u.name}
+                      color={u.avatarColor}
+                      scope={u.departmentScope}
+                      pirateCharacter={u.pirateCharacter}
+                      size="sm"
+                    />
+                    <span>{u.name}</span>
+                    {(st?.needsReview ?? 0) > 0 && (
+                      <span className="rounded-full bg-rose-100 text-rose-700 px-1.5 py-0 text-[10px] font-extrabold">
+                        {st?.needsReview}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

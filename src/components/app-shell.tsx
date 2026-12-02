@@ -15,17 +15,14 @@ import {
   X,
   CheckCheck,
   Coins,
-  KeyRound,
   MessageCircle,
   FolderCheck,
   FolderOpen,
   GraduationCap,
   CalendarClock,
   Camera,
-  Sparkles,
+  Plus,
   Trash2,
-  TrendingUp,
-  UserCog,
 } from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
 import type { NotificationItem, SimpleProject } from "@/types/crm";
@@ -352,10 +349,7 @@ export function AppShell({
         ...(!isMediaProduction
           ? [
               {
-                href:
-                  user.role === "LEADER" && livePendingExternalOrders > 0
-                    ? "/media-orders?tab=OUTSIDE_TEAM"
-                    : "/media-orders",
+                href: "/media-orders",
                 label: "Order Media",
                 icon: Camera,
                 badge: user.role === "LEADER" ? livePendingExternalOrders : 0,
@@ -384,20 +378,11 @@ export function AppShell({
         },
         {
           href: "/reports",
-          label: "Báo Cáo Công Việc",
+          label: isMediaProduction ? "Báo Cáo Công Việc" : "Báo Cáo & Dữ Liệu",
           icon: ScrollText,
           badge: 0,
+          matchPrefixes: ["/reports", "/fanpage-reports"],
         },
-        ...(!isMediaProduction
-          ? [
-              {
-                href: "/fanpage-reports",
-                label: "Báo Cáo Dữ Liệu Fanpage",
-                icon: TrendingUp,
-                badge: 0,
-              },
-            ]
-          : []),
       ],
     },
     {
@@ -442,6 +427,9 @@ export function AppShell({
   ];
 
   const activePageTitle = (() => {
+    if (pathname === "/fanpage-reports" || pathname.startsWith("/fanpage-reports/")) {
+      return "Báo Cáo Dữ Liệu Fanpage";
+    }
     const matchedNav = navGroups
       .flatMap((g) => g.items)
       .find((item) => {
@@ -523,8 +511,13 @@ export function AppShell({
               {group.items.map((item) => {
                 const Icon = item.icon;
                 const baseHref = item.href.split("?")[0];
-                const active =
-                  pathname === baseHref || pathname.startsWith(baseHref + "/");
+                const prefixes =
+                  "matchPrefixes" in item && Array.isArray(item.matchPrefixes)
+                    ? item.matchPrefixes
+                    : [baseHref];
+                const active = prefixes.some(
+                  (p) => pathname === p || pathname.startsWith(p + "/")
+                );
                 return (
                   <Link
                     key={item.href}
@@ -554,11 +547,23 @@ export function AppShell({
 
         {!isMediaProduction && (
           <div>
-            <div className="px-3 mb-2 flex items-center justify-between">
+            <div className="px-3 mb-2 flex items-center justify-between gap-2">
               <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300/70">
                 {user.role === "LEADER" ? "🗺️ Toàn bộ Hải Đồ" : "🗺️ Hải Đồ Của Bạn"}
               </span>
-              <span className="text-[11px] text-sky-200/60">{projects.length}</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] text-sky-200/60">{projects.length}</span>
+                {user.role === "LEADER" && (
+                  <Link
+                    href="/team#create-project"
+                    onClick={() => setMobileMenuOpen(false)}
+                    title="Tạo dự án mới"
+                    className="w-5 h-5 rounded-md bg-sky-900/70 hover:bg-amber-400 hover:text-slate-950 text-amber-300 inline-flex items-center justify-center transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </Link>
+                )}
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -595,16 +600,17 @@ export function AppShell({
         )}
       </div>
 
-      {/* User Footer (2 hàng thoáng: thông tin tài khoản đầy đủ + thanh tiện ích 4 nút) */}
-      <div className="p-3 border-t border-sky-300/15 bg-[#081C36] space-y-2">
+      {/* User Footer tinh gọn: 1 nút Tài khoản duy nhất + Thùng rác & Đăng xuất */}
+      <div className="p-3 border-t border-sky-300/15 bg-[#081C36] flex items-center gap-1.5">
         <button
           type="button"
+          data-testid="sidebar-account-btn"
           onClick={() => {
             setMobileMenuOpen(false);
             setAccountModalTab("PROFILE");
           }}
-          title="Cài đặt tài khoản cá nhân (Tên, Tài khoản, Mật khẩu)"
-          className="w-full flex items-center gap-2.5 min-w-0 text-left rounded-xl px-2 py-1.5 hover:bg-sky-900/50 transition cursor-pointer"
+          title="Tài khoản, Tùy biến & Đổi mật khẩu"
+          className="flex-1 flex items-center gap-2.5 min-w-0 text-left rounded-xl px-2 py-1.5 hover:bg-sky-900/50 transition cursor-pointer"
         >
           <PirateAvatar
             name={liveUser.name}
@@ -624,53 +630,27 @@ export function AppShell({
           </div>
         </button>
 
-        <div className="grid grid-cols-4 gap-1">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setAccountModalTab("CUSTOMIZE");
-            }}
-            title="Cá nhân hóa (Nhân vật, Giọng văn, Icon)"
-            className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl bg-sky-950/60 hover:bg-sky-900/70 text-sky-200/80 hover:text-amber-300 transition cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span className="text-[9px] font-semibold">Tùy biến</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setTrashOpen(true);
-            }}
-            title="Thùng rác & Khôi phục"
-            className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl bg-sky-950/60 hover:bg-sky-900/70 text-sky-200/80 hover:text-amber-300 transition cursor-pointer"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span className="text-[9px] font-semibold">Thùng rác</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileMenuOpen(false);
-              setAccountModalTab("SECURITY");
-            }}
-            title="Đổi mật khẩu"
-            className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl bg-sky-950/60 hover:bg-sky-900/70 text-sky-200/80 hover:text-amber-300 transition cursor-pointer"
-          >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span className="text-[9px] font-semibold">Mật khẩu</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Rời tàu (Đăng xuất)"
-            className="flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl bg-sky-950/60 hover:bg-rose-950/70 text-sky-200/80 hover:text-rose-300 transition cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span className="text-[9px] font-semibold">Đăng xuất</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setMobileMenuOpen(false);
+            setTrashOpen(true);
+          }}
+          title="Thùng rác & Khôi phục"
+          aria-label="Thùng rác & Khôi phục"
+          className="p-2 rounded-xl bg-sky-950/60 hover:bg-sky-900/70 text-sky-200/80 hover:text-amber-300 transition cursor-pointer shrink-0"
+        >
+          <Trash2 className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={handleLogout}
+          title="Rời tàu (Đăng xuất)"
+          aria-label="Đăng xuất"
+          className="p-2 rounded-xl bg-sky-950/60 hover:bg-rose-950/70 text-sky-200/80 hover:text-rose-300 transition cursor-pointer shrink-0"
+        >
+          <LogOut className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );
@@ -695,7 +675,7 @@ export function AppShell({
 
       <div className="flex-1 min-w-0 flex flex-col pb-24 md:pb-6">
         <header className="sticky top-0 z-30 bg-[#FFFDF7]/95 backdrop-blur border-b border-amber-200/70 pt-safe print:hidden">
-          <div className="px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-3">
+          <div className="px-3 sm:px-6 h-13 flex items-center justify-between gap-2 sm:gap-3">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -705,20 +685,9 @@ export function AppShell({
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setAccountModalTab("PROFILE")}
-                  title="Mở cài đặt tài khoản cá nhân"
-                  className="hidden sm:inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border bg-amber-50 hover:bg-amber-100 text-slate-900 border-amber-200 shrink-0 transition cursor-pointer"
-                >
-                  <span className="shrink-0">{liveUser.preferredIcon || pirateRank.emoji}</span>
-                  <span className="truncate">{liveUser.name}</span>
-                </button>
-                <span className="text-xs sm:text-sm font-extrabold text-slate-800 truncate">
-                  {activePageTitle}
-                </span>
-              </div>
+              <span className="text-sm font-extrabold text-slate-800 truncate">
+                {activePageTitle}
+              </span>
             </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
@@ -735,21 +704,10 @@ export function AppShell({
                   Ctrl K
                 </kbd>
               </button>
-              <PushNotificationButton compact />
-              <button
-                type="button"
-                onClick={() => setAccountModalTab("PROFILE")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-white hover:bg-amber-50 p-2 sm:px-2.5 sm:py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
-                title="Đổi Tên, Tài khoản, Mật khẩu & Cá nhân hóa"
-                aria-label="Cài đặt tài khoản cá nhân"
-              >
-                <UserCog className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-600" />
-                <span className="hidden sm:inline">Tài khoản</span>
-              </button>
               <button
                 type="button"
                 onClick={() => setBellOpen((prev) => !prev)}
-                className="relative px-2 sm:px-2.5 py-1.5 rounded-2xl border border-amber-200 bg-white hover:bg-amber-50 transition cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
+                className="relative px-2 sm:px-2.5 py-1.5 rounded-2xl border border-amber-200 bg-white hover:bg-amber-50 transition cursor-pointer inline-flex items-center gap-1.5 shadow-2xs"
                 aria-label="Ốc sên truyền tin"
                 aria-expanded={bellOpen}
                 title="Den Den Mushi — Thông báo"
@@ -817,6 +775,12 @@ export function AppShell({
                   <X className="w-4 h-4" />
                 </button>
               </div>
+            </div>
+            <div className="px-4 py-2 border-b border-amber-100/80 bg-white flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] font-semibold text-slate-500">
+                Thông báo đẩy trên thiết bị
+              </span>
+              <PushNotificationButton compact />
             </div>
             <div className="flex-1 overflow-y-auto overscroll-contain divide-y divide-amber-100/70">
               {notifications.length === 0 ? (
@@ -887,11 +851,9 @@ export function AppShell({
         toneMode={liveUser.preferredTone}
       />
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (Gọn 5 cột cốt lõi) */}
       <nav
-        className={`md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFDF7]/95 backdrop-blur border-t border-amber-200 shadow-[0_-2px_10px_rgba(15,23,42,0.06)] ${
-          isMediaProduction ? "grid grid-cols-5" : "grid grid-cols-6"
-        } min-h-16 pt-1.5 pb-safe px-1 print:hidden`}
+        className="md:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFDF7]/95 backdrop-blur border-t border-amber-200 shadow-[0_-2px_10px_rgba(15,23,42,0.06)] grid grid-cols-5 min-h-16 pt-1.5 pb-safe px-1 print:hidden"
       >
         <Link
           href={user.role === "LEADER" ? "/leader" : "/my-work"}
@@ -915,6 +877,54 @@ export function AppShell({
           </span>
         </Link>
 
+        {!isMediaProduction ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition cursor-pointer ${
+                pathname.startsWith("/projects")
+                  ? "text-red-600 bg-amber-100/70 font-bold"
+                  : "text-slate-500"
+              }`}
+            >
+              <MapIcon className="w-4 h-4" />
+              <span className="truncate max-w-full px-0.5">
+                Hải đồ ({projects.length})
+              </span>
+            </button>
+
+            <Link
+              href="/media-orders"
+              className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition ${
+                pathname === "/media-orders"
+                  ? "text-red-600 bg-amber-100/70 font-bold"
+                  : "text-slate-500"
+              }`}
+            >
+              <Camera className="w-4 h-4" />
+              <span className="truncate max-w-full px-0.5">Order</span>
+              {user.role === "LEADER" && livePendingExternalOrders > 0 && (
+                <span className="absolute top-0.5 right-1.5 rounded-full bg-amber-500 text-white text-[9px] font-bold px-1.5 leading-tight">
+                  {livePendingExternalOrders}
+                </span>
+              )}
+            </Link>
+          </>
+        ) : (
+          <Link
+            href="/reports"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition ${
+              pathname === "/reports"
+                ? "text-red-600 bg-amber-100/70 font-bold"
+                : "text-slate-500"
+            }`}
+          >
+            <ScrollText className="w-4 h-4" />
+            <span className="truncate max-w-full px-0.5">Báo cáo</span>
+          </Link>
+        )}
+
         <Link
           href="/chat"
           className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition ${
@@ -931,23 +941,6 @@ export function AppShell({
             </span>
           )}
         </Link>
-
-        {!isMediaProduction && (
-          <button
-            type="button"
-            onClick={() => setMobileMenuOpen(true)}
-            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition cursor-pointer ${
-              pathname.startsWith("/projects")
-                ? "text-red-600 bg-amber-100/70 font-bold"
-                : "text-slate-500"
-            }`}
-          >
-            <MapIcon className="w-4 h-4" />
-            <span className="truncate max-w-full px-0.5">
-              Hải đồ ({projects.length})
-            </span>
-          </button>
-        )}
 
         <Link
           href="/outputs"
@@ -968,29 +961,19 @@ export function AppShell({
           )}
         </Link>
 
-        <Link
-          href="/reports"
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition ${
-            pathname === "/reports"
-              ? "text-red-600 bg-amber-100/70 font-bold"
-              : "text-slate-500"
-          }`}
-        >
-          <ScrollText className="w-4 h-4" />
-          <span className="truncate max-w-full px-0.5">Báo cáo</span>
-        </Link>
-
-        <Link
-          href="/budgets"
-          className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition ${
-            pathname === "/budgets"
-              ? "text-red-600 bg-amber-100/70 font-bold"
-              : "text-slate-500"
-          }`}
-        >
-          <Coins className="w-4 h-4" />
-          <span className="truncate max-w-full px-0.5">Ngân sách</span>
-        </Link>
+        {isMediaProduction && (
+          <Link
+            href="/schedule"
+            className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-xl py-1 transition ${
+              pathname === "/schedule"
+                ? "text-red-600 bg-amber-100/70 font-bold"
+                : "text-slate-500"
+            }`}
+          >
+            <CalendarClock className="w-4 h-4" />
+            <span className="truncate max-w-full px-0.5">Lịch</span>
+          </Link>
+        )}
       </nav>
     </div>
   );

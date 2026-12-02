@@ -29,7 +29,7 @@ export default async function LeaderPage() {
     learningOverview,
   ] = await Promise.all([
     prisma.task.findMany({
-      where: { deletedAt: null },
+      where: { deletedAt: null, archivedAt: null },
       orderBy: [{ scheduledPublishAt: "asc" }, { dueAt: "asc" }, { createdAt: "desc" }],
       include: TASK_CARD_INCLUDE,
     }),

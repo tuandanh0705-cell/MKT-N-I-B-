@@ -44,6 +44,7 @@ export default async function MyWorkPage({
       where: isMediaProduction
         ? {
             deletedAt: null,
+            archivedAt: null,
             dailyKpiKey: null,
             OR: [
               { assigneeId: user.id },
@@ -52,6 +53,7 @@ export default async function MyWorkPage({
           }
         : {
             deletedAt: null,
+            archivedAt: null,
             OR: [
               { assigneeId: user.id },
               { assignees: { some: { userId: user.id } } },
