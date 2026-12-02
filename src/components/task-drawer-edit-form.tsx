@@ -6,6 +6,7 @@ import { PlatformLogo } from "@/components/platform-logo";
 import { PublishChannelInput } from "@/components/publish-channel-input";
 import { CONTENT_PLATFORM_OPTIONS } from "@/lib/content-plan";
 import { TASK_TYPE_META } from "@/lib/constants";
+import { EXTERNAL_DEPARTMENT_PRESETS } from "@/lib/external-order";
 import { parseVnDateTimeLocalToIso, toVnDateTimeLocalValue } from "@/lib/dates";
 import { normalizePlatformSelectValue } from "@/lib/platform-meta";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
@@ -45,6 +46,21 @@ export function TaskDrawerEditForm({
   const [editScheduleAt, setEditScheduleAt] = useState(
     toVnDateTimeLocalValue(task.scheduledPublishAt)
   );
+  const [editOutsideDept, setEditOutsideDept] = useState(
+    Boolean(task.isOutsideDepartment)
+  );
+  const [editExtSender, setEditExtSender] = useState(
+    task.externalSenderName || ""
+  );
+  const [editExtDepartment, setEditExtDepartment] = useState(
+    task.externalDepartment || ""
+  );
+  const [editExtContact, setEditExtContact] = useState(
+    task.externalContact || ""
+  );
+  const [editExtPublicNote, setEditExtPublicNote] = useState(
+    task.externalPublicNote || ""
+  );
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -56,6 +72,15 @@ export function TaskDrawerEditForm({
         publishChannel: editPublishChannel.trim() || null,
         taskType: editTaskType,
         isMediaOrder: TASK_TYPE_META[editTaskType]?.isMediaOrderDefault ?? false,
+        isOutsideDepartment: editOutsideDept,
+        externalSenderName: editOutsideDept ? editExtSender.trim() || null : null,
+        externalDepartment: editOutsideDept
+          ? editExtDepartment.trim() || null
+          : null,
+        externalContact: editOutsideDept ? editExtContact.trim() || null : null,
+        externalPublicNote: editOutsideDept
+          ? editExtPublicNote.trim() || null
+          : null,
         priority: editPriority,
         assigneeIds: editAssigneeIds,
         assigneeId: editAssigneeIds[0] || null,
@@ -234,6 +259,80 @@ export function TaskDrawerEditForm({
           onChange={(e) => setEditDescription(e.target.value)}
           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
         />
+      </div>
+
+      {/* Thông tin Đơn từ phòng ban khác */}
+      <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2.5">
+        <label className="inline-flex items-center gap-2 text-xs font-bold text-orange-950 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={editOutsideDept}
+            onChange={(e) => setEditOutsideDept(e.target.checked)}
+            className="rounded border-orange-300"
+          />
+          Order từ phòng ban khác (Quy tắc D-7)
+        </label>
+
+        {editOutsideDept && (
+          <div className="space-y-2 pt-1 border-t border-orange-200/80">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-orange-900 mb-0.5">
+                  Người yêu cầu
+                </label>
+                <input
+                  type="text"
+                  value={editExtSender}
+                  onChange={(e) => setEditExtSender(e.target.value)}
+                  placeholder="VD: Anh Minh"
+                  className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-orange-900 mb-0.5">
+                  Phòng ban
+                </label>
+                <input
+                  type="text"
+                  list="edit-ext-dept-list"
+                  value={editExtDepartment}
+                  onChange={(e) => setEditExtDepartment(e.target.value)}
+                  placeholder="VD: Agency, BD, UNI, MCN, HR/KT"
+                  className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs"
+                />
+                <datalist id="edit-ext-dept-list">
+                  {EXTERNAL_DEPARTMENT_PRESETS.map((d) => (
+                    <option key={d} value={d} />
+                  ))}
+                </datalist>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-orange-900 mb-0.5">
+                  SĐT / Zalo / Email
+                </label>
+                <input
+                  type="text"
+                  value={editExtContact}
+                  onChange={(e) => setEditExtContact(e.target.value)}
+                  placeholder="0912..."
+                  className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-orange-900 mb-0.5">
+                Phản hồi công khai gửi phòng ban (hiển thị trên trang tra cứu)
+              </label>
+              <input
+                type="text"
+                value={editExtPublicNote}
+                onChange={(e) => setEditExtPublicNote(e.target.value)}
+                placeholder="VD: Team MKT đang thiết kế, dự kiến bàn giao thứ 6..."
+                className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="flex justify-end gap-2">

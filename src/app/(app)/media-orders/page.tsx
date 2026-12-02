@@ -14,14 +14,19 @@ import {
 } from "@/lib/task-queries";
 import { MediaOrdersPageClient } from "@/components/media-orders-page-client";
 
-export default async function MediaOrdersPage() {
+export default async function MediaOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string; taskId?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
   if (isMediaProductionUser(user.role, user.departmentScope)) {
     redirect("/my-work");
   }
 
-  const [rawTasks, projects, users, capacity] = await Promise.all([
+  const [params, rawTasks, projects, users, capacity] = await Promise.all([
+    searchParams,
     prisma.task.findMany({
       where: {
         AND: [
@@ -61,6 +66,12 @@ export default async function MediaOrdersPage() {
   ]);
 
   const tasks = sanitizeTasksAssets(rawTasks);
+  const initialTab =
+    params.tab === "OUTSIDE_TEAM" ||
+    params.tab === "MEDIA_VIDEO" ||
+    params.tab === "MEDIA_IMAGE"
+      ? params.tab
+      : undefined;
 
   return (
     <MediaOrdersPageClient
@@ -70,6 +81,8 @@ export default async function MediaOrdersPage() {
       capacity={capacity}
       currentUserId={user.id}
       currentUserRole={user.role}
+      initialTab={initialTab}
+      initialTaskId={params.taskId || undefined}
     />
   );
 }

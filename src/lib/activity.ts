@@ -38,6 +38,11 @@ const FIELD_LABELS: Record<string, string> = {
   productLink: "Link sản phẩm",
   isAired: "Trạng thái Air bài",
   fbPostLayout: "Bố cục Facebook",
+  isOutsideDepartment: "Đơn từ phòng ban khác",
+  externalSenderName: "Người đặt đơn ngoài team",
+  externalDepartment: "Phòng ban đặt đơn",
+  externalContact: "Liên hệ người đặt đơn",
+  externalPublicNote: "Phản hồi công khai cho phòng ban",
 };
 
 function stringifyValue(val: unknown): string {

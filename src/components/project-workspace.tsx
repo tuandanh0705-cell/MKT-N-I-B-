@@ -156,6 +156,7 @@ export function ProjectWorkspace({
     taskType?: TaskType;
     orderMode?: "MEDIA" | "TASK";
     videoKind?: "SHOOT_AND_EDIT" | "EDIT_ONLY";
+    outsideDepartment?: boolean;
     parentTaskId?: string;
     parentLabel?: string;
   }>({});
@@ -769,6 +770,7 @@ export function ProjectWorkspace({
           projects={allAccessibleProjects}
           defaultProjectId={project.id}
           users={users}
+          capacity={capacity}
           currentUserId={currentUserId}
           currentUserRole={currentUserRole}
           onSelectTask={(taskId) => setActiveTaskId(taskId)}
@@ -777,11 +779,12 @@ export function ProjectWorkspace({
           }
           onTaskUpdated={handleTaskUpdated}
           onTaskDeleted={handleTaskDeleted}
-          onOpenCreateModal={(kind, videoKind) => {
+          onOpenCreateModal={(kind, videoKind, outsideDepartment) => {
             setMatrixDefaults({
               taskType: kind,
               orderMode: "MEDIA",
               videoKind,
+              outsideDepartment: Boolean(outsideDepartment),
             });
             setCreateOpen(true);
           }}
@@ -907,7 +910,7 @@ export function ProjectWorkspace({
       )}
 
       <CreateTaskModal
-        key={`${project.id}-${matrixDefaults.pillar || ""}-${matrixDefaults.week || 0}-${matrixDefaults.title || ""}-${matrixDefaults.taskType || ""}-${matrixDefaults.orderMode || ""}-${matrixDefaults.videoKind || ""}-${matrixDefaults.parentTaskId || ""}`}
+        key={`${project.id}-${matrixDefaults.pillar || ""}-${matrixDefaults.week || 0}-${matrixDefaults.title || ""}-${matrixDefaults.taskType || ""}-${matrixDefaults.orderMode || ""}-${matrixDefaults.videoKind || ""}-${matrixDefaults.outsideDepartment ? "ext" : "int"}-${matrixDefaults.parentTaskId || ""}`}
         open={createOpen}
         onClose={() => {
           setCreateOpen(false);
@@ -928,6 +931,7 @@ export function ProjectWorkspace({
         defaultTaskType={matrixDefaults.taskType}
         defaultOrderMode={matrixDefaults.orderMode}
         defaultVideoKind={matrixDefaults.videoKind}
+        defaultOutsideDepartment={matrixDefaults.outsideDepartment}
         defaultParentTaskId={matrixDefaults.parentTaskId}
         defaultParentLabel={matrixDefaults.parentLabel}
         onCreated={(newTask) => {

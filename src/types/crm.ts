@@ -151,6 +151,7 @@ export interface TaskItem {
   externalSenderName?: string | null;
   externalDepartment?: string | null;
   externalContact?: string | null;
+  externalPublicNote?: string | null;
   dailyKpiKey?: string | null;
   sortOrder?: number | null;
   parentTaskId?: string | null;

@@ -105,6 +105,22 @@ export async function POST(request: Request) {
         ? body.isMediaOrder
         : TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false;
     const isOutsideDepartment = Boolean(body.isOutsideDepartment);
+    const externalSenderName =
+      typeof body.externalSenderName === "string" && body.externalSenderName.trim()
+        ? body.externalSenderName.trim().slice(0, 120)
+        : null;
+    const externalDepartment =
+      typeof body.externalDepartment === "string" && body.externalDepartment.trim()
+        ? body.externalDepartment.trim().slice(0, 120)
+        : null;
+    const externalContact =
+      typeof body.externalContact === "string" && body.externalContact.trim()
+        ? body.externalContact.trim().slice(0, 160)
+        : null;
+    const externalPublicNote =
+      typeof body.externalPublicNote === "string" && body.externalPublicNote.trim()
+        ? body.externalPublicNote.trim().slice(0, 1000)
+        : null;
     const dueAt = body.dueAt ? new Date(body.dueAt) : null;
     const scheduledPublishAt = body.scheduledPublishAt
       ? new Date(body.scheduledPublishAt)
@@ -115,9 +131,14 @@ export async function POST(request: Request) {
     // Sinh mã code ngắn theo prefix dự án (vd: OAI-04, INP-04, LIV-04)
     const prefix = getProjectCodePrefix(project.slug);
     const countInProject = await prisma.task.count({ where: { projectId } });
-    const code = `${prefix}-${String(countInProject + 1).padStart(2, "0")}-${Math.floor(
+    const code = `${prefix}-${
+      isOutsideDepartment ? "EXT-" : ""
+    }${String(countInProject + 1).padStart(2, "0")}-${Math.floor(
       10 + Math.random() * 89
     )}`;
+
+    const parsedAssigneeIds = parseAssigneeIdsFromBody(body) ?? [];
+    const assigneeId = parsedAssigneeIds[0] ?? null;
 
     const initialStatus: TaskStatus =
       body.status &&
@@ -125,16 +146,15 @@ export async function POST(request: Request) {
         String(body.status)
       )
         ? (body.status as TaskStatus)
-        : "IN_PROGRESS";
+        : isOutsideDepartment && parsedAssigneeIds.length === 0
+          ? "BRIEF_REVIEW"
+          : "IN_PROGRESS";
 
     const rawPlannedDate =
       typeof body.plannedDate === "string" ? body.plannedDate.trim() : "";
     const plannedDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPlannedDate)
       ? rawPlannedDate
       : null;
-
-    const parsedAssigneeIds = parseAssigneeIdsFromBody(body) ?? [];
-    const assigneeId = parsedAssigneeIds[0] ?? null;
     let parentTaskId: string | null = null;
     if (body.parentTaskId) {
       const parentCheck = await prisma.task.findFirst({
@@ -281,6 +301,10 @@ export async function POST(request: Request) {
         quantity: effectiveQuantity,
         isRushOrder: timing.isRushOrder,
         isOutsideDepartment,
+        externalSenderName: isOutsideDepartment ? externalSenderName : null,
+        externalDepartment: isOutsideDepartment ? externalDepartment : null,
+        externalContact: isOutsideDepartment ? externalContact : null,
+        externalPublicNote: isOutsideDepartment ? externalPublicNote : null,
         contentPillar: body.contentPillar ? String(body.contentPillar) : null,
         campaignWeek: body.campaignWeek ? Number(body.campaignWeek) : null,
         contentAngle: body.contentAngle ? String(body.contentAngle) : null,
@@ -363,11 +387,17 @@ export async function POST(request: Request) {
         if (leader.id === user.id || assignedSet.has(leader.id)) continue;
         await createNotification({
           userId: leader.id,
-          type: "TASK_ASSIGNED",
+          type: isOutsideDepartment ? "EXTERNAL_INTAKE" : "TASK_ASSIGNED",
           title: `${isOutsideDepartment ? "📋 Đơn Ngoài Team mới" : "⚡ Order gấp mới"}: ${created.code}`,
-          message: `${user.name} tạo "${created.title}" (${project.name}) • Đã chuyển thẳng sang Đang làm.`,
-          linkUrl: `/projects/${project.slug}?taskId=${created.id}`,
-          actionLabel: "Xem chi tiết",
+          message: `${user.name} tạo "${created.title}"${
+            isOutsideDepartment && (externalDepartment || externalSenderName)
+              ? ` (${[externalDepartment, externalSenderName].filter(Boolean).join(" — ")})`
+              : ` (${project.name})`
+          } • Đã chuyển thẳng sang Đang làm.`,
+          linkUrl: isOutsideDepartment
+            ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
+            : `/projects/${project.slug}?taskId=${created.id}`,
+          actionLabel: isOutsideDepartment ? "Mở Đơn Ngoài Team" : "Xem chi tiết",
         });
       }
     }
@@ -381,23 +411,37 @@ export async function POST(request: Request) {
       const isContentSubmit = initialStatus === "WAITING_APPROVAL";
       const notifyUrl = body.notifyUrl
         ? String(body.notifyUrl)
-        : isContentSubmit
-          ? `/projects/${project.slug}?tab=CONTENT_CALENDAR&taskId=${created.id}`
-          : "/outputs?readiness=NEEDS_REVIEW";
+        : isOutsideDepartment
+          ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
+          : isContentSubmit
+            ? `/projects/${project.slug}?tab=CONTENT_CALENDAR&taskId=${created.id}`
+            : "/outputs?readiness=NEEDS_REVIEW";
       for (const leader of leaders) {
         if (leader.id === user.id) continue;
         await createNotification({
           userId: leader.id,
-          type: "REVIEW_REQUESTED",
+          type: isOutsideDepartment ? "EXTERNAL_INTAKE" : "REVIEW_REQUESTED",
           title: isContentSubmit
             ? `Bài viết mới chờ duyệt: ${created.code}`
-            : `Duyệt Brief mới: ${created.code}`,
+            : isOutsideDepartment
+              ? `📋 Đơn Ngoài Team chờ tiếp nhận: ${created.code}`
+              : `Duyệt Brief mới: ${created.code}`,
           message: isContentSubmit
             ? `${user.name} vừa viết xong "${created.title}" (${project.name}) và gửi Leader duyệt.`
-            : `${user.name} đã tạo Brief "${created.title}" (${project.name}) chờ Leader duyệt trước khi sản xuất.`,
+            : isOutsideDepartment
+              ? `${user.name} ghi nhận đơn ngoài team "${created.title}"${
+                  externalDepartment || externalSenderName
+                    ? ` từ ${[externalSenderName, externalDepartment].filter(Boolean).join(" • ")}`
+                    : ""
+                } chờ Leader duyệt tiếp nhận.`
+              : `${user.name} đã tạo Brief "${created.title}" (${project.name}) chờ Leader duyệt trước khi sản xuất.`,
           linkUrl: notifyUrl,
           sendEmailNow: timing.isRushOrder,
-          actionLabel: isContentSubmit ? "Mở bài viết duyệt ngay" : "Mở Hàng đợi Duyệt",
+          actionLabel: isContentSubmit
+            ? "Mở bài viết duyệt ngay"
+            : isOutsideDepartment
+              ? "Mở Đơn Ngoài Team"
+              : "Mở Hàng đợi Duyệt",
         });
       }
     }

@@ -351,6 +351,7 @@ model Task {
   externalSenderName    String?
   externalDepartment    String?
   externalContact       String?
+  externalPublicNote    String?
   dailyKpiKey           String?
   sortOrder             Int?
   lastAiQcJson          Json?

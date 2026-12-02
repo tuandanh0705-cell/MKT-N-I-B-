@@ -383,6 +383,26 @@ export async function PATCH(
     if (body.isOutsideDepartment !== undefined) {
       updateData.isOutsideDepartment = Boolean(body.isOutsideDepartment);
     }
+    if (body.externalSenderName !== undefined) {
+      updateData.externalSenderName = body.externalSenderName
+        ? String(body.externalSenderName).trim().slice(0, 120)
+        : null;
+    }
+    if (body.externalDepartment !== undefined) {
+      updateData.externalDepartment = body.externalDepartment
+        ? String(body.externalDepartment).trim().slice(0, 120)
+        : null;
+    }
+    if (body.externalContact !== undefined) {
+      updateData.externalContact = body.externalContact
+        ? String(body.externalContact).trim().slice(0, 160)
+        : null;
+    }
+    if (body.externalPublicNote !== undefined) {
+      updateData.externalPublicNote = body.externalPublicNote
+        ? String(body.externalPublicNote).trim().slice(0, 1000)
+        : null;
+    }
     if (body.priority !== undefined) updateData.priority = body.priority as TaskPriority;
     if (body.quantity !== undefined) updateData.quantity = Math.max(1, Number(body.quantity));
 
@@ -423,18 +443,29 @@ export async function PATCH(
 
       for (const uid of incomingAssigneeIds) {
         if (!existingAssigneeIds.has(uid) && uid !== user.id) {
+          const extLabel = existing.isOutsideDepartment
+            ? [existing.externalDepartment, existing.externalSenderName]
+                .filter(Boolean)
+                .join(" — ")
+            : "";
           await createNotification({
             userId: uid,
             type: "TASK_ASSIGNED",
-            title: `📋 Được giao việc ${existing.code}`,
-            message: `${user.name} đã giao "${existing.title}" (${existing.project.name}) cho bạn${
+            title: existing.isOutsideDepartment
+              ? `📦 Leader giao Đơn Ngoài Team: ${existing.code}`
+              : `📋 Được giao việc ${existing.code}`,
+            message: `${user.name} đã giao "${existing.title}"${
+              extLabel
+                ? ` (Phòng ban: ${extLabel})`
+                : ` (${existing.project.name})`
+            } cho bạn${
               incomingAssigneeIds.length > 1
                 ? ` (cùng ${incomingAssigneeIds.length} người thực hiện)`
                 : ""
             }.`,
             linkUrl: `/my-work?taskId=${id}`,
             sendEmailNow: true,
-            actionLabel: "Mở việc & xếp lịch làm",
+            actionLabel: "Mở đơn & bắt đầu làm",
           });
         }
       }
@@ -455,9 +486,16 @@ export async function PATCH(
       }
     }
 
-    if (body.dueAt !== undefined) {
-      const parsedDue = body.dueAt ? new Date(body.dueAt) : null;
-      updateData.dueAt = parsedDue;
+    if (body.dueAt !== undefined || body.isOutsideDepartment !== undefined) {
+      const parsedDue =
+        body.dueAt !== undefined
+          ? body.dueAt
+            ? new Date(body.dueAt)
+            : null
+          : existing.dueAt;
+      if (body.dueAt !== undefined) {
+        updateData.dueAt = parsedDue;
+      }
       const outside =
         body.isOutsideDepartment !== undefined
           ? Boolean(body.isOutsideDepartment)
@@ -615,8 +653,10 @@ export async function PATCH(
       updateData.status = "IN_PROGRESS";
       updateData.reviewerId = user.id;
 
-      for (const uid of existingAssigneeIds) {
-        if (uid === user.id) continue;
+      const notifyExistingOnly = [...existingAssigneeIds].filter(
+        (uid) => uid !== user.id
+      );
+      for (const uid of notifyExistingOnly) {
         await createNotification({
           userId: uid,
           type: "APPROVED",
@@ -626,6 +666,26 @@ export async function PATCH(
           sendEmailNow: true,
         });
       }
+    } else if (action === "REQUEST_EXTERNAL_INFO") {
+      if (user.role !== "LEADER") {
+        return NextResponse.json(
+          { error: "Chỉ Leader mới có quyền cập nhật phản hồi tiếp nhận đơn." },
+          { status: 403 }
+        );
+      }
+      const note =
+        String(body.externalPublicNote ?? body.feedback ?? "").trim() ||
+        "Nhờ phòng ban bổ sung thêm tư liệu / thông tin chi tiết để Team MKT bắt đầu sản xuất.";
+      updateData.status = "BRIEF_REVIEW";
+      updateData.reviewerId = user.id;
+      updateData.externalPublicNote = note.slice(0, 1000);
+      await prisma.taskComment.create({
+        data: {
+          taskId: id,
+          authorId: user.id,
+          content: `[Phản hồi công khai gửi phòng ban đặt đơn] ${note}`,
+        },
+      });
     } else if (action === "SUBMIT_FOR_REVIEW") {
       updateData.status = "WAITING_APPROVAL";
       updateData.submittedAt = new Date();

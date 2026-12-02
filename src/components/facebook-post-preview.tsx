@@ -28,7 +28,7 @@ import {
   type SocialMockupData,
   type SocialMockupPlatform,
 } from "@/components/social-mockup-cards";
-import { FB_POST_LAYOUTS, FB_POST_LAYOUT_GROUPS } from "@/lib/constants";
+import { FbLayoutSelector } from "@/components/fb-layout-selector";
 import {
   compareFileNamesNaturally,
   extractAssetPreviewImageUrl,
@@ -638,27 +638,6 @@ export function FacebookPostPreview({
             + URL ảnh
           </button>
 
-          {selectedPlatform === "FACEBOOK" && !hideLayoutSelector && (
-            <select
-              value={effectiveLayout}
-              onChange={(e) => handleChangeLayout(e.target.value)}
-              className="rounded-lg border border-[#E4D8CA] bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 max-w-[235px]"
-              title="Chọn bố cục & kích thước ảnh chuẩn Facebook"
-            >
-              {FB_POST_LAYOUT_GROUPS.map((grp) => (
-                <optgroup key={grp} label={grp}>
-                  {Object.entries(FB_POST_LAYOUTS)
-                    .filter(([, info]) => info.group === grp)
-                    .map(([k, info]) => (
-                      <option key={k} value={k}>
-                        {info.label}
-                      </option>
-                    ))}
-                </optgroup>
-              ))}
-            </select>
-          )}
-
           {selectedPlatform === "INSTAGRAM" && (
             <div className="inline-flex rounded-lg bg-white border border-[#E4D8CA] p-0.5 text-[11px] font-bold">
               {(
@@ -714,6 +693,18 @@ export function FacebookPostPreview({
           </div>
         )}
       </div>
+
+      {(selectedPlatform === "FACEBOOK" ||
+        (selectedPlatform === "INSTAGRAM" && igVariant === "FEED")) &&
+        !hideLayoutSelector && (
+          <FbLayoutSelector
+            value={effectiveLayout}
+            onChange={handleChangeLayout}
+            commitOnApply={Boolean(onChangeLayout)}
+            compact
+            selectClassName="w-full rounded-lg border border-[#E4D8CA] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700"
+          />
+        )}
 
       {showUrlAdd && (
         <div className="flex gap-1.5">

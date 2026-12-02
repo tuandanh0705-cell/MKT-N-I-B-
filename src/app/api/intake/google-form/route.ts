@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { getOrCreateAppSecret } from "@/lib/webpush";
-import { evaluateOrderTiming } from "@/lib/dates";
-import { createNotification } from "@/lib/notifications";
-import { recordActivity } from "@/lib/activity";
-import { TASK_TYPE_META, getProjectCodePrefix } from "@/lib/constants";
-import type { TaskType } from "@/generated/prisma/client";
+import { parseVnDateTimeLocalToIso } from "@/lib/dates";
+import {
+  createExternalOrderTask,
+  isPublicIntakeEnabled,
+} from "@/lib/external-order-server";
 
 function buildAppsScriptSnippet(endpointUrl: string, secret: string) {
   return `function onFormSubmit(e) {
@@ -30,6 +29,7 @@ function buildAppsScriptSnippet(endpointUrl: string, secret: string) {
     platform: pick(["Kênh đăng", "Nền tảng"], "Fanpage"),
     taskType: pick(["Loại công việc"], "MEDIA_IMAGE"),
     quantity: Number(pick(["Số lượng"], "1")) || 1,
+    sizeSpec: pick(["Kích thước", "Tỷ lệ"], ""),
     dueAt: pick(["Deadline mong muốn", "Ngày cần hàng"], "")
   };
 
@@ -50,23 +50,27 @@ export async function GET(request: Request) {
   }
   if (user.role !== "LEADER") {
     return NextResponse.json(
-      { error: "Chỉ Leader mới xem được cấu hình Google Form Intake." },
+      { error: "Chỉ Leader mới xem được cấu hình Cổng Nhận Đơn." },
       { status: 403 }
     );
   }
 
-  const secret = await getOrCreateAppSecret(
-    "google_form_intake_secret",
-    "INTAKE_SECRET"
-  );
+  const [secret, publicIntakeEnabled] = await Promise.all([
+    getOrCreateAppSecret("google_form_intake_secret", "INTAKE_SECRET"),
+    isPublicIntakeEnabled(),
+  ]);
   const origin =
     process.env.APP_URL ||
     new URL(request.url).origin ||
     "http://localhost:3000";
-  const endpointUrl = `${origin.replace(/\/$/, "")}/api/intake/google-form`;
+  const cleanOrigin = origin.replace(/\/$/, "");
+  const endpointUrl = `${cleanOrigin}/api/intake/google-form`;
+  const publicFormUrl = `${cleanOrigin}/order-ngoai`;
 
   return NextResponse.json({
     endpointUrl,
+    publicFormUrl,
+    publicIntakeEnabled,
     secret,
     appsScriptSnippet: buildAppsScriptSnippet(endpointUrl, secret),
   });
@@ -106,158 +110,39 @@ export async function POST(request: Request) {
       );
     }
 
-    const senderName = String(body.senderName ?? "Phòng ban ngoài").trim();
-    const senderDepartment = String(
-      body.senderDepartment ?? "Phòng ban khác"
-    ).trim();
-    const senderContact = String(body.senderContact ?? "").trim();
+    const rawDue = String(body.dueAt ?? "").trim();
+    let dueAt: Date | null = null;
+    if (rawDue) {
+      const iso = /^\d{4}-\d{2}-\d{2}$/.test(rawDue)
+        ? parseVnDateTimeLocalToIso(`${rawDue}T17:30`)
+        : parseVnDateTimeLocalToIso(rawDue);
+      dueAt = iso ? new Date(iso) : null;
+    }
+
     const briefUrl = String(body.briefUrl ?? "").trim();
-    const platform = String(body.platform ?? "Fanpage").trim() || "Fanpage";
-    const rawType = String(body.taskType ?? "MEDIA_IMAGE") as TaskType;
-    const taskType: TaskType =
-      rawType in TASK_TYPE_META ? rawType : "OTHER";
-
-    const dueAtRaw = body.dueAt ? new Date(String(body.dueAt)) : null;
-    const dueAt =
-      dueAtRaw && !Number.isNaN(dueAtRaw.getTime()) ? dueAtRaw : null;
-    const timing = evaluateOrderTiming(dueAt, true);
-
-    // Tìm dự án khớp hoặc tạo/dùng Hải đồ "don-ngoai-team"
-    const requestedProjectRef = String(
-      body.projectId ?? body.projectSlug ?? ""
-    ).trim();
-
-    let project = requestedProjectRef
-      ? await prisma.project.findFirst({
-          where: {
-            isActive: true,
-            OR: [
-              { id: requestedProjectRef },
-              { slug: requestedProjectRef },
-              { name: { contains: requestedProjectRef, mode: "insensitive" } },
-            ],
-          },
-        })
-      : null;
-
-    if (!project) {
-      project = await prisma.project.upsert({
-        where: { slug: "don-ngoai-team" },
-        update: {},
-        create: {
-          slug: "don-ngoai-team",
-          name: "Đơn Ngoài Team (Google Form)",
-          description:
-            "Tiếp nhận yêu cầu thiết kế/quay dựng từ phòng ban khác qua Google Form (quy định đặt trước tối thiểu 7 ngày).",
-          channelSummary: "Google Form Intake",
-          color: "#ea580c",
-          kpiNote: "Đặt trước >= 7 ngày làm việc",
-        },
-      });
-    }
-
-    const leader =
-      sessionUser ||
-      (await prisma.user.findFirst({
-        where: { role: "LEADER", isActive: true },
-        orderBy: { createdAt: "asc" },
-      }));
-
-    if (!leader) {
-      return NextResponse.json(
-        { error: "Hệ thống chưa có tài khoản Leader tiếp nhận đơn." },
-        { status: 500 }
-      );
-    }
-
-    const prefix = getProjectCodePrefix(project.slug);
-    const countInProject = await prisma.task.count({
-      where: { projectId: project.id },
+    const { task, timing } = await createExternalOrderTask({
+      source: "GOOGLE_FORM",
+      title,
+      senderName: String(body.senderName ?? "Phòng ban ngoài").trim(),
+      senderDepartment: String(
+        body.senderDepartment ?? "Phòng ban khác"
+      ).trim(),
+      senderContact: String(body.senderContact ?? "").trim(),
+      description: String(body.description ?? ""),
+      taskType: String(body.taskType ?? "MEDIA_IMAGE"),
+      platform: String(body.platform ?? "Fanpage"),
+      quantity: Number(body.quantity ?? 1) || 1,
+      dueAt,
+      projectRef: String(body.projectId ?? body.projectSlug ?? ""),
+      briefUrls: briefUrl ? [briefUrl] : [],
+      sizeSpec: String(body.sizeSpec ?? ""),
+      actorLeaderId: sessionUser?.id || null,
     });
-    const code = `${prefix}-EXT-${String(countInProject + 1).padStart(
-      2,
-      "0"
-    )}-${Math.floor(10 + Math.random() * 89)}`;
-
-    const fullDesc = [
-      `📋 Nguồn: Google Form Ngoài Team MKT`,
-      `• Người gửi: ${senderName} (${senderDepartment})`,
-      senderContact ? `• Liên hệ: ${senderContact}` : null,
-      timing.warningMessage ? `• Cảnh báo thời gian: ${timing.warningMessage}` : null,
-      body.description ? `\nNội dung yêu cầu:\n${String(body.description)}` : null,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    const created = await prisma.task.create({
-      data: {
-        code,
-        title: `[Ngoài Team] ${title}`,
-        description: fullDesc,
-        platform,
-        taskType,
-        status: "BRIEF_REVIEW",
-        priority: timing.isRushOrder ? "URGENT" : "NORMAL",
-        isMediaOrder: TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false,
-        quantity: Math.max(1, Number(body.quantity || 1)),
-        isRushOrder: timing.isRushOrder,
-        isOutsideDepartment: true,
-        externalSenderName: senderName,
-        externalDepartment: senderDepartment,
-        externalContact: senderContact || null,
-        dueAt,
-        projectId: project.id,
-        requesterId: leader.id,
-        assets: briefUrl
-          ? {
-              create: {
-                kind: "BRIEF_REF",
-                label: `Tài liệu từ ${senderName}`,
-                url: briefUrl,
-                version: 1,
-                createdById: leader.id,
-              },
-            }
-          : undefined,
-      },
-      include: {
-        project: { select: { id: true, slug: true, name: true, color: true } },
-      },
-    });
-
-    await recordActivity({
-      entityType: "TASK",
-      entityId: created.id,
-      taskId: created.id,
-      actorId: leader.id,
-      action: "CREATE",
-      summary: `Tiếp nhận đơn Google Form từ ${senderName} (${senderDepartment})${
-        timing.isRushOrder ? " — CẢNH BÁO GẤP < 7 NGÀY" : ""
-      }.`,
-    });
-
-    const allLeaders = await prisma.user.findMany({
-      where: { role: "LEADER", isActive: true },
-      select: { id: true },
-    });
-
-    for (const l of allLeaders) {
-      await createNotification({
-        userId: l.id,
-        type: "EXTERNAL_INTAKE",
-        title: `Đơn Google Form mới: ${created.code}`,
-        message: `${senderName} (${senderDepartment}) vừa gửi yêu cầu "${title}"${
-          timing.warningMessage ? ` • ⚠️ ${timing.warningMessage}` : ""
-        }.`,
-        linkUrl: "/outputs?readiness=NEEDS_REVIEW",
-        sendEmailNow: timing.isRushOrder,
-      });
-    }
 
     return NextResponse.json(
       {
         ok: true,
-        task: created,
+        task,
         ruleD7Warning: timing.warningMessage,
       },
       { status: 201 }

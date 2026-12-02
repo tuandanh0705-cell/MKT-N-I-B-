@@ -5,13 +5,16 @@ import { useRouter } from "next/navigation";
 import {
   X,
   AlertTriangle,
+  Building2,
   Plus,
   Camera,
   ClipboardList,
 } from "lucide-react";
 import { TASK_TYPE_META, DEFAULT_CONTENT_PILLARS } from "@/lib/constants";
+import { EXTERNAL_DEPARTMENT_PRESETS } from "@/lib/external-order";
 import { getProjectContentOptions } from "@/lib/content-plan";
 import {
+  getCompliantD7DateTimeLocal,
   getPresetDateTimeLocal,
   parseVnDateTimeLocalToIso,
 } from "@/lib/dates";
@@ -60,6 +63,7 @@ interface CreateTaskModalProps {
   defaultTaskType?: TaskType;
   defaultOrderMode?: "MEDIA" | "TASK";
   defaultVideoKind?: VideoOrderKind;
+  defaultOutsideDepartment?: boolean;
   defaultParentTaskId?: string;
   defaultParentLabel?: string;
   onCreated: (task: TaskItem) => void;
@@ -117,6 +121,7 @@ export function CreateTaskModal({
   defaultTaskType,
   defaultOrderMode,
   defaultVideoKind = "SHOOT_AND_EDIT",
+  defaultOutsideDepartment = false,
   defaultParentTaskId,
   defaultParentLabel,
   onCreated,
@@ -158,7 +163,9 @@ export function CreateTaskModal({
     ),
   ]);
   const [dueAt, setDueAt] = useState(() =>
-    getPresetDateTimeLocal(initialIsMedia ? 2 : 0, 17, 30)
+    defaultOutsideDepartment
+      ? getCompliantD7DateTimeLocal(17, 30)
+      : getPresetDateTimeLocal(initialIsMedia ? 2 : 0, 17, 30)
   );
   const [briefLinkUrl, setBriefLinkUrl] = useState("");
   const [draftDemoItems, setDraftDemoItems] = useState<DraftDemoImageItem[]>([]);
@@ -177,11 +184,25 @@ export function CreateTaskModal({
     defaultCampaignWeek ? String(defaultCampaignWeek) : ""
   );
   const [fbPostLayout, setFbPostLayout] = useState("SINGLE_SQUARE");
-  const [isOutsideDepartment, setIsOutsideDepartment] = useState(false);
+  const [isOutsideDepartment, setIsOutsideDepartment] = useState(
+    Boolean(defaultOutsideDepartment)
+  );
+  const [externalSenderName, setExternalSenderName] = useState("");
+  const [externalDepartment, setExternalDepartment] = useState(
+    defaultOutsideDepartment ? EXTERNAL_DEPARTMENT_PRESETS[0] : ""
+  );
+  const [externalContact, setExternalContact] = useState("");
   const [caption, setCaption] = useState("");
   const [leavesOnDate, setLeavesOnDate] = useState<LeaveRequestItem[]>([]);
 
-  const [timingWarning, setTimingWarning] = useState<string | null>(null);
+  const [timingWarning, setTimingWarning] = useState<string | null>(() =>
+    computeTimingWarning(
+      defaultOutsideDepartment
+        ? getCompliantD7DateTimeLocal(17, 30)
+        : getPresetDateTimeLocal(initialIsMedia ? 2 : 0, 17, 30),
+      Boolean(defaultOutsideDepartment)
+    )
+  );
   const [capacity, setCapacity] = useState<CapacityItem[]>(initialCapacity);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -320,8 +341,16 @@ export function CreateTaskModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (assigneeIds.length === 0) {
+    if (!isOutsideDepartment && assigneeIds.length === 0) {
       setError("Vui lòng chọn ít nhất 1 người thực hiện.");
+      return;
+    }
+    if (
+      isOutsideDepartment &&
+      !externalSenderName.trim() &&
+      !externalDepartment.trim()
+    ) {
+      setError("Vui lòng nhập tên người yêu cầu hoặc phòng ban đặt đơn.");
       return;
     }
     setSubmitting(true);
@@ -379,6 +408,15 @@ export function CreateTaskModal({
           quantity: effectiveQuantity,
           isMediaOrder,
           isOutsideDepartment,
+          externalSenderName: isOutsideDepartment
+            ? externalSenderName.trim() || null
+            : null,
+          externalDepartment: isOutsideDepartment
+            ? externalDepartment.trim() || null
+            : null,
+          externalContact: isOutsideDepartment
+            ? externalContact.trim() || null
+            : null,
           dueAt: parseVnDateTimeLocalToIso(dueAt),
           scheduledPublishAt: parseVnDateTimeLocalToIso(scheduledPublishAt),
           proposedBriefDueAt: parseVnDateTimeLocalToIso(proposedBriefDueAt),
@@ -594,6 +632,7 @@ export function CreateTaskModal({
               onChangeAssigneeIds={setAssigneeIds}
               users={users}
               isVideoBrief={isVideoBrief}
+              isOutsideDepartment={isOutsideDepartment}
               dueAt={dueAt}
               onChangeDueAt={applyDueAt}
             />
@@ -602,7 +641,9 @@ export function CreateTaskModal({
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                 <div className="sm:col-span-6">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Giao cho * (chọn 1 hoặc nhiều người)
+                    {isOutsideDepartment
+                      ? "Giao cho (để trống nếu chờ Leader phân công)"
+                      : "Giao cho * (chọn 1 hoặc nhiều người)"}
                   </label>
                   <MultiAssigneePicker
                     users={users}
@@ -799,6 +840,115 @@ export function CreateTaskModal({
             </>
           )}
 
+          {/* Order từ phòng ban khác (Quy tắc D-7 + Thông tin người yêu cầu) */}
+          <div
+            className={`rounded-xl border p-3 space-y-2.5 transition ${
+              isOutsideDepartment
+                ? "border-orange-300 bg-orange-50/75"
+                : "border-slate-200 bg-slate-50/60"
+            }`}
+          >
+            <label className="flex items-center justify-between gap-2 text-xs font-bold text-slate-800 cursor-pointer">
+              <span className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  data-testid="create-outside-dept-checkbox"
+                  checked={isOutsideDepartment}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setIsOutsideDepartment(checked);
+                    if (checked && !externalDepartment) {
+                      setExternalDepartment(EXTERNAL_DEPARTMENT_PRESETS[0]);
+                    }
+                    setTimingWarning(computeTimingWarning(dueAt, checked));
+                  }}
+                  className="rounded border-orange-300 text-orange-600 cursor-pointer"
+                />
+                <Building2 className="w-3.5 h-3.5 text-orange-600" />
+                <span>Order từ phòng ban khác (Quy tắc đặt trước 7 ngày)</span>
+              </span>
+              {isOutsideDepartment && (
+                <button
+                  type="button"
+                  onClick={() => applyDueAt(getCompliantD7DateTimeLocal(17, 30))}
+                  className="rounded-lg bg-white border border-orange-200 hover:bg-orange-100 text-orange-800 px-2 py-0.5 text-[11px] font-bold cursor-pointer"
+                >
+                  Đặt chuẩn D-7
+                </button>
+              )}
+            </label>
+
+            {isOutsideDepartment && (
+              <div className="space-y-2.5 pt-1 border-t border-orange-200/80">
+                <div className="flex flex-wrap gap-1">
+                  {EXTERNAL_DEPARTMENT_PRESETS.map((dept) => (
+                    <button
+                      key={dept}
+                      type="button"
+                      onClick={() => setExternalDepartment(dept)}
+                      className={`rounded-md border px-2 py-0.5 text-[11px] font-bold cursor-pointer transition ${
+                        externalDepartment === dept
+                          ? "border-orange-500 bg-orange-600 text-white"
+                          : "border-orange-200 bg-white text-orange-900 hover:bg-orange-100"
+                      }`}
+                    >
+                      {dept}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-orange-950 mb-1">
+                      Người yêu cầu *
+                    </label>
+                    <input
+                      type="text"
+                      data-testid="create-ext-sender-name"
+                      value={externalSenderName}
+                      onChange={(e) => setExternalSenderName(e.target.value)}
+                      placeholder="VD: Anh Minh, Chị Lan..."
+                      className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-orange-950 mb-1">
+                      Phòng ban / Bộ phận *
+                    </label>
+                    <input
+                      type="text"
+                      data-testid="create-ext-department"
+                      value={externalDepartment}
+                      onChange={(e) => setExternalDepartment(e.target.value)}
+                      placeholder="VD: Agency, BD, UNI, MCN, HR/KT"
+                      className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-orange-950 mb-1">
+                      SĐT / Zalo / Email liên hệ
+                    </label>
+                    <input
+                      type="text"
+                      data-testid="create-ext-contact"
+                      value={externalContact}
+                      onChange={(e) => setExternalContact(e.target.value)}
+                      placeholder="VD: 0912345678 / Zalo..."
+                      className="w-full rounded-lg border border-orange-200 bg-white px-2.5 py-1.5 text-xs focus:border-orange-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {assigneeIds.length === 0 && (
+                  <p className="text-[11px] text-orange-800">
+                    💡 Chưa chọn người thực hiện — đơn sẽ tự vào trạng thái{" "}
+                    <strong>Duyệt Brief</strong> chờ Leader tiếp nhận &amp; phân công.
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Tùy chọn nâng cao thu gọn */}
           <CreateTaskAdvancedSection
             showAdvanced={showAdvanced}
@@ -817,11 +967,6 @@ export function CreateTaskModal({
             onChangeScheduledPublishAt={setScheduledPublishAt}
             priority={priority}
             onChangePriority={setPriority}
-            isOutsideDepartment={isOutsideDepartment}
-            onChangeOutsideDepartment={(checked) => {
-              setIsOutsideDepartment(checked);
-              setTimingWarning(computeTimingWarning(dueAt, checked));
-            }}
             caption={caption}
             onChangeCaption={setCaption}
             platform={platform}

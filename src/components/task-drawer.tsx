@@ -35,6 +35,7 @@ import {
   TaskTypeBadge,
 } from "@/components/status-badge";
 import { TaskDrawerEditForm } from "@/components/task-drawer-edit-form";
+import { TaskDrawerExternalCard } from "@/components/task-drawer-external-card";
 import { TaskDrawerQcTab } from "@/components/task-drawer-qc-tab";
 import { TaskDrawerSubtasksLog } from "@/components/task-drawer-subtasks-log";
 import { TaskFeedbackChat } from "@/components/task-feedback-chat";
@@ -863,6 +864,16 @@ function TaskDrawerInner({
                         {task.title}
                       </h2>
                     </div>
+                  )}
+
+                  {task.isOutsideDepartment && !editMode && (
+                    <TaskDrawerExternalCard
+                      task={task}
+                      users={users}
+                      currentUserRole={currentUserRole}
+                      saving={saving}
+                      onPatch={runPatch}
+                    />
                   )}
 
                   {task.revisionCount >= task.maxRevisions && (

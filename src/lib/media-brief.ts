@@ -133,8 +133,10 @@ export const IMAGE_RATIO_OPTIONS = [
   "4:5 (Dọc FB)",
   "9:16 (Story / Reels)",
   "16:9 (Ngang)",
-  "Khác",
+  "Kích thước tùy chỉnh",
 ] as const;
+
+export const CUSTOM_IMAGE_RATIO_OPTION = "Kích thước tùy chỉnh";
 
 export const VIDEO_RATIO_OPTIONS = [
   "1080 × 1920 (9:16 TikTok / Reels / Story)",

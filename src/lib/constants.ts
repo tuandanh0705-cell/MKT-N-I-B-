@@ -158,6 +158,137 @@ export const DEFAULT_CONTENT_PILLARS: string[] = [
   "Minigame / Seeding",
 ];
 
+export type CustomDimensionUnit = "px" | "cm" | "mm";
+
+export interface ParsedCustomLayout {
+  width: number;
+  height: number;
+  unit: CustomDimensionUnit;
+  label: string;
+  aspectRatio: string;
+  clampedAspectRatio: string;
+  rawAspect: number;
+  ratioText: string;
+}
+
+export const CUSTOM_LAYOUT_PREFIX = "CUSTOM:";
+
+export const CUSTOM_DIMENSION_PRESETS: Array<{
+  label: string;
+  width: number;
+  height: number;
+  unit: CustomDimensionUnit;
+  note?: string;
+}> = [
+  { label: "1080×1350 px", width: 1080, height: 1350, unit: "px", note: "4:5 dọc" },
+  { label: "1920×600 px", width: 1920, height: 600, unit: "px", note: "Banner Web" },
+  { label: "80×180 cm", width: 80, height: 180, unit: "cm", note: "Standee" },
+  { label: "300×200 cm", width: 300, height: 200, unit: "cm", note: "Backdrop" },
+];
+
+export function computeAspectRatioText(width: number, height: number): string {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return "";
+  }
+  const rw = Math.round(width * 10);
+  const rh = Math.round(height * 10);
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  const g = gcd(rw, rh) || 1;
+  const sw = rw / g;
+  const sh = rh / g;
+  if (sw <= 25 && sh <= 25) {
+    return `${sw}:${sh}`;
+  }
+  const ratio = width / height;
+  if (ratio >= 1) {
+    return `${Number(ratio.toFixed(2))}:1`;
+  }
+  return `1:${Number((height / width).toFixed(2))}`;
+}
+
+export function formatCustomLayoutValue(
+  width: number,
+  height: number,
+  unit: CustomDimensionUnit = "px"
+): string {
+  const safeW = Math.max(1, Math.min(50000, Number(width) || 1200));
+  const safeH = Math.max(1, Math.min(50000, Number(height) || 1200));
+  const cleanW = Number.isInteger(safeW) ? String(safeW) : String(Number(safeW.toFixed(1)));
+  const cleanH = Number.isInteger(safeH) ? String(safeH) : String(Number(safeH.toFixed(1)));
+  return unit === "px"
+    ? `${CUSTOM_LAYOUT_PREFIX}${cleanW}x${cleanH}`
+    : `${CUSTOM_LAYOUT_PREFIX}${cleanW}x${cleanH}${unit}`;
+}
+
+export function parseCustomLayoutValue(
+  raw?: string | null
+): ParsedCustomLayout | null {
+  if (!raw || !raw.startsWith(CUSTOM_LAYOUT_PREFIX)) return null;
+  const match = raw.match(/^CUSTOM:(\d+(?:\.\d+)?)x(\d+(?:\.\d+)?)(px|cm|mm)?$/i);
+  if (!match) return null;
+  const width = Number(match[1]);
+  const height = Number(match[2]);
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return null;
+  }
+  const unit = (match[3]?.toLowerCase() || "px") as CustomDimensionUnit;
+  const rawAspect = width / height;
+  // Giữ khung xem trước đẹp, không bị quá dài/dẹt khi nhập Standee 80×200 hoặc Banner siêu rộng
+  const clamped = Math.min(3.2, Math.max(0.38, rawAspect));
+  const ratioText = computeAspectRatioText(width, height);
+  return {
+    width,
+    height,
+    unit,
+    label: `${width} × ${height} ${unit}`,
+    aspectRatio: `${width} / ${height}`,
+    clampedAspectRatio: String(Number(clamped.toFixed(4))),
+    rawAspect,
+    ratioText,
+  };
+}
+
+export function formatCustomRatioText(
+  width: number,
+  height: number,
+  unit: CustomDimensionUnit = "px",
+  note?: string
+): string {
+  const safeW = Math.max(1, Math.min(50000, Number(width) || 1200));
+  const safeH = Math.max(1, Math.min(50000, Number(height) || 1200));
+  const ratioText = computeAspectRatioText(safeW, safeH);
+  const cleanNote = (note || "").trim();
+  const detailParts = [ratioText, cleanNote].filter(Boolean);
+  return detailParts.length > 0
+    ? `${safeW} × ${safeH} ${unit} (${detailParts.join(" • ")})`
+    : `${safeW} × ${safeH} ${unit}`;
+}
+
+export function parseCustomRatioText(raw?: string | null): {
+  width: string;
+  height: string;
+  unit: CustomDimensionUnit;
+  note: string;
+} {
+  const text = (raw || "").trim();
+  const match = text.match(
+    /^(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)\s*(px|cm|mm)?(?:\s*\(([^)]+)\)|\s+(.*))?$/i
+  );
+  if (!match) {
+    return { width: "", height: "", unit: "px", note: text };
+  }
+  const unit = (match[3]?.toLowerCase() || "px") as CustomDimensionUnit;
+  let note = (match[4] || match[5] || "").trim();
+  // Tách bỏ phần tỷ lệ tự sinh ở đầu ngoặc (vd: "4:5 • Standee" -> "Standee")
+  note = note.replace(/^\d+(?:\.\d+)?:\d+(?:\.\d+)?(?:\s*[•\-–]\s*)?/, "").trim();
+  return {
+    width: match[1],
+    height: match[2],
+    unit,
+    note,
+  };
+}
+
 export interface FbPostLayoutSpec {
   group: string;
   label: string;

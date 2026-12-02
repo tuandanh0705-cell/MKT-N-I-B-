@@ -3,14 +3,23 @@
 import Link from "next/link";
 import {
   AlertTriangle,
+  Building2,
   Check,
+  ClipboardCheck,
+  Copy,
   ExternalLink,
   Link2,
+  Phone,
   Send,
   Trash2,
+  User,
 } from "lucide-react";
 import { TASK_STATUS_META, isTaskOverdue } from "@/lib/constants";
 import { formatVnDateTime, parseVnDateTimeLocalToIso } from "@/lib/dates";
+import { buildPublicOrderTrackPath } from "@/lib/external-order";
+import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
+import { TaskAssigneesBadges } from "@/components/task-assignees-badges";
+import { useToast } from "@/components/toast-provider";
 import {
   VIDEO_ORDER_KIND_META,
   countFilledScriptRows,
@@ -18,8 +27,10 @@ import {
   normalizeMediaBriefItems,
 } from "@/lib/media-brief";
 import { canUserDeleteTask } from "@/lib/task-delete";
-import { formatTaskAssigneesLabel, getTaskAssignees } from "@/lib/task-assignees";
-import type { TaskItem } from "@/types/crm";
+import {
+  getTaskAssigneeIds,
+} from "@/lib/task-assignees";
+import type { SimpleUser, TaskItem } from "@/types/crm";
 import type { TaskStatus, UserRole } from "@/generated/prisma/client";
 
 export function toVnDateTimeInputValue(input?: string | Date | null): string {
@@ -51,6 +62,7 @@ export function formatVnShortDate(input: string | Date): string {
 
 interface MediaBriefRowProps {
   task: TaskItem;
+  users: SimpleUser[];
   index: number;
   isImageTab: boolean;
   isOutsideTab?: boolean;
@@ -66,6 +78,7 @@ interface MediaBriefRowProps {
   allStatuses: TaskStatus[];
   memberEditableStatuses: Set<TaskStatus>;
   onSelectTask: (taskId: string) => void;
+  onOpenCheckModal?: (taskId: string) => void;
   onPatchTask: (
     taskId: string,
     payload: Record<string, unknown>,
@@ -77,6 +90,7 @@ interface MediaBriefRowProps {
 
 export function MediaBriefRow({
   task: t,
+  users,
   index,
   isImageTab,
   isOutsideTab = false,
@@ -92,13 +106,20 @@ export function MediaBriefRow({
   allStatuses,
   memberEditableStatuses,
   onSelectTask,
+  onOpenCheckModal,
   onPatchTask,
   onToggleSelectDelete,
   onRequestDeleteSingle,
 }: MediaBriefRowProps) {
+  const { showToast } = useToast();
   const stMeta = TASK_STATUS_META[t.status] ?? TASK_STATUS_META.DRAFT;
   const overdue = isTaskOverdue(t);
   const deletable = canUserDeleteTask(t, currentUserId, currentUserRole);
+  const assigneeIds = getTaskAssigneeIds(t);
+  const needsLeaderCheck =
+    currentUserRole === "LEADER" &&
+    (t.status === "BRIEF_REVIEW" ||
+      (t.isOutsideDepartment && assigneeIds.length === 0));
   const briefAsset = t.assets.find((a) => a.kind === "BRIEF_REF");
   const outputAsset =
     t.assets.find((a) => a.kind === "FINAL") ||
@@ -233,14 +254,22 @@ export function MediaBriefRow({
             <button
               type="button"
               disabled={busy}
-              onClick={() =>
-                onPatchTask(
-                  t.id,
-                  { action: "APPROVE_BRIEF" },
-                  `Đã duyệt Brief ${t.code}.`
-                )
+              onClick={() => {
+                if (onOpenCheckModal && (t.isOutsideDepartment || assigneeIds.length === 0)) {
+                  onOpenCheckModal(t.id);
+                } else {
+                  onPatchTask(
+                    t.id,
+                    { action: "APPROVE_BRIEF" },
+                    `Đã duyệt Brief ${t.code}.`
+                  );
+                }
+              }}
+              title={
+                t.isOutsideDepartment || assigneeIds.length === 0
+                  ? "Check đơn & Giao PIC"
+                  : "Duyệt Brief ngay"
               }
-              title="Duyệt Brief ngay"
               className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white p-1 cursor-pointer"
             >
               <Check className="w-3 h-3" />
@@ -286,7 +315,7 @@ export function MediaBriefRow({
               )}
               {t.isRushOrder && (
                 <span className="rounded bg-rose-100 text-rose-700 px-1.5 py-0.5">
-                  Gấp
+                  {t.isOutsideDepartment ? "⚡ Gấp (<7 ngày)" : "Gấp"}
                 </span>
               )}
             </div>
@@ -340,18 +369,26 @@ export function MediaBriefRow({
         <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
           <span className="font-mono font-semibold text-slate-400">{t.code}</span>
           {t.isOutsideDepartment && (
-            <span className="rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 font-extrabold text-amber-900">
-              Ngoài team
+            <span className="inline-flex items-center gap-1 rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 font-extrabold text-amber-900">
+              <Building2 className="w-3 h-3 shrink-0" />
+              {t.externalDepartment || "Ngoài team"}
+            </span>
+          )}
+          {t.isOutsideDepartment && t.externalSenderName && (
+            <span className="inline-flex items-center gap-1 rounded bg-orange-50 border border-orange-200 px-1.5 py-0.5 font-semibold text-orange-900">
+              <User className="w-3 h-3 shrink-0" />
+              {t.externalSenderName}
+            </span>
+          )}
+          {t.isOutsideDepartment && t.externalContact && (
+            <span className="inline-flex items-center gap-1 rounded bg-slate-100 border border-slate-200 px-1.5 py-0.5 font-medium text-slate-700">
+              <Phone className="w-2.5 h-2.5 shrink-0" />
+              {t.externalContact}
             </span>
           )}
           {t.publishChannel && (
             <span className="rounded bg-blue-50 border border-blue-200 px-1.5 py-0.5 font-semibold text-blue-800">
               {t.publishChannel}
-            </span>
-          )}
-          {getTaskAssignees(t).length > 0 && (
-            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-700">
-              PIC: {formatTaskAssigneesLabel(t)}
             </span>
           )}
           {briefItems.map((it, itemIdx) => {
@@ -426,9 +463,92 @@ export function MediaBriefRow({
         </div>
       </td>
 
-      {/* 7. Chi tiết */}
+      {/* 7. PIC (Người phụ trách trong team) */}
+      <td className="py-3 px-3 min-w-[165px]">
+        {currentUserRole === "LEADER" ? (
+          <MultiAssigneePicker
+            users={users}
+            value={assigneeIds}
+            disabled={busy}
+            compact
+            highlightEmpty
+            usePortal
+            popoverAlign="right"
+            placeholder="+ Chọn PIC"
+            testId={`row-pic-picker-${t.code}`}
+            prioritizeScopes={
+              isVideoRow
+                ? ["MEDIA_VIDEO", "CONTENT_EDIT", "MEDIA_DESIGN", "CONTENT_DESIGN"]
+                : ["MEDIA_DESIGN", "CONTENT_DESIGN", "MEDIA_VIDEO", "CONTENT_EDIT"]
+            }
+            prioritizeGroupLabel={
+              isVideoRow ? "🎬 Team Video" : "🎨 Team Thiết kế / Media"
+            }
+            onChange={(nextIds) => {
+              const names = users
+                .filter((u) => nextIds.includes(u.id))
+                .map((u) => u.name)
+                .join(", ");
+              void onPatchTask(
+                t.id,
+                {
+                  assigneeIds: nextIds,
+                  assigneeId: nextIds[0] || null,
+                },
+                nextIds.length > 0
+                  ? `Đã giao PIC ${names} cho đơn ${t.code}!`
+                  : `Đã bỏ phân công PIC của đơn ${t.code}.`
+              );
+            }}
+          />
+        ) : (
+          <TaskAssigneesBadges
+            task={t}
+            size="sm"
+            emptyLabel="Chưa giao PIC"
+          />
+        )}
+      </td>
+
+      {/* 8. Chi tiết & Leader Check */}
       <td className="py-3 px-3 text-right whitespace-nowrap">
         <div className="inline-flex items-center gap-1.5">
+          {currentUserRole === "LEADER" &&
+            onOpenCheckModal &&
+            (needsLeaderCheck || t.isOutsideDepartment) && (
+              <button
+                type="button"
+                data-testid={`row-check-order-${t.code}`}
+                onClick={() => onOpenCheckModal(t.id)}
+                className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs ${
+                  needsLeaderCheck
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                    : "border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
+                }`}
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                {needsLeaderCheck ? "Check & Giao PIC" : "Check đơn"}
+              </button>
+            )}
+          {t.isOutsideDepartment && (
+            <button
+              type="button"
+              onClick={() => {
+                const path = buildPublicOrderTrackPath(t.code);
+                const fullUrl =
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}${path}`
+                    : path;
+                navigator.clipboard?.writeText(fullUrl);
+                showToast(`Đã copy link tra cứu đơn ${t.code}!`);
+              }}
+              title="Copy link tra cứu tiến độ gửi phòng ban đặt đơn"
+              className="rounded-lg border border-orange-200 bg-orange-50 hover:bg-orange-100 px-2 py-1 text-[11px] font-bold text-orange-800 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Copy className="w-3 h-3" />
+              Link tra cứu
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onSelectTask(t.id)}

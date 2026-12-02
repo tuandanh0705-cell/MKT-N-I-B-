@@ -191,6 +191,28 @@ export function getPresetDateTimeLocal(
   return `${dateStr}T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
+/**
+ * Trả về mốc datetime-local (giờ VN) luôn đạt chuẩn D-7:
+ * tối thiểu đủ >= 7 ngày (168h) kể từ hiện tại và tự tránh T7/CN.
+ */
+export function getCompliantD7DateTimeLocal(
+  hour = 17,
+  minute = 30
+): string {
+  const minTime = Date.now() + 7 * 24 * 60 * 60 * 1000 + 30 * 60 * 1000;
+  for (let offset = 7; offset <= 12; offset++) {
+    const candidateStr = getPresetDateTimeLocal(offset, hour, minute);
+    const iso = parseVnDateTimeLocalToIso(candidateStr);
+    if (!iso) continue;
+    const d = new Date(iso);
+    if (d.getTime() < minTime) continue;
+    const { dayOfWeek } = getVnClock(d);
+    if (dayOfWeek === 0 || dayOfWeek === 6) continue;
+    return candidateStr;
+  }
+  return getPresetDateTimeLocal(8, hour, minute);
+}
+
 export function getVnMonthKey(date: Date = new Date()): string {
   return getVnDateString(date).slice(0, 7);
 }

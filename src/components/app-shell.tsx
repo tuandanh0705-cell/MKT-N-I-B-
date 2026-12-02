@@ -59,6 +59,7 @@ interface AppShellProps {
   projects: SimpleProject[];
   initialNotifications: NotificationItem[];
   pendingReviewsCount: number;
+  pendingExternalOrdersCount?: number;
   initialChatUnreadCount?: number;
   children: React.ReactNode;
 }
@@ -68,6 +69,7 @@ export function AppShell({
   projects,
   initialNotifications,
   pendingReviewsCount,
+  pendingExternalOrdersCount = 0,
   initialChatUnreadCount = 0,
   children,
 }: AppShellProps) {
@@ -103,6 +105,16 @@ export function AppShell({
     pendingReviewsOverride && pendingReviewsOverride.base === pendingReviewsCount
       ? pendingReviewsOverride.value
       : pendingReviewsCount;
+
+  const [pendingExternalOverride, setPendingExternalOverride] = useState<{
+    base: number;
+    value: number;
+  } | null>(null);
+  const livePendingExternalOrders =
+    pendingExternalOverride &&
+    pendingExternalOverride.base === pendingExternalOrdersCount
+      ? pendingExternalOverride.value
+      : pendingExternalOrdersCount;
 
   // Modal Cài đặt Tài khoản Cá nhân, Tìm nhanh Ctrl+K & Thùng rác
   const [accountModalTab, setAccountModalTab] =
@@ -212,6 +224,12 @@ export function AppShell({
               value: data.pendingReviewsCount,
             });
           }
+          if (typeof data.pendingExternalOrdersCount === "number") {
+            setPendingExternalOverride({
+              base: pendingExternalOrdersCount,
+              value: data.pendingExternalOrdersCount,
+            });
+          }
           handleIncomingAlerts(data.notifications, data.chatUnreadCount);
         })
         .catch(() => {});
@@ -264,7 +282,12 @@ export function AppShell({
       window.removeEventListener("reviews-count-updated", onReviewsSync);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [initialChatUnreadCount, pendingReviewsCount, router]);
+  }, [
+    initialChatUnreadCount,
+    pendingReviewsCount,
+    pendingExternalOrdersCount,
+    router,
+  ]);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -329,10 +352,13 @@ export function AppShell({
         ...(!isMediaProduction
           ? [
               {
-                href: "/media-orders",
+                href:
+                  user.role === "LEADER" && livePendingExternalOrders > 0
+                    ? "/media-orders?tab=OUTSIDE_TEAM"
+                    : "/media-orders",
                 label: "Order Media",
                 icon: Camera,
-                badge: 0,
+                badge: user.role === "LEADER" ? livePendingExternalOrders : 0,
               },
             ]
           : []),
@@ -418,9 +444,10 @@ export function AppShell({
   const activePageTitle = (() => {
     const matchedNav = navGroups
       .flatMap((g) => g.items)
-      .find(
-        (item) => pathname === item.href || pathname.startsWith(item.href + "/")
-      );
+      .find((item) => {
+        const baseHref = item.href.split("?")[0];
+        return pathname === baseHref || pathname.startsWith(baseHref + "/");
+      });
     if (matchedNav) return matchedNav.label;
     const matchedProj = projects.find((p) => pathname === `/projects/${p.slug}`);
     if (matchedProj) return `Dự án • ${matchedProj.name}`;
@@ -495,8 +522,9 @@ export function AppShell({
               </div>
               {group.items.map((item) => {
                 const Icon = item.icon;
+                const baseHref = item.href.split("?")[0];
                 const active =
-                  pathname === item.href || pathname.startsWith(item.href + "/");
+                  pathname === baseHref || pathname.startsWith(baseHref + "/");
                 return (
                   <Link
                     key={item.href}

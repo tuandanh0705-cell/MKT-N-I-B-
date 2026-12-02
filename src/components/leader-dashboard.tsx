@@ -3,8 +3,11 @@
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
+  AlertTriangle,
   Bot,
+  Building2,
   Check,
+  ClipboardCheck,
   ExternalLink,
   GraduationCap,
   LayoutGrid,
@@ -12,17 +15,23 @@ import {
   Plus,
   Search,
   Sparkles,
+  User,
   X,
 } from "lucide-react";
 import { useToast } from "@/components/toast-provider";
 import { parseSavedAiQcResult } from "@/lib/gemini-shared";
 import type { LeaderLearningOverview } from "@/lib/knowledge-data";
 import { TaskCard } from "@/components/task-card";
-import { TaskAssigneesBadges } from "@/components/task-assignees-badges";
 import { TaskStatusBadge } from "@/components/status-badge";
 import { CreateTaskModal } from "@/components/create-task-modal";
+import { LeaderOrderCheckModal } from "@/components/leader-order-check-modal";
+import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import { TaskDrawer } from "@/components/task-drawer";
-import { getTaskAssignees, isUserAssignedToTask } from "@/lib/task-assignees";
+import {
+  getTaskAssigneeIds,
+  getTaskAssignees,
+  isUserAssignedToTask,
+} from "@/lib/task-assignees";
 import { DenDenMushiIcon, PirateAvatar } from "@/components/pirate-art";
 import {
   Pirate3DCrewCardGrid,
@@ -92,6 +101,8 @@ export function LeaderDashboard({
   const [searchQuery, setSearchQuery] = useState("");
   const [visibleLimit, setVisibleLimit] = useState<number>(25);
   const [quickApprovingId, setQuickApprovingId] = useState<string | null>(null);
+  const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [checkingOrderId, setCheckingOrderId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [showShipDeck, setShowShipDeck] = useState(false);
@@ -102,6 +113,29 @@ export function LeaderDashboard({
   ).length;
   const overdueTasks = tasks.filter((t) => isTaskOverdue(t));
   const outsideDeptCount = tasks.filter((t) => Boolean(t.isOutsideDepartment)).length;
+  const pendingExternalOrders = useMemo(
+    () =>
+      tasks
+        .filter(
+          (t) =>
+            Boolean(t.isOutsideDepartment) &&
+            t.status !== "DONE" &&
+            t.status !== "PUBLISHED" &&
+            (t.status === "BRIEF_REVIEW" || getTaskAssignees(t).length === 0)
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        ),
+    [tasks]
+  );
+  const checkingOrder = useMemo(
+    () =>
+      checkingOrderId
+        ? tasks.find((t) => t.id === checkingOrderId) || null
+        : null,
+    [checkingOrderId, tasks]
+  );
   const atRiskCheckins = todayCheckins.filter((c) => c.status === "AT_RISK");
   const doneCount = tasks.filter(
     (t) =>
@@ -215,6 +249,40 @@ export function LeaderDashboard({
     setSelectedAssigneeId(next);
     if (next !== "ALL") {
       listSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  async function handleAssignRowPic(target: TaskItem, nextIds: string[]) {
+    setAssigningId(target.id);
+    try {
+      const res = await fetch(`/api/tasks/${target.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assigneeIds: nextIds,
+          assigneeId: nextIds[0] || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không cập nhật được PIC.", "error");
+        return;
+      }
+      if (data.task) handleTaskUpdated(data.task as TaskItem);
+      window.dispatchEvent(new Event("reviews-count-updated"));
+      const names = users
+        .filter((u) => nextIds.includes(u.id))
+        .map((u) => u.name)
+        .join(", ");
+      showToast(
+        nextIds.length > 0
+          ? `Đã giao PIC ${names} cho ${target.code}!`
+          : `Đã bỏ phân công PIC của ${target.code}.`
+      );
+    } catch {
+      showToast("Lỗi kết nối máy chủ.", "error");
+    } finally {
+      setAssigningId(null);
     }
   }
 
@@ -426,6 +494,124 @@ export function LeaderDashboard({
           </Link>
         )}
       </div>
+
+      {/* Khay Đơn Order từ Phòng ban khác chờ Leader check & giao PIC */}
+      {pendingExternalOrders.length > 0 && (
+        <div
+          data-testid="leader-pending-orders-inbox"
+          className="bg-white rounded-2xl border-2 border-orange-300 shadow-sm p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
+                <ClipboardCheck className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-sm font-extrabold text-orange-950">
+                  📥 Đơn Order phòng ban ngoài chờ Leader check &amp; giao PIC (
+                  {pendingExternalOrders.length})
+                </h2>
+                <p className="text-[11px] text-orange-800/80">
+                  Kiểm tra yêu cầu chi tiết từng ảnh, chọn thành viên PIC phụ trách và
+                  duyệt giao việc ngay tại đây.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              href="/media-orders?tab=OUTSIDE_TEAM"
+              className="rounded-xl border border-orange-200 bg-orange-50 hover:bg-orange-100 text-orange-900 px-3 py-1.5 text-xs font-bold whitespace-nowrap"
+            >
+              Mở toàn bộ Đơn Ngoài Team →
+            </Link>
+          </div>
+
+          <div className="space-y-2">
+            {pendingExternalOrders.slice(0, 6).map((ord) => {
+              const picIds = getTaskAssigneeIds(ord);
+              return (
+                <div
+                  key={ord.id}
+                  className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
+                >
+                  <div className="min-w-0 space-y-1 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-[11px] font-black rounded bg-slate-900 text-amber-300 px-2 py-0.5">
+                        {ord.code}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900">
+                        <Building2 className="w-3 h-3" />
+                        {ord.externalDepartment || "Ngoài team"}
+                      </span>
+                      {ord.externalSenderName && (
+                        <span className="inline-flex items-center gap-1 rounded bg-white border border-orange-200 px-1.5 py-0.5 text-[11px] font-semibold text-orange-900">
+                          <User className="w-3 h-3" />
+                          {ord.externalSenderName}
+                        </span>
+                      )}
+                      {ord.isRushOrder && (
+                        <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 border border-rose-200 px-1.5 py-0.5 text-[10.5px] font-extrabold text-rose-700">
+                          <AlertTriangle className="w-3 h-3" />
+                          Gấp &lt; 7 ngày
+                        </span>
+                      )}
+                      <TaskStatusBadge status={ord.status} />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setCheckingOrderId(ord.id)}
+                      className="text-left font-extrabold text-slate-900 hover:text-blue-700 line-clamp-1 cursor-pointer"
+                    >
+                      {ord.title}
+                    </button>
+                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                      <span>
+                        {TASK_TYPE_META[ord.taskType]?.label} •{" "}
+                        <strong>{ord.quantity}</strong>{" "}
+                        {ord.taskType === "MEDIA_VIDEO" ? "video" : "ảnh/sp"}
+                      </span>
+                      <span>•</span>
+                      <span>Deadline: {formatVnDateTime(ord.dueAt)}</span>
+                      {ord.externalContact && (
+                        <>
+                          <span>•</span>
+                          <span>Liên hệ: {ord.externalContact}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <div className="w-44">
+                      <MultiAssigneePicker
+                        users={users}
+                        value={picIds}
+                        disabled={assigningId === ord.id}
+                        compact
+                        highlightEmpty
+                        usePortal
+                        popoverAlign="right"
+                        placeholder="+ Chọn PIC nhanh"
+                        testId={`leader-inbox-pic-${ord.code}`}
+                        onChange={(nextIds) => void handleAssignRowPic(ord, nextIds)}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      data-testid={`leader-inbox-check-${ord.code}`}
+                      onClick={() => setCheckingOrderId(ord.id)}
+                      className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5" />
+                      Check &amp; Giao PIC
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Biệt Đội Mũ Rơm: Tên bên trái + Nhân vật 3D chuyển động bên phải */}
       <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-4 space-y-3.5">
@@ -644,11 +830,22 @@ export function LeaderDashboard({
                           {t.project.name}
                         </span>
                       </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap text-xs font-semibold text-slate-700">
-                        <TaskAssigneesBadges
-                          task={t}
-                          size="sm"
-                          emptyLabel="Chưa phân công"
+                      <td
+                        className="py-2.5 px-3 whitespace-nowrap text-xs font-semibold text-slate-700 min-w-[165px]"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <MultiAssigneePicker
+                          users={users}
+                          value={getTaskAssigneeIds(t)}
+                          disabled={assigningId === t.id}
+                          compact
+                          highlightEmpty={
+                            t.isOutsideDepartment || t.status === "BRIEF_REVIEW"
+                          }
+                          usePortal
+                          popoverAlign="right"
+                          placeholder="+ Chọn PIC"
+                          onChange={(nextIds) => void handleAssignRowPic(t, nextIds)}
                         />
                       </td>
                       <td className="py-2.5 px-3 whitespace-nowrap">
@@ -687,17 +884,29 @@ export function LeaderDashboard({
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="inline-flex items-center gap-1.5">
-                          {canApproveRow && (
-                            <button
-                              type="button"
-                              disabled={quickApprovingId === t.id}
-                              onClick={(e) => void handleQuickApproveRow(e, t)}
-                              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Check className="w-3 h-3" />
-                              {quickApprovingId === t.id ? "..." : "Duyệt"}
-                            </button>
-                          )}
+                          {canApproveRow &&
+                            (t.status === "BRIEF_REVIEW" &&
+                            (t.isOutsideDepartment ||
+                              getTaskAssigneeIds(t).length === 0) ? (
+                              <button
+                                type="button"
+                                onClick={() => setCheckingOrderId(t.id)}
+                                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <ClipboardCheck className="w-3 h-3" />
+                                Check &amp; Giao
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={quickApprovingId === t.id}
+                                onClick={(e) => void handleQuickApproveRow(e, t)}
+                                className="rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Check className="w-3 h-3" />
+                                {quickApprovingId === t.id ? "..." : "Duyệt"}
+                              </button>
+                            ))}
                           {latestAsset &&
                             (latestAsset.url.startsWith("data:image/") ? (
                               <button
@@ -781,6 +990,15 @@ export function LeaderDashboard({
         currentUserId={currentUserId}
         defaultOrderMode="TASK"
         onCreated={(newTask) => setTasks((prev) => [newTask, ...prev])}
+      />
+
+      <LeaderOrderCheckModal
+        task={checkingOrder}
+        users={users}
+        capacity={capacity}
+        onClose={() => setCheckingOrderId(null)}
+        onUpdated={handleTaskUpdated}
+        onOpenFullDrawer={(id) => setActiveTaskId(id)}
       />
 
       <TaskDrawer

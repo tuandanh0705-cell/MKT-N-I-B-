@@ -41,7 +41,7 @@ export function MockupLightboxProvider({
     </MockupLightboxContext.Provider>
   );
 }
-import { FB_POST_LAYOUTS } from "@/lib/constants";
+import { FB_POST_LAYOUTS, parseCustomLayoutValue } from "@/lib/constants";
 import { extractAssetPreviewImageUrl } from "@/lib/output-helpers";
 
 export type SocialMockupPlatform =
@@ -197,6 +197,7 @@ function MockupVisualTile({
   overlayPlus = 0,
   isVideo = false,
   safeRightPad = false,
+  aspectStyle,
 }: {
   src?: string | null;
   alt: string;
@@ -211,6 +212,7 @@ function MockupVisualTile({
   overlayPlus?: number;
   isVideo?: boolean;
   safeRightPad?: boolean;
+  aspectStyle?: string;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = Boolean(src && failedSrc === src);
@@ -247,11 +249,16 @@ function MockupVisualTile({
         canZoom ? "cursor-zoom-in group" : ""
       } ${className}`}
       style={
-        !showImage
+        !showImage || aspectStyle
           ? {
-              background: dark
-                ? `radial-gradient(circle at 25% 20%, ${accentColor}55, transparent 58%), linear-gradient(160deg, #1E1916 0%, #2C231D 55%, #12100E 100%)`
-                : `radial-gradient(circle at 85% 18%, ${accentColor}26, transparent 55%), linear-gradient(155deg, #F5ECE2 0%, #EFE3D4 55%, #E7D6C2 100%)`,
+              ...(aspectStyle ? { aspectRatio: aspectStyle } : {}),
+              ...(!showImage
+                ? {
+                    background: dark
+                      ? `radial-gradient(circle at 25% 20%, ${accentColor}55, transparent 58%), linear-gradient(160deg, #1E1916 0%, #2C231D 55%, #12100E 100%)`
+                      : `radial-gradient(circle at 85% 18%, ${accentColor}26, transparent 55%), linear-gradient(155deg, #F5ECE2 0%, #EFE3D4 55%, #E7D6C2 100%)`,
+                  }
+                : {}),
             }
           : undefined
       }
@@ -384,9 +391,13 @@ export function FacebookMockupCard({
 
   const domainText = `${deriveSocialHandle(data.pageName).replace(/\./g, "")}.vn`;
 
-  // Xác định bố cục chính xác: tôn trọng layout chỉ định tường minh; nếu để mặc định SINGLE_SQUARE thì tự suy luận theo số ảnh
-  const explicitKey =
-    data.layout && FB_POST_LAYOUTS[data.layout] ? data.layout : undefined;
+  // Xác định bố cục chính xác: tôn trọng layout chỉ định tường minh (kể cả kích thước tùy chỉnh CUSTOM:WxH); nếu để mặc định SINGLE_SQUARE thì tự suy luận theo số ảnh
+  const customLayout = parseCustomLayoutValue(data.layout);
+  const explicitKey = customLayout
+    ? "CUSTOM"
+    : data.layout && FB_POST_LAYOUTS[data.layout]
+      ? data.layout
+      : undefined;
   let activeLayout: string;
   if (
     explicitKey &&
@@ -629,8 +640,57 @@ export function FacebookMockupCard({
         )}
       </div>
 
-      {/* Media Area — Đầy đủ 18 bố cục Feed / Album / Story & Reels / Link / Ads */}
-      {activeLayout === "TEXT_IMAGE_1" ? (
+      {/* Media Area — Đầy đủ 18 bố cục Feed / Album / Story & Reels / Link / Ads + Kích thước tùy chỉnh */}
+      {activeLayout === "CUSTOM" && customLayout ? (
+        media.length <= 1 ? (
+          <div className="relative w-full border-y border-slate-100 bg-slate-50">
+            <MockupVisualTile
+              src={media[0]}
+              alt={data.title || data.pageName}
+              className="w-full"
+              aspectStyle={customLayout.clampedAspectRatio}
+              fallbackTitle={data.title || data.pageName}
+              fallbackSubtitle={data.postFormat || undefined}
+              fallbackTag={`Kích thước tùy chỉnh · ${customLayout.ratioText}`}
+              slotSizeBadge={customLayout.label}
+              accentColor={data.pageColor}
+            />
+            {media[0] && (
+              <span
+                data-testid="custom-size-preview-badge"
+                className="pointer-events-none absolute top-2 left-2 rounded-md bg-black/65 backdrop-blur-xs text-white px-2 py-0.5 text-[10px] font-bold shadow-xs"
+              >
+                📐 {customLayout.label} ({customLayout.ratioText})
+              </span>
+            )}
+          </div>
+        ) : (
+          <div className="relative border-y border-slate-100 bg-white">
+            <div className="grid grid-cols-2 gap-0.5">
+              {media.slice(0, 4).map((src, idx) => (
+                <MockupVisualTile
+                  key={`${src.slice(0, 24)}-${idx}`}
+                  src={src}
+                  alt={`${data.title || data.pageName} #${idx + 1}`}
+                  className="w-full"
+                  aspectStyle={customLayout.clampedAspectRatio}
+                  fallbackTitle={`Ảnh #${idx + 1}`}
+                  slotSizeBadge={customLayout.label}
+                  compactTile
+                  accentColor={data.pageColor}
+                  overlayPlus={idx === 3 && media.length > 4 ? media.length - 4 : 0}
+                />
+              ))}
+            </div>
+            <span
+              data-testid="custom-size-preview-badge"
+              className="pointer-events-none absolute top-2 left-2 rounded-md bg-black/65 backdrop-blur-xs text-white px-2 py-0.5 text-[10px] font-bold shadow-xs"
+            >
+              📐 {customLayout.label} ({customLayout.ratioText})
+            </span>
+          </div>
+        )
+      ) : activeLayout === "TEXT_IMAGE_1" ? (
         <MockupVisualTile
           src={media[0]}
           alt={data.title || data.pageName}
@@ -1239,6 +1299,7 @@ export function InstagramMockupCard({
   }
 
   // Default: INSTAGRAM FEED / CAROUSEL
+  const igCustomLayout = parseCustomLayoutValue(data.layout);
   return (
     <div
       className={`bg-white rounded-2xl border border-[#E8E0D6] shadow-[0_2px_14px_rgba(38,24,12,0.06)] overflow-hidden flex flex-col ${className}`}
@@ -1261,15 +1322,21 @@ export function InstagramMockupCard({
         <MoreHorizontal className="w-4 h-4 text-[#262626] shrink-0" />
       </div>
 
-      {/* Square / 4:5 Media with Carousel Counter & Arrows */}
+      {/* Square / 4:5 / Custom Media with Carousel Counter & Arrows */}
       <div className="relative">
         <MockupVisualTile
           src={media[safeSlideIdx]}
           alt={data.title || data.pageName}
-          className="aspect-[4/5] w-full"
+          className={igCustomLayout ? "w-full" : "aspect-[4/5] w-full"}
+          aspectStyle={igCustomLayout?.clampedAspectRatio}
           fallbackTitle={data.title || data.pageName}
           fallbackSubtitle={data.postFormat || undefined}
-          fallbackTag={data.pillarLabel}
+          fallbackTag={
+            igCustomLayout
+              ? `Kích thước tùy chỉnh · ${igCustomLayout.ratioText}`
+              : data.pillarLabel
+          }
+          slotSizeBadge={igCustomLayout?.label}
           accentColor={data.pageColor}
           isVideo={Boolean(data.isVideo) && media.length <= 1}
         />

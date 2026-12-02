@@ -4,9 +4,11 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 
 const PUBLIC_PATHS = [
   "/login",
+  "/order-ngoai",
   "/api/auth/login",
   "/api/cron/reminders",
   "/api/intake/google-form",
+  "/api/intake/public",
   "/api/fanpages/ingest",
   "/manifest.webmanifest",
   "/sw.js",

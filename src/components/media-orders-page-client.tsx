@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { Camera } from "lucide-react";
-import { MediaBriefBoard, type MediaBriefKind } from "@/components/media-brief-board";
+import {
+  MediaBriefBoard,
+  type MediaBriefKind,
+  type MediaBriefTabKind,
+} from "@/components/media-brief-board";
 import { CreateTaskModal } from "@/components/create-task-modal";
 import { TaskDrawer } from "@/components/task-drawer";
 import type { VideoOrderKind } from "@/lib/media-brief";
@@ -21,6 +25,8 @@ interface MediaOrdersPageClientProps {
   capacity: CapacityItem[];
   currentUserId: string;
   currentUserRole: UserRole;
+  initialTab?: MediaBriefTabKind;
+  initialTaskId?: string;
 }
 
 export function MediaOrdersPageClient({
@@ -30,14 +36,19 @@ export function MediaOrdersPageClient({
   capacity,
   currentUserId,
   currentUserRole,
+  initialTab,
+  initialTaskId,
 }: MediaOrdersPageClientProps) {
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
-  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(
+    initialTaskId || null
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [createBriefKind, setCreateBriefKind] =
     useState<MediaBriefKind>("MEDIA_IMAGE");
   const [createVideoKind, setCreateVideoKind] =
     useState<VideoOrderKind>("SHOOT_AND_EDIT");
+  const [createOutsideDept, setCreateOutsideDept] = useState(false);
 
   function handleTaskUpdated(updated: TaskItem) {
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
@@ -70,7 +81,9 @@ export function MediaOrdersPageClient({
         tasks={tasks}
         projects={projects}
         defaultProjectId={projects[0]?.id}
+        initialTab={initialTab}
         users={users}
+        capacity={capacity}
         currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         showProjectColumn
@@ -80,15 +93,16 @@ export function MediaOrdersPageClient({
         }
         onTaskUpdated={handleTaskUpdated}
         onTaskDeleted={handleTaskDeleted}
-        onOpenCreateModal={(kind, videoKind) => {
+        onOpenCreateModal={(kind, videoKind, outsideDepartment) => {
           setCreateBriefKind(kind);
           if (videoKind) setCreateVideoKind(videoKind);
+          setCreateOutsideDept(Boolean(outsideDepartment));
           setCreateOpen(true);
         }}
       />
 
       <CreateTaskModal
-        key={`global-media-${createBriefKind}-${createVideoKind}-${createOpen ? "open" : "closed"}`}
+        key={`global-media-${createBriefKind}-${createVideoKind}-${createOutsideDept ? "ext" : "int"}-${createOpen ? "open" : "closed"}`}
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         projects={projects}
@@ -99,6 +113,7 @@ export function MediaOrdersPageClient({
         defaultTaskType={createBriefKind}
         defaultOrderMode="MEDIA"
         defaultVideoKind={createVideoKind}
+        defaultOutsideDepartment={createOutsideDept}
         onCreated={(newTask) => setTasks((prev) => [newTask, ...prev])}
       />
 

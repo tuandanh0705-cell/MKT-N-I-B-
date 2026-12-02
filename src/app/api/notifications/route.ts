@@ -17,7 +17,12 @@ export async function GET() {
     await dispatchDueChatReminders().catch(() => 0);
   });
 
-  const [notifications, chatUnreadCount, pendingReviewsCount] = await Promise.all([
+  const [
+    notifications,
+    chatUnreadCount,
+    pendingReviewsCount,
+    pendingExternalOrdersCount,
+  ] = await Promise.all([
     prisma.notification.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
@@ -35,6 +40,20 @@ export async function GET() {
           },
         })
       : Promise.resolve(0),
+    user.role === "LEADER"
+      ? prisma.task.count({
+          where: {
+            deletedAt: null,
+            archivedAt: null,
+            isOutsideDepartment: true,
+            status: { notIn: ["DONE", "PUBLISHED"] },
+            OR: [
+              { status: "BRIEF_REVIEW" },
+              { AND: [{ assigneeId: null }, { assignees: { none: {} } }] },
+            ],
+          },
+        })
+      : Promise.resolve(0),
   ]);
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
@@ -44,6 +63,7 @@ export async function GET() {
     unreadCount,
     chatUnreadCount,
     pendingReviewsCount,
+    pendingExternalOrdersCount,
   });
 }
 

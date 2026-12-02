@@ -15,8 +15,8 @@ import {
   ContentIconPicker,
   insertTextAtTextareaCursor,
 } from "@/components/content-icon-picker";
-import { FB_POST_LAYOUTS, FB_POST_LAYOUT_GROUPS } from "@/lib/constants";
 import { getPresetDateTimeLocal } from "@/lib/dates";
+import { FbLayoutSelector } from "@/components/fb-layout-selector";
 import { MediaBriefItemsEditor } from "@/components/media-brief-items-editor";
 import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import {
@@ -203,6 +203,7 @@ interface CreateTaskMediaAssigneeRowProps {
   onChangeAssigneeIds: (ids: string[]) => void;
   users: SimpleUser[];
   isVideoBrief: boolean;
+  isOutsideDepartment?: boolean;
   dueAt: string;
   onChangeDueAt: (val: string) => void;
 }
@@ -212,6 +213,7 @@ export function CreateTaskMediaAssigneeRow({
   onChangeAssigneeIds,
   users,
   isVideoBrief,
+  isOutsideDepartment = false,
   dueAt,
   onChangeDueAt,
 }: CreateTaskMediaAssigneeRowProps) {
@@ -219,17 +221,35 @@ export function CreateTaskMediaAssigneeRow({
     ? ["MEDIA_VIDEO", "CONTENT_EDIT", "MEDIA_DESIGN", "CONTENT_DESIGN"]
     : ["MEDIA_DESIGN", "CONTENT_DESIGN", "MEDIA_VIDEO", "CONTENT_EDIT"];
 
+  const deadlinePresets = isOutsideDepartment
+    ? [
+        { label: "+7 ngày (Chuẩn D-7)", days: 7, h: 17, m: 30 },
+        { label: "+10 ngày", days: 10, h: 17, m: 30 },
+        { label: "+3 ngày (Gấp)", days: 3, h: 17, m: 30 },
+      ]
+    : [
+        { label: "Hôm nay 17:30", days: 0, h: 17, m: 30 },
+        { label: "Mai 15:00", days: 1, h: 15, m: 0 },
+        { label: "Sau 2 ngày", days: 2, h: 17, m: 30 },
+      ];
+
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-1">
-          Giao cho Media * (chọn 1 hoặc nhiều)
+          {isOutsideDepartment
+            ? "Giao cho Media (để trống nếu chờ Leader phân công)"
+            : "Giao cho Media * (chọn 1 hoặc nhiều)"}
         </label>
         <MultiAssigneePicker
           users={users}
           value={assigneeIds}
           onChange={onChangeAssigneeIds}
-          placeholder="-- Chọn nhân sự Media nhận order --"
+          placeholder={
+            isOutsideDepartment
+              ? "-- Chờ Leader phân công hoặc chọn ngay --"
+              : "-- Chọn nhân sự Media nhận order --"
+          }
           prioritizeScopes={mediaScopes}
           prioritizeGroupLabel={
             isVideoBrief
@@ -246,11 +266,7 @@ export function CreateTaskMediaAssigneeRow({
             Deadline hoàn thành
           </label>
           <div className="flex flex-wrap gap-1">
-            {[
-              { label: "Hôm nay 17:30", days: 0, h: 17, m: 30 },
-              { label: "Mai 15:00", days: 1, h: 15, m: 0 },
-              { label: "Sau 2 ngày", days: 2, h: 17, m: 30 },
-            ].map((preset) => (
+            {deadlinePresets.map((preset) => (
               <button
                 key={preset.label}
                 type="button"
@@ -354,8 +370,6 @@ interface CreateTaskAdvancedSectionProps {
   onChangeScheduledPublishAt: (v: string) => void;
   priority: TaskPriority;
   onChangePriority: (p: TaskPriority) => void;
-  isOutsideDepartment: boolean;
-  onChangeOutsideDepartment: (checked: boolean) => void;
   caption: string;
   onChangeCaption: (v: string) => void;
   platform: string;
@@ -385,8 +399,6 @@ export function CreateTaskAdvancedSection({
   onChangeScheduledPublishAt,
   priority,
   onChangePriority,
-  isOutsideDepartment,
-  onChangeOutsideDepartment,
   caption,
   onChangeCaption,
   platform,
@@ -474,25 +486,13 @@ export function CreateTaskAdvancedSection({
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Bố cục bài đăng Facebook
+                Bố cục &amp; Kích thước hiển thị (Demo)
               </label>
-              <select
+              <FbLayoutSelector
                 value={fbPostLayout}
-                onChange={(e) => onChangeFbPostLayout(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
-              >
-                {FB_POST_LAYOUT_GROUPS.map((grp) => (
-                  <optgroup key={grp} label={grp}>
-                    {Object.entries(FB_POST_LAYOUTS)
-                      .filter(([, m]) => m.group === grp)
-                      .map(([k, m]) => (
-                        <option key={k} value={k}>
-                          {m.label}
-                        </option>
-                      ))}
-                  </optgroup>
-                ))}
-              </select>
+                onChange={onChangeFbPostLayout}
+                selectClassName="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+              />
             </div>
           </div>
 
@@ -524,16 +524,6 @@ export function CreateTaskAdvancedSection({
               </select>
             </div>
           </div>
-
-          <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isOutsideDepartment}
-              onChange={(e) => onChangeOutsideDepartment(e.target.checked)}
-              className="rounded border-slate-300"
-            />
-            Order từ phòng ban khác (yêu cầu đặt trước 7 ngày)
-          </label>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">

@@ -22,6 +22,7 @@ import {
   insertTextAtTextareaCursor,
 } from "@/components/content-icon-picker";
 import { CustomizableOptionSelect } from "@/components/customizable-option-select";
+import { FbLayoutSelector } from "@/components/fb-layout-selector";
 import {
   FacebookPostPreview,
   type DraftDemoImageItem,
@@ -42,7 +43,6 @@ import {
   type ProjectContentOptionKind,
 } from "@/lib/content-plan";
 import { normalizePlatformSelectValue } from "@/lib/platform-meta";
-import { FB_POST_LAYOUTS, FB_POST_LAYOUT_GROUPS } from "@/lib/constants";
 import {
   getVnDateString,
   getVnTimeString,
@@ -1174,27 +1174,15 @@ function ContentPostEditorInner({
 
             {/* Giữ FacebookPostPreview mounted để không mất ảnh demo chọn tạm khi chuyển tab */}
             <div className={rightTab === "PREVIEW" ? "space-y-2" : "hidden"}>
-              <div className="flex items-center justify-between gap-2 text-xs">
-                <span className="font-bold text-slate-700">
-                  Demo bài đăng đa nền tảng
-                </span>
-                <select
+              <div className="space-y-1.5 text-xs">
+                <div className="font-bold text-slate-700">
+                  Demo bài đăng đa nền tảng &amp; Kích thước hiển thị
+                </div>
+                <FbLayoutSelector
                   value={fbLayout}
-                  onChange={(e) => setFbLayout(e.target.value)}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs max-w-[260px]"
-                >
-                  {FB_POST_LAYOUT_GROUPS.map((grp) => (
-                    <optgroup key={grp} label={grp}>
-                      {Object.entries(FB_POST_LAYOUTS)
-                        .filter(([, m]) => m.group === grp)
-                        .map(([k, m]) => (
-                          <option key={k} value={k}>
-                            {m.label}
-                          </option>
-                        ))}
-                    </optgroup>
-                  ))}
-                </select>
+                  onChange={setFbLayout}
+                  selectClassName="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                />
               </div>
 
               <FacebookPostPreview

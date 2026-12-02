@@ -18,8 +18,13 @@ export default async function AuthenticatedAppLayout({
     redirect("/login");
   }
 
-  const [projects, notifications, pendingReviewsCount, chatUnreadCount] =
-    await Promise.all([
+  const [
+    projects,
+    notifications,
+    pendingReviewsCount,
+    pendingExternalOrdersCount,
+    chatUnreadCount,
+  ] = await Promise.all([
     prisma.project.findMany({
       where: buildProjectVisibilityWhere(user),
       orderBy: { createdAt: "asc" },
@@ -40,7 +45,22 @@ export default async function AuthenticatedAppLayout({
           where: {
             AND: [
               buildTaskVisibilityWhere(user),
+              { archivedAt: null },
               { status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] } },
+            ],
+          },
+        })
+      : Promise.resolve(0),
+    user.role === "LEADER"
+      ? prisma.task.count({
+          where: {
+            deletedAt: null,
+            archivedAt: null,
+            isOutsideDepartment: true,
+            status: { notIn: ["DONE", "PUBLISHED"] },
+            OR: [
+              { status: "BRIEF_REVIEW" },
+              { AND: [{ assigneeId: null }, { assignees: { none: {} } }] },
             ],
           },
         })
@@ -54,6 +74,7 @@ export default async function AuthenticatedAppLayout({
       projects={projects}
       initialNotifications={notifications}
       pendingReviewsCount={pendingReviewsCount}
+      pendingExternalOrdersCount={pendingExternalOrdersCount}
       initialChatUnreadCount={chatUnreadCount}
     >
       {children}
