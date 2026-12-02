@@ -12,6 +12,11 @@ import {
   isPublicIntakeEnabled,
   setPublicIntakeEnabled,
 } from "@/lib/external-order-server";
+import {
+  extractAssetPreviewImageUrl,
+  getAssetDomainLabel,
+  sortAssetsForDisplay,
+} from "@/lib/output-helpers";
 import type { VideoOrderKind } from "@/lib/media-brief";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -70,16 +75,25 @@ export async function GET(request: Request) {
           },
           assets: {
             where: {
-              kind: { in: ["FINAL", "PUBLISHED_LINK"] },
+              kind: { in: ["DEMO", "FINAL", "PUBLISHED_LINK"] },
             },
-            orderBy: [{ sortOrder: "asc" }, { createdAt: "desc" }],
+            orderBy: [
+              { sortOrder: "asc" },
+              { createdAt: "asc" },
+              { version: "asc" },
+            ],
             select: {
               id: true,
               kind: true,
               label: true,
               url: true,
+              version: true,
+              sortOrder: true,
               createdAt: true,
             },
+          },
+          _count: {
+            select: { comments: true },
           },
         },
       });
@@ -95,9 +109,40 @@ export async function GET(request: Request) {
       }
 
       const stage = getPublicOrderStage(task.status);
+      const orderedAssets = sortAssetsForDisplay(task.assets);
+      const demoAssets = orderedAssets
+        .map((a) => {
+          const trimmed = (a.url || "").trim();
+          const isInlineImage = /^data:image\//i.test(trimmed);
+          const isHttpUrl = /^https?:\/\//i.test(trimmed);
+          if (!isInlineImage && !isHttpUrl) return null;
+
+          const publicUrl = isInlineImage
+            ? `/api/intake/public/assets/${a.id}?code=${encodeURIComponent(task.code)}`
+            : trimmed;
+          const previewUrl = isInlineImage
+            ? publicUrl
+            : extractAssetPreviewImageUrl(trimmed);
+
+          return {
+            id: a.id,
+            kind: a.kind,
+            label: a.label,
+            url: publicUrl,
+            previewUrl,
+            isInlineImage,
+            domainLabel: isInlineImage
+              ? "Ảnh Demo tải lên"
+              : getAssetDomainLabel(trimmed),
+            version: a.version,
+            createdAt: a.createdAt,
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
       const deliverables = stage.isCompleted
-        ? task.assets
-            .filter((a) => /^https?:\/\//i.test(a.url))
+        ? demoAssets
+            .filter((a) => a.kind === "FINAL" || a.kind === "PUBLISHED_LINK")
             .map((a) => ({
               id: a.id,
               kind: a.kind,
@@ -128,6 +173,8 @@ export async function GET(request: Request) {
           createdAt: task.createdAt,
           updatedAt: task.updatedAt,
           completedAt: task.completedAt,
+          commentCount: task._count.comments,
+          demoAssets,
           deliverables,
         },
       });

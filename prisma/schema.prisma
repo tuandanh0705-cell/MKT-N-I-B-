@@ -426,13 +426,16 @@ model AssetLink {
 }
 
 model TaskComment {
-  id            String   @id @default(cuid())
-  taskId        String
-  authorId      String
-  content       String
-  attachmentUrl String?  @db.Text
-  qcFlagsJson   Json?
-  createdAt     DateTime @default(now())
+  id                 String   @id @default(cuid())
+  taskId             String
+  authorId           String
+  content            String
+  attachmentUrl      String?  @db.Text
+  qcFlagsJson        Json?
+  isExternal         Boolean  @default(false)
+  externalAuthorName String?
+  externalDepartment String?
+  createdAt          DateTime @default(now())
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)

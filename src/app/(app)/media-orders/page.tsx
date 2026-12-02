@@ -17,7 +17,7 @@ import { MediaOrdersPageClient } from "@/components/media-orders-page-client";
 export default async function MediaOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; taskId?: string }>;
+  searchParams: Promise<{ tab?: string; taskId?: string; openChat?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -83,6 +83,7 @@ export default async function MediaOrdersPage({
       currentUserRole={user.role}
       initialTab={initialTab}
       initialTaskId={params.taskId || undefined}
+      initialOpenChat={params.openChat === "1"}
     />
   );
 }

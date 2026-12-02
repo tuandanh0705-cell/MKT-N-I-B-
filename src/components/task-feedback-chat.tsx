@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import {
   AtSign,
+  Building2,
   ExternalLink,
   ImagePlus,
   Link2,
@@ -556,43 +557,69 @@ export function TaskFeedbackChat({
           </div>
         ) : (
           comments.map((c) => {
-            const isMine = Boolean(
-              c.pending || (myUserId && c.author.id === myUserId)
-            );
+            const isExternalMsg = Boolean(c.isExternal);
+            const isMine =
+              !isExternalMsg &&
+              Boolean(c.pending || (myUserId && c.author.id === myUserId));
             const flags = Array.isArray(c.qcFlagsJson)
               ? (c.qcFlagsJson as string[])
               : [];
             return (
               <div
                 key={c.id}
+                data-testid={
+                  isExternalMsg ? "crm-chat-external-msg" : undefined
+                }
                 className={`flex items-end gap-2 ${
                   isMine ? "justify-end" : "justify-start"
                 }`}
               >
-                {!isMine && (
-                  <PirateAvatar
-                    name={c.author.name}
-                    color={c.author.avatarColor}
-                    scope={c.author.role === "LEADER" ? "LEADER" : "CONTENT"}
-                    pirateCharacter={c.author.pirateCharacter}
-                    size="sm"
-                    animate={false}
-                  />
-                )}
+                {!isMine &&
+                  (isExternalMsg ? (
+                    <div
+                      className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center shrink-0 shadow-2xs"
+                      title={
+                        c.externalDepartment
+                          ? `Phòng ban ngoài: ${c.externalDepartment}`
+                          : "Phòng ban ngoài"
+                      }
+                    >
+                      <Building2 className="w-3.5 h-3.5" />
+                    </div>
+                  ) : (
+                    <PirateAvatar
+                      name={c.author.name}
+                      color={c.author.avatarColor}
+                      scope={c.author.role === "LEADER" ? "LEADER" : "CONTENT"}
+                      pirateCharacter={c.author.pirateCharacter}
+                      size="sm"
+                      animate={false}
+                    />
+                  ))}
 
                 <div
                   className={`max-w-[85%] flex flex-col space-y-0.5 ${
                     isMine ? "items-end" : "items-start"
                   }`}
                 >
-                  <div className="flex items-center gap-1.5 px-1 text-[10px] text-slate-500">
+                  <div className="flex flex-wrap items-center gap-1.5 px-1 text-[10px] text-slate-500">
                     <span className="font-bold text-slate-700">
-                      {isMine ? "Bạn" : c.author.name}
+                      {isExternalMsg
+                        ? c.externalAuthorName || "Phòng ban đặt đơn"
+                        : isMine
+                          ? "Bạn"
+                          : c.author.name}
                     </span>
-                    {c.author.role === "LEADER" && (
-                      <span className="rounded bg-[#0B2545] text-amber-300 px-1.5 py-0.2 text-[9px] font-bold">
-                        👒 Leader
+                    {isExternalMsg ? (
+                      <span className="rounded bg-orange-100 border border-orange-200 text-orange-800 px-1.5 py-0.2 text-[9px] font-extrabold">
+                        🏢 {c.externalDepartment || "Phòng ban ngoài"}
                       </span>
+                    ) : (
+                      c.author.role === "LEADER" && (
+                        <span className="rounded bg-[#0B2545] text-amber-300 px-1.5 py-0.2 text-[9px] font-bold">
+                          👒 Leader
+                        </span>
+                      )
                     )}
                     <span>
                       •{" "}
@@ -636,7 +663,9 @@ export function TaskFeedbackChat({
                       } ${
                         isMine
                           ? "bg-[#0B2545] text-white rounded-br-sm"
-                          : "bg-white text-slate-800 border border-amber-200/80 rounded-bl-sm"
+                          : isExternalMsg
+                            ? "bg-orange-50/90 text-slate-900 border border-orange-300 rounded-bl-sm"
+                            : "bg-white text-slate-800 border border-amber-200/80 rounded-bl-sm"
                       }`}
                     >
                       {renderTextWithLinksAndMentions(

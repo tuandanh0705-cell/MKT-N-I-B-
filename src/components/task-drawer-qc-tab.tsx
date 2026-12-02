@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Copy, ExternalLink, Link2, Smile, Trash2 } from "lucide-react";
+import { Copy, ExternalLink, ImagePlus, Link2, Smile, Trash2 } from "lucide-react";
 import {
   ContentIconPicker,
   insertTextAtTextareaCursor,
@@ -61,12 +61,79 @@ export function TaskDrawerQcTab({
   const [assetKind, setAssetKind] = useState<AssetKind>("DEMO");
   const [assetLabel, setAssetLabel] = useState("");
   const [assetUrl, setAssetUrl] = useState("");
+  const [uploadingDemoImg, setUploadingDemoImg] = useState(false);
 
   const [prevTask, setPrevTask] = useState(task);
   if (prevTask !== task) {
     setPrevTask(task);
     setCaptionDraft(task.caption || "");
     setFbLayoutDraft(task.fbPostLayout || "SINGLE_SQUARE");
+  }
+
+  function compressDemoImageFile(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("read failed"));
+      reader.onload = () => {
+        const img = document.createElement("img");
+        img.onerror = () => reject(new Error("invalid image"));
+        img.onload = () => {
+          const maxDim = 1400;
+          const scale = Math.min(
+            1,
+            maxDim / Math.max(img.width || 1, img.height || 1)
+          );
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement("canvas");
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(String(reader.result || ""));
+            return;
+          }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL("image/jpeg", 0.84));
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function handleUploadDemoImages(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploadingDemoImg(true);
+    try {
+      const selected = Array.from(files).slice(0, 6);
+      const encoded: Array<{ kind: AssetKind; label: string; url: string }> = [];
+      for (const file of selected) {
+        if (!file.type.startsWith("image/")) continue;
+        const dataUrl = await compressDemoImageFile(file);
+        encoded.push({
+          kind: assetKind === "FINAL" ? "FINAL" : "DEMO",
+          label:
+            assetLabel.trim() ||
+            file.name.replace(/\.[^.]+$/, "").slice(0, 80) ||
+            "Ảnh Demo",
+          url: dataUrl,
+        });
+      }
+      if (encoded.length === 0) {
+        showToast("Vui lòng chọn tệp ảnh hợp lệ (PNG/JPG/WEBP).", "error");
+        return;
+      }
+      await onRunPatch(
+        { newAssets: encoded },
+        `Đã tải lên ${encoded.length} ảnh ${assetKind === "FINAL" ? "Final" : "Demo"}!`
+      );
+      setAssetLabel("");
+    } catch {
+      showToast("Không tải được ảnh Demo lên. Vui lòng thử ảnh khác.", "error");
+    } finally {
+      setUploadingDemoImg(false);
+    }
   }
 
   async function handleAddAsset(e: React.FormEvent) {
@@ -276,16 +343,46 @@ export function TaskDrawerQcTab({
         </>
       )}
 
-      {/* Link Google Drive / Canva / Bài đăng */}
+      {/* Link Google Drive / Canva / Ảnh Demo */}
       <div className="rounded-2xl border border-slate-200 p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Link2 className="w-4 h-4 text-blue-600" />
-          <h3 className="text-sm font-bold text-slate-900">
-            {linkOnlyOutput
-              ? "Link đính kèm Output (Google Drive / Canva / Video...)"
-              : "Link File (Google Drive / Canva / Bài đăng)"}
-          </h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-blue-600" />
+            <h3 className="text-sm font-bold text-slate-900">
+              {linkOnlyOutput
+                ? "Ảnh Demo & Link Output (Google Drive / Canva / Video...)"
+                : "Ảnh Demo & Link File (Google Drive / Canva / Bài đăng)"}
+            </h3>
+          </div>
+
+          <label
+            data-testid="qc-upload-demo-img-label"
+            className={`rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+              saving || uploadingDemoImg ? "opacity-60 pointer-events-none" : ""
+            }`}
+          >
+            <ImagePlus className="w-3.5 h-3.5" />
+            {uploadingDemoImg ? "Đang tải ảnh..." : "Tải ảnh Demo lên"}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              data-testid="qc-upload-demo-img-input"
+              className="hidden"
+              disabled={saving || uploadingDemoImg}
+              onChange={(e) => {
+                void handleUploadDemoImages(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
         </div>
+
+        {task.isOutsideDepartment && (
+          <div className="rounded-xl border border-orange-200 bg-orange-50/70 px-3 py-2 text-[11px] font-semibold text-orange-900">
+            💡 Ảnh Demo, Link Demo &amp; Final gắn ở đây sẽ hiển thị trực tiếp cho phòng ban ngoài xem trên link tra cứu <code>/order-ngoai</code>.
+          </div>
+        )}
 
         {task.assets.length === 0 ? (
           <p className="text-xs text-slate-400 italic">

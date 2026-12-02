@@ -81,6 +81,9 @@ export interface TaskCommentItem {
   content: string;
   attachmentUrl?: string | null;
   qcFlagsJson?: unknown;
+  isExternal?: boolean;
+  externalAuthorName?: string | null;
+  externalDepartment?: string | null;
   createdAt: string | Date;
   pending?: boolean;
   author: {

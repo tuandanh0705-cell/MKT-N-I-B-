@@ -27,6 +27,7 @@ interface MediaOrdersPageClientProps {
   currentUserRole: UserRole;
   initialTab?: MediaBriefTabKind;
   initialTaskId?: string;
+  initialOpenChat?: boolean;
 }
 
 export function MediaOrdersPageClient({
@@ -38,10 +39,14 @@ export function MediaOrdersPageClient({
   currentUserRole,
   initialTab,
   initialTaskId,
+  initialOpenChat = false,
 }: MediaOrdersPageClientProps) {
   const [tasks, setTasks] = useState<TaskItem[]>(initialTasks);
   const [activeTaskId, setActiveTaskId] = useState<string | null>(
     initialTaskId || null
+  );
+  const [drawerInitialTab, setDrawerInitialTab] = useState<"OVERVIEW" | "CHAT">(
+    initialOpenChat ? "CHAT" : "OVERVIEW"
   );
   const [createOpen, setCreateOpen] = useState(false);
   const [createBriefKind, setCreateBriefKind] =
@@ -87,7 +92,10 @@ export function MediaOrdersPageClient({
         currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         showProjectColumn
-        onSelectTask={(taskId) => setActiveTaskId(taskId)}
+        onSelectTask={(taskId) => {
+          setDrawerInitialTab("OVERVIEW");
+          setActiveTaskId(taskId);
+        }}
         onTaskCreated={(createdTask) =>
           setTasks((prev) => [createdTask, ...prev])
         }
@@ -121,7 +129,11 @@ export function MediaOrdersPageClient({
         taskId={activeTaskId}
         currentUserRole={currentUserRole}
         centeredModal
-        onClose={() => setActiveTaskId(null)}
+        initialTab={drawerInitialTab}
+        onClose={() => {
+          setActiveTaskId(null);
+          setDrawerInitialTab("OVERVIEW");
+        }}
         onUpdated={handleTaskUpdated}
         onDeleted={handleTaskDeleted}
         onDuplicated={(dup) => setTasks((prev) => [dup, ...prev])}
