@@ -1,10 +1,14 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowDownUp,
+  Check,
+  ChevronDown,
   ClipboardPaste,
   EyeOff,
+  ListChecks,
   PenLine,
   Plus,
   Search,
@@ -15,6 +19,7 @@ import {
 import type { ProjectContentOptionKind } from "@/lib/content-plan";
 
 export type ContentCalendarSortMode = "TIME_DESC" | "TIME_ASC" | "MANUAL";
+export type ContentCalendarBulkMode = "NONE" | "ARCHIVE" | "DELETE";
 
 interface ContentCalendarToolbarProps {
   filteredCount: number;
@@ -34,21 +39,18 @@ interface ContentCalendarToolbarProps {
   sortMode: ContentCalendarSortMode;
   onChangeSortMode: (mode: ContentCalendarSortMode) => void;
   deleteMode: boolean;
-  onToggleDeleteMode: () => void;
+  archiveMode: boolean;
+  onSelectBulkMode: (mode: ContentCalendarBulkMode) => void;
   selectedDeleteCount: number;
   deletableCount: number;
   deleting: boolean;
   onToggleSelectAllDelete: () => void;
   onRequestDeleteSelected: () => void;
-  onExitDeleteMode: () => void;
-  archiveMode: boolean;
-  onToggleArchiveMode: () => void;
   selectedArchiveCount: number;
   archivableCount: number;
   archiving: boolean;
   onToggleSelectAllArchive: () => void;
   onRequestArchiveSelected: () => void;
-  onExitArchiveMode: () => void;
   archivedCount: number;
   onOpenArchiveModal: () => void;
   pasteOpen: boolean;
@@ -81,21 +83,18 @@ export function ContentCalendarToolbar({
   sortMode,
   onChangeSortMode,
   deleteMode,
-  onToggleDeleteMode,
+  archiveMode,
+  onSelectBulkMode,
   selectedDeleteCount,
   deletableCount,
   deleting,
   onToggleSelectAllDelete,
   onRequestDeleteSelected,
-  onExitDeleteMode,
-  archiveMode,
-  onToggleArchiveMode,
   selectedArchiveCount,
   archivableCount,
   archiving,
   onToggleSelectAllArchive,
   onRequestArchiveSelected,
-  onExitArchiveMode,
   archivedCount,
   onOpenArchiveModal,
   pasteOpen,
@@ -109,6 +108,79 @@ export function ContentCalendarToolbar({
   onOpenNewEditor,
   onOpenOptionsModal,
 }: ContentCalendarToolbarProps) {
+  const [modeMenuOpen, setModeMenuOpen] = useState(false);
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(
+    null
+  );
+  const modeMenuRef = useRef<HTMLDivElement | null>(null);
+  const modeButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const activeBulkMode: ContentCalendarBulkMode = archiveMode
+    ? "ARCHIVE"
+    : deleteMode
+      ? "DELETE"
+      : "NONE";
+
+  function computeMenuPos() {
+    const btn = modeButtonRef.current;
+    if (!btn || typeof window === "undefined") return null;
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = Math.min(240, window.innerWidth - 24);
+    const preferredLeft =
+      window.innerWidth >= 640 ? rect.right - menuWidth : rect.left;
+    const clampedLeft = Math.max(
+      12,
+      Math.min(preferredLeft, window.innerWidth - menuWidth - 12)
+    );
+    return {
+      top: rect.bottom + 6,
+      left: clampedLeft,
+    };
+  }
+
+  useEffect(() => {
+    if (!modeMenuOpen) return;
+    function handleOutside(e: MouseEvent) {
+      if (
+        modeMenuRef.current &&
+        !modeMenuRef.current.contains(e.target as Node)
+      ) {
+        setModeMenuOpen(false);
+      }
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setModeMenuOpen(false);
+    }
+    function handleReposition() {
+      const next = computeMenuPos();
+      if (next) setMenuPos(next);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", handleReposition);
+    window.addEventListener("scroll", handleReposition, true);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", handleReposition);
+      window.removeEventListener("scroll", handleReposition, true);
+    };
+  }, [modeMenuOpen]);
+
+  function toggleModeMenu() {
+    if (modeMenuOpen) {
+      setModeMenuOpen(false);
+      return;
+    }
+    setMenuPos(computeMenuPos());
+    setModeMenuOpen(true);
+  }
+
+  function chooseMode(next: ContentCalendarBulkMode) {
+    onSelectBulkMode(next);
+    setModeMenuOpen(false);
+  }
+
   return (
     <div className="bg-white rounded-2xl border-2 border-sky-200/80 p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -130,19 +202,132 @@ export function ContentCalendarToolbar({
               Tùy chỉnh Option
             </button>
           )}
-          <button
-            type="button"
-            data-testid="toggle-archive-mode-btn"
-            onClick={onToggleArchiveMode}
-            className={`rounded-xl border px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-              archiveMode
-                ? "border-amber-600 bg-amber-600 text-white shadow-xs"
-                : "border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900"
-            }`}
-          >
-            <EyeOff className="w-3.5 h-3.5" />
-            {archiveMode ? "Đang bật Chế độ ẩn" : "Chế độ ẩn"}
-          </button>
+
+          {/* Nút gộp Chế độ (tùy chọn Ẩn / Xóa) */}
+          <div ref={modeMenuRef} className="relative">
+            <button
+              ref={modeButtonRef}
+              type="button"
+              data-testid="content-mode-btn"
+              aria-expanded={modeMenuOpen}
+              aria-haspopup="menu"
+              onClick={toggleModeMenu}
+              className={`rounded-xl border px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                activeBulkMode === "ARCHIVE"
+                  ? "border-amber-600 bg-amber-600 text-white shadow-xs"
+                  : activeBulkMode === "DELETE"
+                    ? "border-rose-600 bg-rose-600 text-white shadow-xs"
+                    : "border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800"
+              }`}
+            >
+              {activeBulkMode === "ARCHIVE" ? (
+                <EyeOff className="w-3.5 h-3.5" />
+              ) : activeBulkMode === "DELETE" ? (
+                <Trash2 className="w-3.5 h-3.5" />
+              ) : (
+                <ListChecks className="w-3.5 h-3.5 text-slate-600" />
+              )}
+              <span>
+                {activeBulkMode === "ARCHIVE"
+                  ? "Chế độ: Ẩn"
+                  : activeBulkMode === "DELETE"
+                    ? "Chế độ: Xóa"
+                    : "Chế độ"}
+              </span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform ${
+                  modeMenuOpen ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+
+            {modeMenuOpen && (
+              <div
+                role="menu"
+                data-testid="content-mode-menu"
+                style={
+                  menuPos
+                    ? { top: `${menuPos.top}px`, left: `${menuPos.left}px` }
+                    : undefined
+                }
+                className="fixed w-60 max-w-[calc(100vw-24px)] rounded-2xl border border-slate-200 bg-white shadow-xl p-1.5 z-50 space-y-1"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="content-mode-option-archive"
+                  onClick={() => chooseMode("ARCHIVE")}
+                  className={`w-full rounded-xl px-3 py-2 text-left transition flex items-start justify-between gap-2 cursor-pointer ${
+                    activeBulkMode === "ARCHIVE"
+                      ? "bg-amber-50 border border-amber-200"
+                      : "hover:bg-amber-50/70 border border-transparent"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                      <EyeOff className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900">
+                        Ẩn
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 leading-snug">
+                        Chọn bài cất gọn vào Kho lưu trữ riêng
+                      </div>
+                    </div>
+                  </div>
+                  {activeBulkMode === "ARCHIVE" && (
+                    <Check className="w-4 h-4 text-amber-700 shrink-0 mt-1" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-testid="content-mode-option-delete"
+                  onClick={() => chooseMode("DELETE")}
+                  className={`w-full rounded-xl px-3 py-2 text-left transition flex items-start justify-between gap-2 cursor-pointer ${
+                    activeBulkMode === "DELETE"
+                      ? "bg-rose-50 border border-rose-200"
+                      : "hover:bg-rose-50/70 border border-transparent"
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <span className="w-7 h-7 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900">
+                        Xóa
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 leading-snug">
+                        Chọn bài chuyển vào Thùng rác
+                      </div>
+                    </div>
+                  </div>
+                  {activeBulkMode === "DELETE" && (
+                    <Check className="w-4 h-4 text-rose-600 shrink-0 mt-1" />
+                  )}
+                </button>
+
+                {activeBulkMode !== "NONE" && (
+                  <div className="pt-1 border-t border-slate-100">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      data-testid="content-mode-option-exit"
+                      onClick={() => chooseMode("NONE")}
+                      className="w-full rounded-xl px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100 hover:text-slate-900 inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      Thoát chế độ hiện tại
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             data-testid="open-content-archive-btn"
@@ -162,18 +347,7 @@ export function ContentCalendarToolbar({
               {archivedCount}
             </span>
           </button>
-          <button
-            type="button"
-            onClick={onToggleDeleteMode}
-            className={`rounded-xl border px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
-              deleteMode
-                ? "border-rose-600 bg-rose-600 text-white shadow-xs"
-                : "border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700"
-            }`}
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            {deleteMode ? "Đang bật Chế độ xóa" : "Chế độ xóa"}
-          </button>
+
           <button
             type="button"
             onClick={onTogglePasteOpen}
@@ -201,89 +375,131 @@ export function ContentCalendarToolbar({
         </div>
       </div>
 
-      {archiveMode && (
+      {/* Thanh chế độ hợp nhất (Chuyển nhanh Ẩn / Xóa + thao tác hàng loạt) */}
+      {activeBulkMode !== "NONE" && (
         <div
-          data-testid="archive-mode-banner"
-          className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+          data-testid={
+            activeBulkMode === "ARCHIVE"
+              ? "archive-mode-banner"
+              : "delete-mode-banner"
+          }
+          className={`rounded-xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs ${
+            activeBulkMode === "ARCHIVE"
+              ? "border-amber-200 bg-amber-50"
+              : "border-rose-200 bg-rose-50"
+          }`}
         >
-          <div className="flex flex-wrap items-center gap-2 text-amber-950 font-semibold">
-            <EyeOff className="w-4 h-4 text-amber-700 shrink-0" />
-            <span>
-              Chế độ ẩn đang bật — Đã chọn{" "}
-              <strong>{selectedArchiveCount}</strong> / {archivableCount} bài{" "}
-              <span className="font-normal text-amber-800">
-                (bài ẩn sẽ cất gọn vào Kho lưu trữ riêng, không bị xóa)
-              </span>
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {archivableCount > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Chuyển nhanh Ẩn <-> Xóa ngay trên thanh Chế độ */}
+            <div
+              role="group"
+              aria-label="Chọn chế độ thao tác"
+              className="inline-flex items-center rounded-lg border border-slate-200/90 bg-white p-0.5 shadow-2xs"
+            >
               <button
                 type="button"
-                onClick={onToggleSelectAllArchive}
-                className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                data-testid="banner-switch-archive-btn"
+                onClick={() => onSelectBulkMode("ARCHIVE")}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition ${
+                  activeBulkMode === "ARCHIVE"
+                    ? "bg-amber-600 text-white"
+                    : "text-slate-600 hover:bg-amber-50 hover:text-amber-900"
+                }`}
               >
-                {selectedArchiveCount === archivableCount
-                  ? "Bỏ chọn hết"
-                  : "Chọn tất cả"}
+                <EyeOff className="w-3 h-3" />
+                Ẩn
               </button>
-            )}
-            <button
-              type="button"
-              data-testid="archive-selected-btn"
-              disabled={selectedArchiveCount === 0 || archiving}
-              onClick={onRequestArchiveSelected}
-              className="rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <EyeOff className="w-3 h-3" />
-              {archiving
-                ? "Đang ẩn..."
-                : `Ẩn đã chọn (${selectedArchiveCount})`}
-            </button>
-            <button
-              type="button"
-              onClick={onExitArchiveMode}
-              className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-            >
-              Thoát
-            </button>
-          </div>
-        </div>
-      )}
+              <button
+                type="button"
+                data-testid="banner-switch-delete-btn"
+                onClick={() => onSelectBulkMode("DELETE")}
+                className={`rounded-md px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition ${
+                  activeBulkMode === "DELETE"
+                    ? "bg-rose-600 text-white"
+                    : "text-slate-600 hover:bg-rose-50 hover:text-rose-700"
+                }`}
+              >
+                <Trash2 className="w-3 h-3" />
+                Xóa
+              </button>
+            </div>
 
-      {deleteMode && (
-        <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2 text-rose-900 font-semibold">
-            <Trash2 className="w-4 h-4 text-rose-600 shrink-0" />
-            <span>
-              Chế độ xóa đang bật — Đã chọn{" "}
-              <strong>{selectedDeleteCount}</strong> / {deletableCount} bài
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {deletableCount > 0 && (
-              <button
-                type="button"
-                onClick={onToggleSelectAllDelete}
-                className="rounded-lg border border-rose-200 bg-white hover:bg-rose-100 text-rose-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-              >
-                {selectedDeleteCount === deletableCount
-                  ? "Bỏ chọn hết"
-                  : "Chọn tất cả"}
-              </button>
+            {activeBulkMode === "ARCHIVE" ? (
+              <span className="text-amber-950 font-semibold">
+                Đã chọn <strong>{selectedArchiveCount}</strong> /{" "}
+                {archivableCount} bài{" "}
+                <span className="font-normal text-amber-800">
+                  (bài ẩn sẽ cất gọn vào Kho lưu trữ riêng, không bị xóa)
+                </span>
+              </span>
+            ) : (
+              <span className="text-rose-900 font-semibold">
+                Đã chọn <strong>{selectedDeleteCount}</strong> / {deletableCount}{" "}
+                bài{" "}
+                <span className="font-normal text-rose-700">
+                  (chuyển vào Thùng rác)
+                </span>
+              </span>
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {activeBulkMode === "ARCHIVE" ? (
+              <>
+                {archivableCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onToggleSelectAllArchive}
+                    className="rounded-lg border border-amber-300 bg-white hover:bg-amber-100 text-amber-900 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                  >
+                    {selectedArchiveCount === archivableCount
+                      ? "Bỏ chọn hết"
+                      : "Chọn tất cả"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="archive-selected-btn"
+                  disabled={selectedArchiveCount === 0 || archiving}
+                  onClick={onRequestArchiveSelected}
+                  className="rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <EyeOff className="w-3 h-3" />
+                  {archiving
+                    ? "Đang ẩn..."
+                    : `Ẩn đã chọn (${selectedArchiveCount})`}
+                </button>
+              </>
+            ) : (
+              <>
+                {deletableCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onToggleSelectAllDelete}
+                    className="rounded-lg border border-rose-200 bg-white hover:bg-rose-100 text-rose-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                  >
+                    {selectedDeleteCount === deletableCount
+                      ? "Bỏ chọn hết"
+                      : "Chọn tất cả"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  data-testid="delete-selected-btn"
+                  disabled={selectedDeleteCount === 0 || deleting}
+                  onClick={onRequestDeleteSelected}
+                  className="rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  Xóa đã chọn ({selectedDeleteCount})
+                </button>
+              </>
+            )}
+
             <button
               type="button"
-              disabled={selectedDeleteCount === 0 || deleting}
-              onClick={onRequestDeleteSelected}
-              className="rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white px-3 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              Xóa đã chọn ({selectedDeleteCount})
-            </button>
-            <button
-              type="button"
-              onClick={onExitDeleteMode}
+              data-testid="exit-bulk-mode-btn"
+              onClick={() => onSelectBulkMode("NONE")}
               className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
             >
               Thoát

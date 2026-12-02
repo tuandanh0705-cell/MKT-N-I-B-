@@ -622,15 +622,11 @@ export function ProjectContentCalendarPanel({
           }
         }}
         deleteMode={deleteMode}
-        onToggleDeleteMode={() => {
-          setDeleteMode((v) => {
-            const next = !v;
-            if (next) {
-              setArchiveMode(false);
-              setSelectedArchiveIds([]);
-            }
-            return next;
-          });
+        archiveMode={archiveMode}
+        onSelectBulkMode={(nextMode) => {
+          setArchiveMode(nextMode === "ARCHIVE");
+          setDeleteMode(nextMode === "DELETE");
+          setSelectedArchiveIds([]);
           setSelectedDeleteIds([]);
         }}
         selectedDeleteCount={selectedDeleteIds.length}
@@ -644,22 +640,6 @@ export function ProjectContentCalendarPanel({
           )
         }
         onRequestDeleteSelected={() => setDeleteConfirmIds(selectedDeleteIds)}
-        onExitDeleteMode={() => {
-          setDeleteMode(false);
-          setSelectedDeleteIds([]);
-        }}
-        archiveMode={archiveMode}
-        onToggleArchiveMode={() => {
-          setArchiveMode((v) => {
-            const next = !v;
-            if (next) {
-              setDeleteMode(false);
-              setSelectedDeleteIds([]);
-            }
-            return next;
-          });
-          setSelectedArchiveIds([]);
-        }}
         selectedArchiveCount={selectedArchiveIds.length}
         archivableCount={archivableFilteredIds.length}
         archiving={archiving}
@@ -671,10 +651,6 @@ export function ProjectContentCalendarPanel({
           )
         }
         onRequestArchiveSelected={() => void executeArchive(selectedArchiveIds)}
-        onExitArchiveMode={() => {
-          setArchiveMode(false);
-          setSelectedArchiveIds([]);
-        }}
         archivedCount={archivedCount}
         onOpenArchiveModal={() => setArchiveModalOpen(true)}
         pasteOpen={pasteOpen}
