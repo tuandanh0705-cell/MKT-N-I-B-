@@ -4,6 +4,12 @@ import { getCurrentUser } from "@/lib/auth";
 import { buildProjectVisibilityWhere, canAccessProject } from "@/lib/permissions";
 import { isMediaProductionUser } from "@/lib/constants";
 import { normalizeContentMatrix, sanitizeOptionList } from "@/lib/content-plan";
+import {
+  ALL_PROJECT_CHANNELS,
+  DEFAULT_ENABLED_CHANNELS,
+  PROJECT_CHANNEL_META,
+  type ProjectChannelKey,
+} from "@/lib/tiktok-plan";
 
 function normalizeMasterLinkUrl(
   raw: unknown
@@ -101,7 +107,33 @@ export async function POST(request: Request) {
       ? String(body.slug).trim()
       : `${baseSlug || "du-an"}-${Date.now().toString(36).slice(-4)}`;
 
-    const memberIds: string[] = Array.isArray(body.memberIds) ? body.memberIds : [];
+    const memberIds: string[] = Array.isArray(body.memberIds)
+      ? Array.from(
+          new Set(
+            body.memberIds
+              .map((id: unknown) => String(id ?? "").trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
+
+    const validChannelSet = new Set<string>(ALL_PROJECT_CHANNELS);
+    const parsedChannels: ProjectChannelKey[] = Array.isArray(body.enabledChannels)
+      ? Array.from(
+          new Set(
+            body.enabledChannels
+              .map((c: unknown) => String(c ?? "").trim().toUpperCase())
+              .filter((c: string): c is ProjectChannelKey => validChannelSet.has(c))
+          )
+        )
+      : [];
+    const enabledChannels: ProjectChannelKey[] =
+      parsedChannels.length > 0 ? parsedChannels : DEFAULT_ENABLED_CHANNELS;
+
+    const derivedChannelSummary =
+      String(body.channelSummary ?? "").trim() ||
+      enabledChannels.map((ch) => PROJECT_CHANNEL_META[ch].shortLabel).join(", ");
+
     const parsedMasterUrl = normalizeMasterLinkUrl(body.masterResourceUrl);
     if (!parsedMasterUrl.ok) {
       return NextResponse.json({ error: parsedMasterUrl.error }, { status: 400 });
@@ -114,16 +146,19 @@ export async function POST(request: Request) {
       data: {
         slug,
         name,
-        description: body.description ? String(body.description) : null,
-        channelSummary: body.channelSummary ? String(body.channelSummary) : null,
+        description: body.description ? String(body.description).trim() || null : null,
+        channelSummary: derivedChannelSummary,
         masterResourceUrl: parsedMasterUrl.url,
         masterResourceNote,
-        weeklySocialTarget: Number(body.weeklySocialTarget || 0),
-        weeklyAdsTarget: Number(body.weeklyAdsTarget || 0),
-        weeklyVideoTarget: Number(body.weeklyVideoTarget || 0),
-        weeklyImageTarget: Number(body.weeklyImageTarget || 0),
-        kpiNote: body.kpiNote ? String(body.kpiNote) : null,
+        weeklySocialTarget: Math.max(0, Number(body.weeklySocialTarget || 0)),
+        weeklyAdsTarget: Math.max(0, Number(body.weeklyAdsTarget || 0)),
+        weeklyVideoTarget: Math.max(0, Number(body.weeklyVideoTarget || 0)),
+        weeklyImageTarget: Math.max(0, Number(body.weeklyImageTarget || 0)),
+        kpiNote: body.kpiNote ? String(body.kpiNote).trim() || null : null,
         color: body.color ? String(body.color) : "#2563eb",
+        overviewJson: {
+          enabledChannels,
+        },
         members: {
           create: memberIds.map((uid) => ({
             userId: uid,
@@ -131,9 +166,19 @@ export async function POST(request: Request) {
           })),
         },
       },
+      include: {
+        members: {
+          select: {
+            userId: true,
+          },
+        },
+      },
     });
 
-    return NextResponse.json({ project: created }, { status: 201 });
+    return NextResponse.json(
+      { project: created, enabledChannels, memberIds },
+      { status: 201 }
+    );
   } catch (err) {
     console.error("Create project error:", err);
     return NextResponse.json(

@@ -44,6 +44,11 @@ export default async function TeamPage() {
         channelSummary: true,
         kpiNote: true,
         color: true,
+        overviewJson: true,
+        weeklySocialTarget: true,
+        weeklyAdsTarget: true,
+        weeklyImageTarget: true,
+        weeklyVideoTarget: true,
       },
     }),
     prisma.cronRunLog.findMany({

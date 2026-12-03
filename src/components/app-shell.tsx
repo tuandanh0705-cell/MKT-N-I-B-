@@ -44,6 +44,7 @@ import {
 import { PushNotificationButton } from "@/components/push-notification-button";
 import { GlobalSearchModal } from "@/components/global-search-modal";
 import { TrashBinDrawer } from "@/components/trash-bin-drawer";
+import { CreateProjectModal } from "@/components/create-project-modal";
 import {
   DenDenMushiIcon,
   LogPose3DIcon,
@@ -114,11 +115,22 @@ export function AppShell({
       ? pendingExternalOverride.value
       : pendingExternalOrdersCount;
 
-  // Modal Cài đặt Tài khoản Cá nhân, Tìm nhanh Ctrl+K & Thùng rác
+  // Modal Cài đặt Tài khoản Cá nhân, Tìm nhanh Ctrl+K, Thùng rác & Tạo Dự án mới
   const [accountModalTab, setAccountModalTab] =
     useState<AccountSettingsTab | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [trashOpen, setTrashOpen] = useState(false);
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [createdProjectsBuffer, setCreatedProjectsBuffer] = useState<
+    SimpleProject[]
+  >([]);
+
+  const liveProjects: SimpleProject[] = (() => {
+    if (createdProjectsBuffer.length === 0) return projects;
+    const seen = new Set(projects.map((p) => p.id));
+    const extras = createdProjectsBuffer.filter((p) => !seen.has(p.id));
+    return extras.length > 0 ? [...projects, ...extras] : projects;
+  })();
 
   const seenNotifIdsRef = useRef<Set<string>>(
     new Set(initialNotifications.map((n) => n.id))
@@ -438,7 +450,7 @@ export function AppShell({
         return pathname === baseHref || pathname.startsWith(baseHref + "/");
       });
     if (matchedNav) return matchedNav.label;
-    const matchedProj = projects.find((p) => pathname === `/projects/${p.slug}`);
+    const matchedProj = liveProjects.find((p) => pathname === `/projects/${p.slug}`);
     if (matchedProj) return `Dự án • ${matchedProj.name}`;
     return "Meta Ecom MKT Hub";
   })();
@@ -592,28 +604,33 @@ export function AppShell({
               </span>
               <div className="flex items-center gap-1.5">
                 <span className="text-[11px] font-bold text-blue-100/75">
-                  {projects.length}
+                  {liveProjects.length}
                 </span>
                 {user.role === "LEADER" && (
-                  <Link
-                    href="/team#create-project"
-                    onClick={() => setMobileMenuOpen(false)}
-                    title="Tạo dự án mới"
-                    className="w-5 h-5 rounded-lg bg-white/20 hover:bg-amber-300 hover:text-slate-950 text-white inline-flex items-center justify-center transition"
+                  <button
+                    type="button"
+                    data-testid="sidebar-create-project-btn"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setCreateProjectOpen(true);
+                    }}
+                    title="Tạo dự án / Hải đồ mới"
+                    aria-label="Tạo dự án mới"
+                    className="w-5 h-5 rounded-lg bg-white/20 hover:bg-amber-300 hover:text-slate-950 text-white inline-flex items-center justify-center transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                  </Link>
+                  </button>
                 )}
               </div>
             </div>
 
             <div className="space-y-1">
-              {projects.length === 0 ? (
+              {liveProjects.length === 0 ? (
                 <div className="px-3 py-2 text-xs text-blue-100/70">
                   Chưa tham gia đảo nào
                 </div>
               ) : (
-                projects.map((p) => {
+                liveProjects.map((p) => {
                   const href = `/projects/${p.slug}`;
                   const active = pathname === href;
                   return (
@@ -872,6 +889,31 @@ export function AppShell({
         toneMode={liveUser.preferredTone}
       />
 
+      {liveUser.role === "LEADER" && (
+        <CreateProjectModal
+          open={createProjectOpen}
+          onClose={() => setCreateProjectOpen(false)}
+          onCreated={(created) => {
+            setCreatedProjectsBuffer((prev) => [
+              ...prev,
+              {
+                id: created.id,
+                slug: created.slug,
+                name: created.name,
+                color: created.color,
+                channelSummary: created.channelSummary ?? null,
+                kpiNote: created.kpiNote ?? null,
+                weeklySocialTarget: created.weeklySocialTarget ?? 0,
+                weeklyAdsTarget: created.weeklyAdsTarget ?? 0,
+                weeklyVideoTarget: created.weeklyVideoTarget ?? 0,
+                weeklyImageTarget: created.weeklyImageTarget ?? 0,
+                overviewJson: created.overviewJson ?? null,
+              },
+            ]);
+          }}
+        />
+      )}
+
       {/* Mobile Bottom Navigation (Floating Clay Dock 5 cột kiểu Ảnh 2) */}
       <nav
         className="md:hidden fixed bottom-2.5 inset-x-2.5 z-30 clay-mobile-dock rounded-[24px] grid grid-cols-5 min-h-[60px] py-1.5 px-1.5 pb-safe print:hidden"
@@ -911,7 +953,7 @@ export function AppShell({
             >
               <MapIcon className="w-4 h-4" />
               <span className="truncate max-w-full px-0.5">
-                Hải đồ ({projects.length})
+                Hải đồ ({liveProjects.length})
               </span>
             </button>
 

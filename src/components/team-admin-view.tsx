@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   UserPlus,
@@ -11,7 +12,9 @@ import {
   Shield,
   FolderPlus,
   Pencil,
-  FolderKanban,
+  Plus,
+  ArrowRight,
+  Users,
 } from "lucide-react";
 import { DEPARTMENT_SCOPE_LABEL } from "@/lib/constants";
 import {
@@ -20,7 +23,20 @@ import {
   type DailyKpiItem,
 } from "@/lib/daily-kpi";
 import { formatVnDateTime } from "@/lib/dates";
-import { PirateAvatar, getPirateCharacter } from "@/components/pirate-art";
+import {
+  getProjectEnabledChannels,
+  PROJECT_CHANNEL_META,
+} from "@/lib/tiktok-plan";
+import {
+  LogPose3DIcon,
+  PirateAvatar,
+  getPirateCharacter,
+} from "@/components/pirate-art";
+import { PlatformLogo } from "@/components/platform-logo";
+import {
+  CreateProjectModal,
+  type CreatedProjectResult,
+} from "@/components/create-project-modal";
 import {
   TeamEditUserModal,
   type TeamEditUserTarget,
@@ -63,6 +79,11 @@ interface ProjectOption {
   channelSummary?: string | null;
   kpiNote?: string | null;
   color: string;
+  overviewJson?: unknown;
+  weeklySocialTarget?: number;
+  weeklyAdsTarget?: number;
+  weeklyImageTarget?: number;
+  weeklyVideoTarget?: number;
 }
 
 interface CronLogRow {
@@ -112,13 +133,8 @@ export function TeamAdminView({
   const [editingUser, setEditingUser] = useState<TeamUserRow | null>(null);
   const [savingUser, setSavingUser] = useState(false);
 
-  // Create Project form
-  const [newProjName, setNewProjName] = useState("");
-  const [newProjChannels, setNewProjChannels] = useState("Fanpage, TikTok");
-  const [newProjKpiNote, setNewProjKpiNote] = useState("");
-  const [newProjSocial, setNewProjSocial] = useState(7);
-  const [newProjColor, setNewProjColor] = useState("#2563eb");
-  const [creatingProj, setCreatingProj] = useState(false);
+  // Create Project modal state
+  const [createProjectOpen, setCreateProjectOpen] = useState(false);
 
   const [assignProjectByUser, setAssignProjectByUser] = useState<
     Record<string, string>
@@ -212,33 +228,48 @@ export function TeamAdminView({
     }
   }
 
-  async function handleCreateProject(e: React.FormEvent) {
-    e.preventDefault();
-    setCreatingProj(true);
-    try {
-      const res = await fetch("/api/projects", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newProjName,
-          channelSummary: newProjChannels,
-          kpiNote: newProjKpiNote,
-          weeklySocialTarget: newProjSocial,
-          color: newProjColor,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        showToast(data.error || "Không tạo được dự án.", "error");
-        return;
-      }
-      setProjects((prev) => [...prev, data.project]);
-      setNewProjName("");
-      setNewProjKpiNote("");
-      showToast(`Đã tạo dự án "${data.project.name}".`);
-      router.refresh();
-    } finally {
-      setCreatingProj(false);
+  function handleProjectCreated(created: CreatedProjectResult) {
+    setProjects((prev) => [
+      ...prev,
+      {
+        id: created.id,
+        name: created.name,
+        slug: created.slug,
+        channelSummary: created.channelSummary ?? null,
+        kpiNote: created.kpiNote ?? null,
+        color: created.color,
+        overviewJson: created.overviewJson,
+        weeklySocialTarget: created.weeklySocialTarget ?? 0,
+        weeklyAdsTarget: created.weeklyAdsTarget ?? 0,
+        weeklyImageTarget: created.weeklyImageTarget ?? 0,
+        weeklyVideoTarget: created.weeklyVideoTarget ?? 0,
+      },
+    ]);
+    if (created.memberIds.length > 0) {
+      const assignedSet = new Set(created.memberIds);
+      setUsers((prev) =>
+        prev.map((u) => {
+          if (!assignedSet.has(u.id)) return u;
+          if (u.projectMemberships.some((m) => m.project.id === created.id)) {
+            return u;
+          }
+          return {
+            ...u,
+            projectMemberships: [
+              ...u.projectMemberships,
+              {
+                id: `${u.id}-${created.id}`,
+                scope: "PROJECT_WIDE",
+                project: {
+                  id: created.id,
+                  name: created.name,
+                  slug: created.slug,
+                },
+              },
+            ],
+          };
+        })
+      );
     }
   }
 
@@ -467,87 +498,149 @@ export function TeamAdminView({
       {/* Cổng Nhận Việc Ngoài Team qua Google Form (D-7 Rule) */}
       <GoogleFormIntakeSetupCard onSimulatedCreated={() => router.refresh()} />
 
-      {/* Tạo Dự án mới */}
+      {/* Quản lý Hải Đồ / Dự án đang chạy + Mở Popup Tạo Dự án mới */}
       <div
         id="create-project"
-        className="scroll-mt-20 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5"
+        className="scroll-mt-20 clay-card rounded-[26px] p-4 sm:p-5 space-y-4"
       >
-        <div className="flex items-center gap-2 mb-3">
-          <FolderKanban className="w-4 h-4 text-indigo-600" />
-          <h2 className="text-sm font-bold text-slate-900">
-            Tạo Dự án mới ({projects.length} dự án đang chạy)
-          </h2>
-        </div>
-
-        <form
-          onSubmit={handleCreateProject}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end"
-        >
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Tên dự án *
-            </label>
-            <input
-              type="text"
-              required
-              value={newProjName}
-              onChange={(e) => setNewProjName(e.target.value)}
-              placeholder="Ví dụ: Affiliate TikTok Shop"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Kênh triển khai
-            </label>
-            <input
-              type="text"
-              value={newProjChannels}
-              onChange={(e) => setNewProjChannels(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              KPI Social/tuần
-            </label>
-            <input
-              type="number"
-              min={0}
-              value={newProjSocial}
-              onChange={(e) => setNewProjSocial(Number(e.target.value))}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Ghi chú KPI & Màu
-            </label>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={newProjKpiNote}
-                onChange={(e) => setNewProjKpiNote(e.target.value)}
-                placeholder="VD: 10 bài + 5 leads"
-                className="flex-1 rounded-xl border border-slate-200 px-2.5 py-2 text-xs"
-              />
-              <input
-                type="color"
-                value={newProjColor}
-                onChange={(e) => setNewProjColor(e.target.value)}
-                className="w-9 h-9 rounded-lg border border-slate-200 cursor-pointer"
-              />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-2xl clay-kpi-sky flex items-center justify-center shrink-0">
+              <LogPose3DIcon className="w-9 h-9" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-base sm:text-lg font-black text-slate-900">
+                Quản lý Dự án / Hải Đồ ({projects.length} dự án đang chạy)
+              </h2>
+              <p className="text-xs text-slate-500 font-medium">
+                Tạo dự án mới theo đúng nền tảng triển khai, gán nhân sự 1 chạm &amp; mở nhanh vào từng Hải đồ.
+              </p>
             </div>
           </div>
+
           <button
-            type="submit"
-            disabled={creatingProj}
-            className="rounded-xl bg-slate-900 hover:bg-slate-800 text-white px-4 py-2 text-xs sm:text-sm font-semibold cursor-pointer"
+            type="button"
+            data-testid="team-open-create-project-btn"
+            onClick={() => setCreateProjectOpen(true)}
+            className="clay-btn-ocean rounded-2xl px-4 py-2.5 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            {creatingProj ? "Đang tạo..." : "+ Tạo Dự án"}
+            <Plus className="w-4 h-4" />
+            Tạo Dự án mới
           </button>
-        </form>
+        </div>
+
+        {/* Danh sách các dự án đang chạy — nhìn rõ nền tảng, nhân sự & mở thẳng */}
+        {projects.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-blue-200 bg-[#F7FAFF] p-6 text-center text-xs text-slate-500">
+            Chưa có dự án nào. Bấm <strong>+ Tạo Dự án mới</strong> để mở Hải đồ đầu tiên!
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {projects.map((p) => {
+              const channels = getProjectEnabledChannels(p.overviewJson);
+              const assignedMembers = users.filter(
+                (u) =>
+                  u.role !== "LEADER" &&
+                  u.isActive &&
+                  u.projectMemberships.some((m) => m.project.id === p.id)
+              );
+              return (
+                <div
+                  key={p.id}
+                  className="rounded-[22px] border border-blue-100/90 bg-[#FAFCFF] hover:bg-white hover:border-blue-300 hover:shadow-sm p-3.5 flex flex-col justify-between gap-3 transition"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-3.5 h-3.5 rounded-full shrink-0 ring-4 ring-white shadow-sm"
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <h3 className="font-display text-sm font-black text-slate-900 truncate">
+                          {p.name}
+                        </h3>
+                      </div>
+                      <Link
+                        href={`/projects/${p.slug}`}
+                        className="rounded-full bg-white border border-blue-100 hover:border-blue-400 hover:text-blue-700 text-slate-600 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 shrink-0 transition"
+                      >
+                        Mở
+                        <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    </div>
+
+                    {/* Nền tảng đang bật */}
+                    <div className="flex flex-wrap items-center gap-1">
+                      {channels.map((ch) => {
+                        const meta = PROJECT_CHANNEL_META[ch];
+                        return (
+                          <span
+                            key={ch}
+                            className="inline-flex items-center gap-1 rounded-full bg-white border border-slate-200/90 px-2 py-0.5 text-[10.5px] font-bold text-slate-700"
+                          >
+                            <PlatformLogo
+                              platform={meta.defaultPlatform}
+                              size="xs"
+                            />
+                            {meta.shortLabel}
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    {p.kpiNote && (
+                      <div className="text-[11px] font-semibold text-blue-700/90 line-clamp-1">
+                        🎯 {p.kpiNote}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2 border-t border-blue-100/70 flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 text-slate-500 font-semibold">
+                      <Users className="w-3.5 h-3.5 text-blue-500" />
+                      {assignedMembers.length > 0
+                        ? `${assignedMembers.length} thành viên`
+                        : "Chỉ Leader"}
+                    </span>
+                    {assignedMembers.length > 0 && (
+                      <div className="flex items-center -space-x-1.5">
+                        {assignedMembers.slice(0, 4).map((m) => (
+                          <span
+                            key={m.id}
+                            className="rounded-full ring-2 ring-white inline-flex"
+                          >
+                            <PirateAvatar
+                              name={m.name}
+                              color={m.avatarColor}
+                              scope={m.departmentScope}
+                              pirateCharacter={m.pirateCharacter}
+                              size="sm"
+                              showBadge={false}
+                              animate={false}
+                            />
+                          </span>
+                        ))}
+                        {assignedMembers.length > 4 && (
+                          <span className="w-6 h-6 rounded-full bg-blue-100 text-blue-800 text-[10px] font-black flex items-center justify-center ring-2 ring-white">
+                            +{assignedMembers.length - 4}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
+
+      <CreateProjectModal
+        open={createProjectOpen}
+        onClose={() => setCreateProjectOpen(false)}
+        initialMembers={users}
+        onCreated={handleProjectCreated}
+      />
 
       {/* Form Tạo tài khoản mới */}
       <div className="clay-card rounded-[24px] p-4 sm:p-5">
