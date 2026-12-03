@@ -22,6 +22,7 @@ import {
   type ProjectReportSummaryRow,
 } from "@/components/weekly-reports-projects-table";
 import { useToast } from "@/components/toast-provider";
+import { LogPose3DIcon } from "@/components/pirate-art";
 import { shiftVnWeekStart } from "@/lib/dates";
 import { downloadCsv } from "@/lib/csv";
 
@@ -305,104 +306,109 @@ export function WeeklyReportsView({
   return (
     <div className="space-y-5">
       {showFanpageTab && (
-        <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 gap-1 print:hidden">
-          <span className="inline-flex items-center gap-1.5 rounded-lg bg-white text-slate-900 shadow-2xs px-3.5 py-1.5 text-xs font-extrabold">
-            <BarChart3 className="w-3.5 h-3.5 text-amber-600" />
+        <div className="inline-flex items-center rounded-2xl bg-[#EEF4FC] p-1.5 gap-1 shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)] print:hidden">
+          <span className="inline-flex items-center gap-1.5 rounded-xl clay-nav-active px-3.5 py-1.5 text-xs font-extrabold">
+            <BarChart3 className="w-3.5 h-3.5 text-blue-600" />
             Báo Cáo Công Việc
           </span>
           <Link
             href="/fanpage-reports"
-            className="inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 transition"
+            className="inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 transition"
           >
-            <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
+            <TrendingUp className="w-3.5 h-3.5 text-blue-500" />
             Dữ Liệu Fanpage
           </Link>
         </div>
       )}
 
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-5 space-y-4">
+      <div className="clay-hero rounded-[28px] p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900">
-                {isLeader
-                  ? "📋 Báo Cáo Công Việc Toàn Team (Tuần → Tháng)"
-                  : "📋 Báo Cáo Công Việc Của Tôi (Tuần → Tháng)"}
-              </h1>
-              <span
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
-                  isLeader
-                    ? "border-amber-300 bg-amber-50 text-amber-900"
-                    : "border-sky-200 bg-sky-50 text-sky-800"
-                }`}
-              >
-                {isLeader ? (
-                  <>
-                    <Crown className="w-3 h-3 text-amber-600" />
-                    Leader xem tất cả ({activeWorkData.byMember.length})
-                  </>
-                ) : (
-                  <>
-                    <User className="w-3 h-3 text-sky-600" />
-                    Chỉ hiện công việc của{" "}
-                    {viewer.name || activeWorkData.byMember[0]?.name || "bạn"}
-                  </>
-                )}
-              </span>
+          <div className="flex items-start gap-3.5 min-w-0 flex-1">
+            <div className="w-12 h-12 rounded-2xl bg-white/80 border border-white flex items-center justify-center shrink-0 shadow-[0_8px_18px_-6px_rgba(37,99,235,0.2)]">
+              <LogPose3DIcon className="w-10 h-10" />
             </div>
-            <p className="text-xs sm:text-sm text-slate-600">
-              {isLeader
-                ? "Leader theo dõi đầy đủ công việc chi tiết, gộp theo tính chất của tất cả thành viên và KPI các Hải đồ."
-                : "Tổng hợp chi tiết từng đầu việc, số lượng gộp theo tính chất và KPI tiến độ thuộc tài khoản của bạn."}
-            </p>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900">
+                  {isLeader
+                    ? "Báo Cáo Công Việc Toàn Team"
+                    : "Báo Cáo Công Việc Của Tôi"}
+                </h1>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold border bg-white/90 shadow-2xs ${
+                    isLeader
+                      ? "border-amber-200 text-amber-900"
+                      : "border-sky-200 text-sky-800"
+                  }`}
+                >
+                  {isLeader ? (
+                    <>
+                      <Crown className="w-3 h-3 text-amber-500" />
+                      Leader xem tất cả ({activeWorkData.byMember.length})
+                    </>
+                  ) : (
+                    <>
+                      <User className="w-3 h-3 text-sky-600" />
+                      Chỉ hiện công việc của{" "}
+                      {viewer.name || activeWorkData.byMember[0]?.name || "bạn"}
+                    </>
+                  )}
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                {isLeader
+                  ? "Theo dõi đầy đủ công việc chi tiết, gộp theo tính chất của tất cả thành viên và KPI các Hải đồ."
+                  : "Tổng hợp chi tiết từng đầu việc, số lượng gộp theo tính chất và KPI tiến độ thuộc tài khoản của bạn."}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             <Link
               href="/outputs"
-              className="rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5"
+              className="clay-pill rounded-2xl hover:bg-amber-50/70 text-amber-950 px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 transition hover:-translate-y-0.5"
             >
-              Kiểm tra Output (Content / Ảnh)
+              Kiểm tra Output
             </Link>
             <button
               type="button"
               disabled={sendingLeader || loading}
               onClick={handleSendToLeader}
-              className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="clay-btn-ocean rounded-2xl disabled:opacity-60 px-3.5 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Send className="w-4 h-4" />
+              <Send className="w-3.5 h-3.5" />
               {sendingLeader
                 ? "Đang gửi..."
-                : `Gửi Báo Cáo ${period === "WEEKLY" ? "Tuần" : "Tháng"} Cho Leader`}
+                : `Gửi Báo Cáo ${period === "WEEKLY" ? "Tuần" : "Tháng"}`}
             </button>
             <button
               type="button"
               onClick={handleExportCsv}
-              className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="clay-kpi-mint rounded-2xl hover:brightness-[0.98] text-emerald-900 px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition hover:-translate-y-0.5"
             >
-              <Download className="w-4 h-4" />
-              Xuất Excel (CSV)
+              <Download className="w-3.5 h-3.5" />
+              Xuất CSV
             </button>
             <button
               type="button"
               onClick={() => window.print()}
-              className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="clay-pill rounded-2xl hover:bg-slate-50 text-slate-700 px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition hover:-translate-y-0.5"
             >
-              <Printer className="w-4 h-4" />
-              In / Lưu PDF
+              <Printer className="w-3.5 h-3.5" />
+              In / PDF
             </button>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 print:hidden">
-          <div className="inline-flex rounded-xl bg-amber-50 border border-amber-200 p-0.5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/80 print:hidden">
+          <div className="inline-flex rounded-2xl bg-white/80 border border-white p-1 shadow-2xs">
             <button
               type="button"
               onClick={() => setPeriod("WEEKLY")}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition ${
                 period === "WEEKLY"
-                  ? "bg-amber-500 text-white"
-                  : "text-amber-900"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Tổng kết Tuần
@@ -410,10 +416,10 @@ export function WeeklyReportsView({
             <button
               type="button"
               onClick={() => setPeriod("MONTHLY")}
-              className={`px-3.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer transition ${
                 period === "MONTHLY"
-                  ? "bg-amber-500 text-white"
-                  : "text-amber-900"
+                  ? "bg-blue-600 text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
               Tổng kết Tháng
@@ -421,14 +427,14 @@ export function WeeklyReportsView({
           </div>
 
           {period === "WEEKLY" ? (
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1 text-xs font-bold">
+            <div className="inline-flex items-center gap-1 rounded-2xl clay-pill px-2 py-1 text-xs font-extrabold text-slate-800">
               <button
                 type="button"
                 onClick={() => setWeekStart((w) => shiftVnWeekStart(w, -1))}
-                className="p-1 hover:bg-slate-100 rounded cursor-pointer"
+                className="p-1 hover:bg-blue-50 rounded-xl cursor-pointer"
                 title="Tuần trước"
               >
-                <ChevronLeft className="w-4 h-4" />
+                <ChevronLeft className="w-4 h-4 text-blue-600" />
               </button>
               <span className="px-2">
                 {weekStart} → {weekEnd}
@@ -436,10 +442,10 @@ export function WeeklyReportsView({
               <button
                 type="button"
                 onClick={() => setWeekStart((w) => shiftVnWeekStart(w, 1))}
-                className="p-1 hover:bg-slate-100 rounded cursor-pointer"
+                className="p-1 hover:bg-blue-50 rounded-xl cursor-pointer"
                 title="Tuần sau"
               >
-                <ChevronRight className="w-4 h-4" />
+                <ChevronRight className="w-4 h-4 text-blue-600" />
               </button>
             </div>
           ) : (
@@ -447,32 +453,91 @@ export function WeeklyReportsView({
               type="month"
               value={monthKey}
               onChange={(e) => setMonthKey(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold"
+              className="rounded-2xl clay-pill px-3 py-1.5 text-xs font-extrabold text-slate-800"
             />
           )}
         </div>
       </div>
 
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 py-14 text-center text-sm text-slate-400">
+        <div className="clay-card rounded-[26px] py-14 text-center text-sm text-slate-400">
           Đang tổng hợp báo cáo công việc...
         </div>
       ) : (
         <div className="space-y-6">
-          {/* Biểu đồ Trực Quan Hóa KPI Dự Án & Hiệu Suất Thành Viên */}
+          {/* Biểu đồ Trực Quan Hóa 3D Clay Pill KPI Dự Án & Hiệu Suất Thành Viên (kiểu Ảnh 3) */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-5 space-y-3.5 shadow-sm">
+            <div className="clay-card rounded-[26px] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <BarChart3 className="w-5 h-5 text-amber-600" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white clay-squircle flex items-center justify-center shrink-0">
+                    <BarChart3 className="w-4 h-4" />
+                  </span>
+                  <h2 className="font-display text-sm sm:text-base font-black text-slate-900">
                     Biểu Đồ Tiến Độ KPI Theo Dự Án
                   </h2>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  Sản lượng đạt / Chỉ tiêu KPI
+                <span className="text-[11px] font-bold text-slate-500">
+                  Sản lượng / KPI
                 </span>
               </div>
+
+              {/* Biểu đồ cột đứng 3D Clay Pill kiểu Ảnh 3 */}
+              {activeWorkData.byProject.length > 0 && (
+                <div className="rounded-[20px] bg-[#F7FAFF] border border-blue-100/80 px-4 pt-4 pb-3">
+                  <div className="flex items-end justify-around gap-3 h-28">
+                    {activeWorkData.byProject.slice(0, 7).map((p, idx) => {
+                      const targetSum =
+                        p.targets.social +
+                        p.targets.ads +
+                        p.targets.image +
+                        p.targets.video;
+                      const actualSum =
+                        p.actuals.socialDone +
+                        p.actuals.adsDone +
+                        p.actuals.imageDone +
+                        p.actuals.videoDone;
+                      const pct =
+                        targetSum > 0
+                          ? Math.min(100, Math.round((actualSum / targetSum) * 100))
+                          : p.actuals.totalTasks > 0
+                            ? Math.round(
+                                (p.actuals.doneTasks / p.actuals.totalTasks) * 100
+                              )
+                            : 0;
+                      const clayGradients = [
+                        "from-sky-400 to-blue-500",
+                        "from-rose-300 to-rose-500",
+                        "from-amber-300 to-amber-500",
+                        "from-emerald-300 to-emerald-500",
+                        "from-violet-400 to-purple-500",
+                        "from-cyan-400 to-sky-500",
+                        "from-orange-300 to-orange-500",
+                      ];
+                      return (
+                        <div
+                          key={p.projectId}
+                          className="flex-1 max-w-[54px] h-full flex flex-col items-center justify-end gap-1"
+                          title={`${p.name}: ${pct}%`}
+                        >
+                          <span className="text-[10px] font-black text-slate-600 tabular-nums">
+                            {pct}%
+                          </span>
+                          <div className="w-6 sm:w-7 flex-1 rounded-full clay-bar-track p-0.5 flex items-end overflow-hidden">
+                            <div
+                              className={`w-full rounded-full clay-bar-fill bg-gradient-to-b ${clayGradients[idx % clayGradients.length]} transition-all duration-500`}
+                              style={{ height: `${Math.max(pct, 12)}%` }}
+                            />
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-600 truncate max-w-full text-center">
+                            {p.name.split(" ")[0]}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-3">
                 {activeWorkData.byProject.map((p) => {
@@ -497,29 +562,29 @@ export function WeeklyReportsView({
                   return (
                     <div key={p.projectId} className="space-y-1 text-xs">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-800 truncate">
+                        <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-800 truncate">
                           <span
-                            className="w-2.5 h-2.5 rounded-full shrink-0"
+                            className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-blue-100"
                             style={{ backgroundColor: p.color }}
                           />
                           {p.name}
                         </span>
-                        <span className="font-bold text-slate-700 shrink-0">
+                        <span className="font-extrabold text-slate-700 shrink-0">
                           {targetSum > 0
                             ? `${actualSum} / ${targetSum} sp (${pct}%)`
                             : `${p.actuals.doneTasks} / ${p.actuals.totalTasks} việc (${pct}%)`}
                         </span>
                       </div>
-                      <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden flex">
+                      <div className="h-3.5 w-full rounded-full clay-bar-track overflow-hidden flex p-0.5">
                         <div
-                          className="h-full rounded-full transition-all"
+                          className="h-full rounded-full clay-bar-fill transition-all duration-300"
                           style={{
-                            width: `${Math.max(actualSum > 0 || p.actuals.doneTasks > 0 ? 4 : 0, pct)}%`,
-                            backgroundColor: p.color || "#f59e0b",
+                            width: `${Math.max(actualSum > 0 || p.actuals.doneTasks > 0 ? 6 : 0, pct)}%`,
+                            backgroundColor: p.color || "#3b82f6",
                           }}
                         />
                       </div>
-                      <div className="flex flex-wrap gap-3 text-[10px] text-slate-500">
+                      <div className="flex flex-wrap gap-3 text-[10px] font-medium text-slate-500">
                         <span>Social: {p.actuals.socialDone}/{p.targets.social}</span>
                         <span>Ads: {p.actuals.adsDone}/{p.targets.ads}</span>
                         <span>Ảnh: {p.actuals.imageDone}/{p.targets.image}</span>
@@ -531,17 +596,19 @@ export function WeeklyReportsView({
               </div>
             </div>
 
-            <div className="bg-white rounded-2xl border-2 border-sky-200/80 p-5 space-y-3.5 shadow-sm">
+            <div className="clay-card rounded-[26px] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <TrendingUp className="w-5 h-5 text-sky-600" />
-                  <h2 className="text-sm font-extrabold text-slate-900">
+                <div className="flex items-center gap-2.5">
+                  <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white clay-squircle flex items-center justify-center shrink-0">
+                    <TrendingUp className="w-4 h-4" />
+                  </span>
+                  <h2 className="font-display text-sm sm:text-base font-black text-slate-900">
                     {isLeader
                       ? "Tỷ Lệ Đúng Hạn & Sản Lượng Thành Viên"
                       : "Hiệu Suất & Tỷ Lệ Đúng Hạn Của Tôi"}
                   </h2>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500">
+                <span className="text-[11px] font-bold text-slate-500">
                   % Đúng deadline
                 </span>
               </div>
@@ -551,20 +618,20 @@ export function WeeklyReportsView({
                   const hasTasks = m.assignedCount > 0;
                   const hasCompleted = m.completedCount > 0;
                   const displayRate = hasCompleted ? `${m.onTimeRate}%` : hasTasks ? "Chưa xong" : "—";
-                  const barWidth = hasCompleted ? Math.max(4, m.onTimeRate) : 0;
+                  const barWidth = hasCompleted ? Math.max(6, m.onTimeRate) : 0;
                   return (
                   <div key={m.userId} className="space-y-1.5 text-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-slate-800 truncate">
+                      <span className="font-extrabold text-slate-800 truncate">
                         {m.name}{" "}
-                        <span className="font-normal text-slate-400">
+                        <span className="font-medium text-slate-400">
                           ({m.completedCount}/{m.assignedCount} việc •{" "}
                           {m.completedQuantity ?? m.totalQuantity}/
                           {m.assignedQuantity ?? m.totalQuantity} SL)
                         </span>
                       </span>
                       <span
-                        className={`font-extrabold shrink-0 ${
+                        className={`font-black shrink-0 ${
                           !hasCompleted
                             ? "text-slate-400 font-semibold"
                             : m.onTimeRate >= 85
@@ -577,16 +644,16 @@ export function WeeklyReportsView({
                         {displayRate}
                       </span>
                     </div>
-                    <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-3.5 w-full rounded-full clay-bar-track overflow-hidden p-0.5">
                       <div
-                        className={`h-full rounded-full transition-all ${
+                        className={`h-full rounded-full clay-bar-fill transition-all duration-300 ${
                           !hasCompleted
                             ? "bg-slate-200"
                             : m.onTimeRate >= 85
-                              ? "bg-emerald-500"
+                              ? "bg-gradient-to-r from-emerald-400 to-teal-500"
                               : m.onTimeRate >= 60
-                                ? "bg-amber-500"
-                                : "bg-rose-500"
+                                ? "bg-gradient-to-r from-amber-400 to-orange-500"
+                                : "bg-gradient-to-r from-rose-400 to-red-500"
                         }`}
                         style={{
                           width: `${barWidth}%`,

@@ -3,8 +3,10 @@
 import { useState } from "react";
 import { ShieldCheck, Lock, Mail, ArrowRight, Anchor } from "lucide-react";
 import {
+  LogPose3DIcon,
   PirateAvatar,
   StrawHatLogo,
+  SunnyShipIllustration,
 } from "@/components/pirate-art";
 import { Pirate3DSoloStage } from "@/components/pirate-3d-stage";
 
@@ -123,53 +125,68 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#071931] via-[#0B2545] to-[#134074] flex items-center justify-center p-4">
-      <div className="w-full max-w-4xl grid md:grid-cols-12 gap-6 items-stretch">
-        {/* Cột trái: Form lên tàu */}
-        <div className="md:col-span-6 bg-[#FFFDF7] rounded-3xl shadow-2xl border-2 border-amber-300/60 p-6 sm:p-8 flex flex-col justify-between">
+    <div className="min-h-screen bg-gradient-to-br from-[#D7ECFF] via-[#EEF6FF] to-[#FFF4D9] flex items-center justify-center p-4 sm:p-6 relative overflow-hidden">
+      {/* Ánh nắng & mây pastel trang trí nền kiểu Ảnh 1 */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -top-24 -left-24 w-96 h-96 rounded-full bg-sky-300/35 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed -bottom-24 -right-24 w-96 h-96 rounded-full bg-amber-300/35 blur-3xl"
+      />
+
+      <div className="relative z-10 w-full max-w-4xl grid md:grid-cols-12 gap-5 sm:gap-6 items-stretch">
+        {/* Cột trái: Form lên tàu Sunny Clay 3D */}
+        <div className="md:col-span-6 clay-card rounded-[32px] p-6 sm:p-8 flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-3 mb-4">
-              <div className="h-12 w-12 rounded-2xl bg-amber-100 border-2 border-amber-300 flex items-center justify-center animate-float-slow">
-                <StrawHatLogo className="w-10 h-10" />
+            <div className="flex items-center justify-between gap-3 mb-4">
+              <div className="flex items-center gap-3">
+                <div className="h-12 w-12 rounded-2xl clay-kpi-sun flex items-center justify-center shrink-0 animate-float-slow">
+                  <StrawHatLogo className="w-10 h-10" />
+                </div>
+                <div>
+                  <h1 className="font-display text-lg font-black text-slate-900 leading-tight">
+                    Băng Mũ Rơm • Meta Ecom
+                  </h1>
+                  <p className="text-xs text-blue-700 font-bold">
+                    Hải trình quản lý công việc nội bộ vui vẻ!
+                  </p>
+                </div>
               </div>
-              <div>
-                <h1 className="text-lg font-extrabold text-slate-900 leading-tight">
-                  Băng Mũ Rơm • Meta Ecom
-                </h1>
-                <p className="text-xs text-amber-800 font-medium">
-                  Hải trình quản lý công việc nội bộ vui vẻ!
-                </p>
-              </div>
+              <SunnyShipIllustration className="w-12 h-12 shrink-0 hidden sm:block animate-pirate-bob" />
             </div>
 
-            <Pirate3DSoloStage
-              name={previewAccount.name}
-              scope={previewAccount.scope}
-              celebrateNonce={previewNonce}
-              caption={`Nhân vật 3D: ${previewAccount.name}`}
-              className="h-48 w-full mb-5"
-            />
+            <div className="rounded-[24px] overflow-hidden border-2 border-white shadow-[0_12px_24px_-10px_rgba(37,99,235,0.25)] mb-5">
+              <Pirate3DSoloStage
+                name={previewAccount.name}
+                scope={previewAccount.scope}
+                celebrateNonce={previewNonce}
+                caption={`Nhân vật 3D: ${previewAccount.name}`}
+                className="h-48 w-full"
+              />
+            </div>
 
-            <h2 className="text-lg font-bold text-slate-900 mb-1">
+            <h2 className="font-display text-xl font-black text-slate-900 mb-1">
               Lên tàu ra khơi thôi! ⚓
             </h2>
-            <p className="text-xs text-slate-500 mb-4">
+            <p className="text-xs text-slate-500 mb-4 font-medium">
               Đăng nhập bằng tài khoản thuyền viên để xem hải đồ dự án của bạn.
             </p>
 
             {error && (
-              <div className="mb-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs text-rose-700">
+              <div className="mb-3 rounded-2xl clay-kpi-peach px-3.5 py-2.5 text-xs font-bold text-rose-700">
                 {error}
               </div>
             )}
 
             <form onSubmit={handleSubmit} className="space-y-3">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                <label className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1">
                   Tài khoản / Email đăng nhập
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Mail className="w-4 h-4 text-blue-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     autoComplete="username"
@@ -177,24 +194,24 @@ export default function LoginPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="ten@metaecom.vn hoặc tên đăng nhập"
-                    className="w-full rounded-xl border border-amber-200 bg-white pl-10 pr-3.5 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-2xl border border-blue-200/80 bg-[#FAFBFD] pl-10 pr-3.5 py-2.5 text-sm focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-[inset_0_2px_4px_rgba(15,23,42,0.04)]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-600 mb-1">
+                <label className="block text-[11px] font-extrabold uppercase tracking-wide text-slate-600 mb-1">
                   Mật khẩu
                 </label>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <Lock className="w-4 h-4 text-blue-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••"
-                    className="w-full rounded-xl border border-amber-200 bg-white pl-10 pr-3.5 py-2 text-sm focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                    className="w-full rounded-2xl border border-blue-200/80 bg-[#FAFBFD] pl-10 pr-3.5 py-2.5 text-sm focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-[inset_0_2px_4px_rgba(15,23,42,0.04)]"
                   />
                 </div>
               </div>
@@ -202,7 +219,7 @@ export default function LoginPage() {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full rounded-xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 disabled:opacity-60 text-white font-bold py-2.5 px-4 text-sm flex items-center justify-center gap-2 shadow-md transition cursor-pointer"
+                className="w-full rounded-2xl clay-btn-primary disabled:opacity-60 font-extrabold py-3 px-4 text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 {loading ? "Đang nhổ neo..." : "Lên tàu Sunny!"}
                 <ArrowRight className="w-4 h-4" />
@@ -210,63 +227,34 @@ export default function LoginPage() {
             </form>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-amber-100 flex items-center gap-2 text-[11px] text-slate-500">
+          <div className="mt-5 pt-3 border-t border-slate-100 flex items-center gap-2 text-[11px] text-slate-500 font-medium">
             <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-            <span>Hải đồ từng dự án được bảo vệ & phân quyền riêng biệt.</span>
+            <span>Hải đồ từng dự án được bảo vệ &amp; phân quyền riêng biệt.</span>
           </div>
         </div>
 
-        {/* Cột phải: Chọn nhanh thành viên băng Mũ Rơm */}
+        {/* Cột phải: Chọn nhanh thành viên băng Mũ Rơm — Floating Ocean Clay Panel */}
         {showDemoAccounts && (
-          <div className="md:col-span-6 bg-[#0E2F56]/90 border-2 border-amber-400/30 backdrop-blur rounded-3xl p-6 text-slate-100 flex flex-col justify-between shadow-2xl">
+          <div className="md:col-span-6 clay-sidebar rounded-[32px] p-6 text-white flex flex-col justify-between">
             <div>
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 border border-amber-300/40 px-3 py-1 text-xs font-bold text-amber-200 mb-3">
-                <Anchor className="w-3.5 h-3.5" />
-                Chọn nhanh Thuyền viên (Pass: 123456)
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="inline-flex items-center gap-1.5 rounded-full bg-white/20 border border-white/30 px-3 py-1 text-xs font-extrabold text-white">
+                  <Anchor className="w-3.5 h-3.5 text-amber-200" />
+                  Chọn nhanh Thuyền viên (Pass: 123456)
+                </div>
+                <LogPose3DIcon className="w-8 h-8 shrink-0" />
               </div>
-              <h3 className="text-base font-bold text-white mb-1">
+              <h3 className="font-display text-lg font-black text-white mb-1">
                 Trải nghiệm góc nhìn từng thành viên
               </h3>
-              <p className="text-xs text-sky-200/80 mb-4 leading-relaxed">
+              <p className="text-xs text-blue-100/90 mb-4 leading-relaxed">
                 <strong>Thuyền trưởng</strong> nhìn thấy toàn bộ hạm đội; các <strong>Hoa tiêu</strong> chỉ xem hải đồ dự án mình phụ trách &amp; thanh năng lượng đồng đội.
               </p>
 
-              <div className="space-y-2">
-                {DEMO_ACCOUNTS.slice(0, 1).map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    disabled={loading}
-                    onMouseEnter={() => {
-                      setPreviewAccount(acc);
-                      setPreviewNonce((n) => n + 1);
-                    }}
-                    onClick={() => {
-                      setEmail(acc.email);
-                      setPassword("123456");
-                      submitLogin(acc.email, "123456");
-                    }}
-                    className="w-full text-left rounded-2xl border-2 border-amber-400/40 bg-[#0B2545]/90 hover:bg-[#133A6B] hover:border-amber-300 px-3.5 py-2.5 transition hover:-translate-y-0.5 flex items-center justify-between gap-2.5 cursor-pointer"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-bold text-white truncate">
-                        {acc.name}
-                      </div>
-                      <div className="text-[11px] text-sky-200/70 truncate">
-                        {acc.tag} • {acc.email}
-                      </div>
-                    </div>
-                    <PirateAvatar
-                      name={acc.name}
-                      color={acc.hex}
-                      scope={acc.scope}
-                      size="md"
-                    />
-                  </button>
-                ))}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {DEMO_ACCOUNTS.slice(1).map((acc) => (
+              <div className="space-y-2.5">
+                {DEMO_ACCOUNTS.slice(0, 1).map((acc) => {
+                  const isPreview = previewAccount.email === acc.email;
+                  return (
                     <button
                       key={acc.email}
                       type="button"
@@ -280,14 +268,26 @@ export default function LoginPage() {
                         setPassword("123456");
                         submitLogin(acc.email, "123456");
                       }}
-                      className="w-full text-left rounded-2xl border border-sky-400/20 bg-[#0B2545]/80 hover:bg-[#133A6B] hover:border-amber-300/60 p-2.5 transition hover:-translate-y-0.5 flex items-center justify-between gap-2.5 cursor-pointer"
+                      className={`w-full text-left rounded-2xl px-3.5 py-2.5 transition-all duration-150 hover:-translate-y-0.5 flex items-center justify-between gap-2.5 cursor-pointer ${
+                        isPreview
+                          ? "clay-nav-active"
+                          : "bg-white/15 hover:bg-white/25 border border-white/25 text-white"
+                      }`}
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-white truncate">
+                        <div
+                          className={`text-sm font-black truncate ${
+                            isPreview ? "text-blue-950" : "text-white"
+                          }`}
+                        >
                           {acc.name}
                         </div>
-                        <div className="text-[10px] text-amber-200/90 font-semibold truncate">
-                          {acc.tag}
+                        <div
+                          className={`text-[11px] font-semibold truncate ${
+                            isPreview ? "text-blue-600" : "text-blue-100/85"
+                          }`}
+                        >
+                          {acc.tag} • {acc.email}
                         </div>
                       </div>
                       <PirateAvatar
@@ -297,14 +297,66 @@ export default function LoginPage() {
                         size="md"
                       />
                     </button>
-                  ))}
+                  );
+                })}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {DEMO_ACCOUNTS.slice(1).map((acc) => {
+                    const isPreview = previewAccount.email === acc.email;
+                    return (
+                      <button
+                        key={acc.email}
+                        type="button"
+                        disabled={loading}
+                        onMouseEnter={() => {
+                          setPreviewAccount(acc);
+                          setPreviewNonce((n) => n + 1);
+                        }}
+                        onClick={() => {
+                          setEmail(acc.email);
+                          setPassword("123456");
+                          submitLogin(acc.email, "123456");
+                        }}
+                        className={`w-full text-left rounded-2xl p-2.5 transition-all duration-150 hover:-translate-y-0.5 flex items-center justify-between gap-2.5 cursor-pointer ${
+                          isPreview
+                            ? "clay-nav-active"
+                            : "bg-white/15 hover:bg-white/25 border border-white/20 text-white"
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div
+                            className={`text-xs font-extrabold truncate ${
+                              isPreview ? "text-blue-950" : "text-white"
+                            }`}
+                          >
+                            {acc.name}
+                          </div>
+                          <div
+                            className={`text-[10.5px] font-bold truncate ${
+                              isPreview ? "text-blue-600" : "text-amber-200"
+                            }`}
+                          >
+                            {acc.tag}
+                          </div>
+                        </div>
+                        <PirateAvatar
+                          name={acc.name}
+                          color={acc.hex}
+                          scope={acc.scope}
+                          size="md"
+                        />
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
 
-            <p className="mt-4 text-[11px] text-sky-200/50">
+            <p className="mt-4 text-[11px] text-blue-100/70">
               Khi chạy chính thức chỉ cần thêm{" "}
-              <code className="text-amber-200">NEXT_PUBLIC_HIDE_DEMO_USERS=true</code>{" "}
+              <code className="rounded bg-white/15 px-1.5 py-0.5 text-amber-200">
+                NEXT_PUBLIC_HIDE_DEMO_USERS=true
+              </code>{" "}
               để ẩn danh sách demo này.
             </p>
           </div>

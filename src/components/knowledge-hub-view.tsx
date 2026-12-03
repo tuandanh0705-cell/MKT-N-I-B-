@@ -8,6 +8,8 @@ import {
   Clock,
   ExternalLink,
   GraduationCap,
+  LayoutGrid,
+  Map as MapIcon,
   Pencil,
   Pin,
   Plus,
@@ -21,7 +23,11 @@ import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { KnowledgeCourseModal } from "@/components/knowledge-course-modal";
 import { KnowledgeStudyDrawer } from "@/components/knowledge-study-drawer";
 import { KnowledgeTeamProgress } from "@/components/knowledge-team-progress";
-import { PirateAvatar } from "@/components/pirate-art";
+import {
+  LogPose3DIcon,
+  PirateAvatar,
+  TreasureChest3DIcon,
+} from "@/components/pirate-art";
 import { useToast } from "@/components/toast-provider";
 import { DEPARTMENT_SCOPE_LABEL } from "@/lib/constants";
 import {
@@ -72,6 +78,7 @@ export function KnowledgeHubView({
   );
 
   const [activeTab, setActiveTab] = useState<HubTab>("LIBRARY");
+  const [libraryView, setLibraryView] = useState<"PATH" | "GRID">("PATH");
   const [trackFilter, setTrackFilter] = useState<TrackFilter>("ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [progressFilter, setProgressFilter] = useState<ProgressFilter>("ALL");
@@ -248,46 +255,50 @@ export function KnowledgeHubView({
 
   return (
     <div className="space-y-5">
-      {/* Header & Compact Stats */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-4 sm:p-5 space-y-4 shadow-sm">
+      {/* Header & Pastel Clay Stats — Sunny Clay 3D */}
+      <div className="clay-hero rounded-[28px] p-4 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <GraduationCap className="w-6 h-6 text-amber-600" />
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                Khu Luyện Tập
-              </h1>
-              <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-[11px] font-bold text-indigo-800">
-                Tiến độ cá nhân: {personalStats.overallPercent}%
-              </span>
+          <div className="flex items-start gap-3.5 min-w-0 flex-1">
+            <div className="w-14 h-14 rounded-2xl bg-white/80 border border-white flex items-center justify-center shrink-0 shadow-[0_8px_18px_-6px_rgba(37,99,235,0.22)]">
+              <TreasureChest3DIcon className="w-12 h-12" />
             </div>
-            <p className="text-xs text-slate-600">
-              Tổng hợp link khóa học chính thức từ Leader &amp; tài liệu hay team chia sẻ. Học xong đánh dấu hoàn thành &amp; ghi Thu hoạch để theo dõi nâng cấp kỹ năng.
-            </p>
+            <div className="space-y-1 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900">
+                  Khu Luyện Tập
+                </h1>
+                <span className="rounded-full bg-white/90 border border-white px-3 py-0.5 text-[11px] font-black text-blue-700 shadow-2xs">
+                  Tiến độ cá nhân: {personalStats.overallPercent}%
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                Tổng hợp khóa học chính thức từ Leader &amp; tài liệu hay team chia sẻ. Chinh phục từng đảo kỹ năng để mở khóa Rương Kho Báu!
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {isLeader && (
-              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <div className="inline-flex rounded-2xl bg-white/70 border border-white p-1 shadow-2xs">
                 <button
                   type="button"
                   onClick={() => setActiveTab("LIBRARY")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
                     activeTab === "LIBRARY"
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-slate-600"
+                      ? "clay-nav-active"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-                  Thư viện Khóa học
+                  Thư viện
                 </button>
                 <button
                   type="button"
                   onClick={() => setActiveTab("TEAM_PROGRESS")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                  className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
                     activeTab === "TEAM_PROGRESS"
-                      ? "bg-white text-slate-900 shadow-xs"
-                      : "text-slate-600"
+                      ? "clay-nav-active"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   <Users className="w-3.5 h-3.5 text-amber-600" />
@@ -302,7 +313,7 @@ export function KnowledgeHubView({
                 setEditingCourse(null);
                 setModalOpen(true);
               }}
-              className="rounded-xl bg-[#0B2545] hover:bg-[#13315C] text-amber-300 px-3.5 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+              className="clay-btn-ocean rounded-2xl px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               {isLeader ? "Thêm Khóa học" : "Chia sẻ Khóa học hay"}
@@ -310,8 +321,8 @@ export function KnowledgeHubView({
           </div>
         </div>
 
-        {/* Compact Progress Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        {/* 4 Thẻ KPI Pastel Clay kiểu Ảnh 3 */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           <button
             type="button"
             onClick={() => {
@@ -319,14 +330,14 @@ export function KnowledgeHubView({
               setTrackFilter("ALL");
               setProgressFilter("COMPLETED");
             }}
-            className="rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+            className="clay-kpi-mint rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition hover:-translate-y-0.5 cursor-pointer"
           >
-            <span className="text-[11px] font-bold text-emerald-800">
+            <span className="text-[11px] font-extrabold text-emerald-900">
               Khóa đã xong
             </span>
-            <span className="text-sm font-black text-slate-900">
+            <span className="font-display text-lg font-black text-emerald-900">
               {personalStats.completedCourses}
-              <span className="text-[11px] font-normal text-slate-500">
+              <span className="text-[11px] font-semibold text-emerald-700/75">
                 /{personalStats.totalCourses}
               </span>
             </span>
@@ -339,14 +350,14 @@ export function KnowledgeHubView({
               setTrackFilter("ALL");
               setProgressFilter("ALL");
             }}
-            className="rounded-xl border border-sky-200 bg-sky-50/60 hover:bg-sky-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+            className="clay-kpi-sky rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition hover:-translate-y-0.5 cursor-pointer"
           >
-            <span className="text-[11px] font-bold text-sky-800">
+            <span className="text-[11px] font-extrabold text-blue-900">
               Bài học hoàn thành
             </span>
-            <span className="text-sm font-black text-slate-900">
+            <span className="font-display text-lg font-black text-blue-900">
               {personalStats.completedLessons}
-              <span className="text-[11px] font-normal text-slate-500">
+              <span className="text-[11px] font-semibold text-blue-700/75">
                 /{personalStats.totalLessons}
               </span>
             </span>
@@ -359,14 +370,14 @@ export function KnowledgeHubView({
               setTrackFilter("MANDATORY");
               setProgressFilter("ALL");
             }}
-            className="rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+            className="clay-kpi-peach rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition hover:-translate-y-0.5 cursor-pointer"
           >
-            <span className="text-[11px] font-bold text-rose-800">
+            <span className="text-[11px] font-extrabold text-rose-900">
               Khóa Bắt buộc
             </span>
-            <span className="text-sm font-black text-rose-700">
+            <span className="font-display text-lg font-black text-rose-700">
               {personalStats.mandatoryCompleted}
-              <span className="text-[11px] font-normal text-slate-500">
+              <span className="text-[11px] font-semibold text-rose-700/70">
                 /{personalStats.mandatoryTotal}
               </span>
             </span>
@@ -379,26 +390,56 @@ export function KnowledgeHubView({
               setTrackFilter("SHARED");
               setProgressFilter("ALL");
             }}
-            className="rounded-xl border border-amber-200 bg-amber-50/60 hover:bg-amber-50 px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+            className="clay-kpi-sun rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-left transition hover:-translate-y-0.5 cursor-pointer"
           >
-            <span className="text-[11px] font-bold text-amber-800">
+            <span className="text-[11px] font-extrabold text-amber-950">
               Team chia sẻ
             </span>
-            <span className="text-sm font-black text-slate-900">
+            <span className="font-display text-lg font-black text-amber-900">
               {personalStats.sharedCount}
             </span>
           </button>
         </div>
 
-        {/* Filters for Library Tab */}
+        {/* Filters + Chuyển chế độ Hải Trình 3D ↔ Danh sách thẻ */}
         {activeTab === "LIBRARY" && (
-          <div className="pt-2 border-t border-slate-100 space-y-2.5">
+          <div className="pt-2.5 border-t border-white/80 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {/* Bộ chuyển Hải Trình 3D (Ảnh 2) / Danh sách thẻ */}
+                <div className="inline-flex rounded-xl bg-white/80 border border-white p-0.5 shadow-2xs mr-1">
+                  <button
+                    type="button"
+                    data-testid="knowledge-view-path-btn"
+                    onClick={() => setLibraryView("PATH")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition ${
+                      libraryView === "PATH"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <MapIcon className="w-3.5 h-3.5" />
+                    Hải Trình 3D
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="knowledge-view-grid-btn"
+                    onClick={() => setLibraryView("GRID")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer transition ${
+                      libraryView === "GRID"
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    Danh sách thẻ
+                  </button>
+                </div>
+
                 {(
                   [
                     { id: "ALL", label: "Tất cả nguồn" },
-                    { id: "OFFICIAL", label: "🏆 Chính thức (Leader)" },
+                    { id: "OFFICIAL", label: "🏆 Chính thức" },
                     { id: "MANDATORY", label: "📌 Bắt buộc" },
                     { id: "SHARED", label: "💡 Team chia sẻ" },
                   ] as const
@@ -407,10 +448,10 @@ export function KnowledgeHubView({
                     key={t.id}
                     type="button"
                     onClick={() => setTrackFilter(t.id)}
-                    className={`rounded-xl px-2.5 py-1 text-xs font-bold cursor-pointer transition ${
+                    className={`rounded-xl px-2.5 py-1 text-xs font-extrabold cursor-pointer transition ${
                       trackFilter === t.id
-                        ? "bg-[#0B2545] text-amber-300"
-                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        ? "clay-nav-active"
+                        : "bg-white/60 text-slate-700 hover:bg-white"
                     }`}
                   >
                     {t.label}
@@ -422,7 +463,7 @@ export function KnowledgeHubView({
                 <select
                   value={categoryFilter}
                   onChange={(e) => setCategoryFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700"
+                  className="rounded-xl border border-white bg-white/90 px-2.5 py-1.5 font-bold text-slate-700 shadow-2xs"
                 >
                   <option value="ALL">Mọi chủ đề</option>
                   {Object.entries(KNOWLEDGE_CATEGORY_META).map(([k, meta]) => (
@@ -437,7 +478,7 @@ export function KnowledgeHubView({
                   onChange={(e) =>
                     setProgressFilter(e.target.value as ProgressFilter)
                   }
-                  className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700"
+                  className="rounded-xl border border-white bg-white/90 px-2.5 py-1.5 font-bold text-slate-700 shadow-2xs"
                 >
                   <option value="ALL">Mọi tiến độ</option>
                   <option value="NOT_STARTED">Chưa học</option>
@@ -448,13 +489,13 @@ export function KnowledgeHubView({
             </div>
 
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-blue-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm tên khóa học, tên bài học, người chia sẻ..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none pl-9 pr-8 py-1.5 text-xs sm:text-sm"
+                className="w-full rounded-2xl border border-white bg-white/90 focus:bg-white focus:border-blue-400 focus:outline-none pl-10 pr-8 py-2 text-xs sm:text-sm shadow-2xs"
               />
               {searchQuery && (
                 <button
@@ -479,9 +520,9 @@ export function KnowledgeHubView({
           onProgressUpdated={handleUpsertProgress}
         />
       ) : filteredCourses.length === 0 ? (
-        <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-white p-10 text-center space-y-2">
-          <GraduationCap className="w-10 h-10 text-slate-300 mx-auto" />
-          <div className="text-sm font-bold text-slate-700">
+        <div className="clay-card rounded-[26px] p-10 text-center space-y-2.5">
+          <GraduationCap className="w-10 h-10 text-blue-300 mx-auto" />
+          <div className="font-display text-sm font-black text-slate-700">
             Không tìm thấy khóa học nào khớp bộ lọc.
           </div>
           <button
@@ -492,10 +533,165 @@ export function KnowledgeHubView({
               setProgressFilter("ALL");
               setSearchQuery("");
             }}
-            className="rounded-xl bg-[#0B2545] text-amber-300 px-4 py-2 text-xs font-bold cursor-pointer"
+            className="clay-btn-ocean rounded-2xl px-4 py-2 text-xs font-extrabold cursor-pointer"
           >
             Xem tất cả khóa học ({courses.length})
           </button>
+        </div>
+      ) : libraryView === "PATH" ? (
+        /* Hải Trình Luyện Tập uốn lượn 3D — lấy cảm hứng trực tiếp từ Learning Path (Ảnh 2) */
+        <div
+          data-testid="knowledge-winding-path"
+          className="clay-card rounded-[28px] overflow-hidden"
+        >
+          {/* Banner Deep Ocean đầu chặng (kiểu A1 Beginner • Unit 1 ở Ảnh 2) */}
+          <div className="clay-hero-deep px-5 py-4 sm:px-6 text-white flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                <LogPose3DIcon className="w-9 h-9" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
+                  Hải Trình Luyện Tập • Grand Line Academy
+                </div>
+                <h2 className="font-display text-base sm:text-lg font-black text-white truncate">
+                  Chặng hiện tại ({filteredCourses.length} hòn đảo kỹ năng)
+                </h2>
+              </div>
+            </div>
+            <div className="flex items-center gap-3">
+              <div className="w-28 sm:w-36 h-3 rounded-full bg-white/20 overflow-hidden p-0.5">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-amber-300 via-yellow-300 to-emerald-400 transition-all duration-300"
+                  style={{ width: `${Math.max(personalStats.overallPercent, 6)}%` }}
+                />
+              </div>
+              <span className="font-display text-sm font-black text-amber-300 tabular-nums">
+                {personalStats.overallPercent}%
+              </span>
+            </div>
+          </div>
+
+          {/* Đường uốn lượn các hòn đảo khóa học */}
+          <div className="relative px-4 sm:px-8 py-8 bg-gradient-to-b from-[#F4FAFF] via-[#FFFDF9] to-[#EFFAF3]">
+            {/* Đường nối dọc trung tâm */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-12 bottom-20 w-1.5 rounded-full bg-gradient-to-b from-blue-200 via-sky-200 to-emerald-200"
+            />
+
+            <div className="relative z-10 max-w-2xl mx-auto space-y-6">
+              {(() => {
+                const firstIncompleteIdx = filteredCourses.findIndex(
+                  (c) => computeCourseProgress(c, myProgressByLesson).status !== "COMPLETED"
+                );
+                return filteredCourses.map((c, idx) => {
+                  const catMeta =
+                    KNOWLEDGE_CATEGORY_META[c.category] ||
+                    KNOWLEDGE_CATEGORY_META.GENERAL;
+                  const sum = computeCourseProgress(c, myProgressByLesson);
+                  const isCompleted = sum.status === "COMPLETED";
+                  const isCurrent = idx === firstIncompleteIdx;
+                  const alignRight = idx % 2 === 1;
+
+                  return (
+                    <div
+                      key={c.id}
+                      className={`flex flex-col sm:flex-row items-center gap-3 sm:gap-5 ${
+                        alignRight ? "sm:flex-row-reverse" : ""
+                      }`}
+                    >
+                      {/* Khoảng trống đối xứng trên desktop để nút tròn nằm đúng trục uốn lượn */}
+                      <div className="hidden sm:block sm:flex-1" />
+
+                      {/* Nút Huy Chương Tròn 3D (kiểu Ảnh 2) */}
+                      <div className="relative flex flex-col items-center shrink-0">
+                        {isCurrent && (
+                          <div className="mb-1.5 rounded-full bg-white border-2 border-blue-500 text-blue-700 px-3 py-0.5 text-[11px] font-black shadow-md animate-bounce">
+                            {sum.status === "IN_PROGRESS" ? "Học tiếp ↓" : "Bắt đầu ↓"}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setStudyCourseId(c.id)}
+                          className={`relative w-16 h-16 rounded-full flex items-center justify-center text-2xl transition-transform duration-150 hover:scale-105 active:translate-y-1 cursor-pointer ${
+                            isCompleted
+                              ? "bg-gradient-to-b from-emerald-400 to-emerald-600 text-white shadow-[0_6px_0_#047857,0_12px_20px_-6px_rgba(16,185,129,0.45)] ring-4 ring-emerald-100"
+                              : isCurrent
+                                ? "bg-gradient-to-b from-blue-400 to-blue-600 text-white shadow-[0_6px_0_#1d4ed8,0_14px_24px_-6px_rgba(37,99,235,0.5)] ring-4 ring-blue-200"
+                                : "bg-gradient-to-b from-white to-slate-100 text-slate-700 border-2 border-slate-200 shadow-[0_5px_0_#cbd5e1,0_10px_18px_-8px_rgba(15,23,42,0.16)]"
+                          }`}
+                          title={`Mở khóa: ${c.title}`}
+                        >
+                          {isCompleted ? (
+                            <CheckCircle2 className="w-8 h-8" />
+                          ) : (
+                            <span>{catMeta.emoji}</span>
+                          )}
+                          <span className="absolute -bottom-1 -right-1 rounded-full bg-white border border-slate-200 text-[10px] font-black text-slate-800 px-1.5 py-0.5 shadow-xs">
+                            #{idx + 1}
+                          </span>
+                        </button>
+                      </div>
+
+                      {/* Thẻ mô tả khóa học cạnh huy chương */}
+                      <button
+                        type="button"
+                        onClick={() => setStudyCourseId(c.id)}
+                        className={`w-full sm:flex-1 text-left rounded-[22px] p-3.5 transition hover:-translate-y-0.5 cursor-pointer ${
+                          isCompleted
+                            ? "clay-kpi-mint"
+                            : isCurrent
+                              ? "clay-kpi-sky ring-2 ring-blue-400"
+                              : "clay-card"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] mb-1">
+                          {c.isMandatory && (
+                            <span className="rounded-full bg-rose-500 text-white px-2 py-0.5 font-black">
+                              📌 Bắt buộc
+                            </span>
+                          )}
+                          <span className="rounded-full bg-white/85 text-slate-700 border border-slate-200/80 px-2 py-0.5 font-bold">
+                            {catMeta.label}
+                          </span>
+                          <span className="ml-auto font-black text-blue-700">
+                            {sum.completedLessons}/{sum.totalLessons} bài ({sum.percent}%)
+                          </span>
+                        </div>
+                        <div className="font-display text-sm font-black text-slate-900 line-clamp-2">
+                          {c.title}
+                        </div>
+                        <div className="mt-2 h-2 rounded-full clay-bar-track overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all ${
+                              isCompleted
+                                ? "bg-emerald-500"
+                                : "bg-gradient-to-r from-sky-400 to-blue-600"
+                            }`}
+                            style={{ width: `${Math.max(sum.percent, sum.completedLessons > 0 ? 8 : 0)}%` }}
+                          />
+                        </div>
+                      </button>
+                    </div>
+                  );
+                });
+              })()}
+
+              {/* Mốc Đích Rương Kho Báu 3D (Ảnh 2) */}
+              <div className="pt-4 flex flex-col items-center text-center">
+                <div className="w-24 h-24 rounded-full clay-kpi-sun flex items-center justify-center ring-4 ring-amber-200/80 animate-float-slow">
+                  <TreasureChest3DIcon className="w-[72px] h-[72px]" />
+                </div>
+                <div className="mt-2 font-display text-sm font-black text-amber-950">
+                  Kho Báu Kỹ Năng Băng Mũ Rơm
+                </div>
+                <div className="text-xs font-semibold text-slate-500">
+                  Đã chinh phục {personalStats.completedCourses}/{personalStats.totalCourses} khóa học ({personalStats.overallPercent}%)
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

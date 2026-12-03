@@ -1,6 +1,21 @@
 import type { Metadata, Viewport } from "next";
+import { Be_Vietnam_Pro, Nunito } from "next/font/google";
 import { ToastProvider } from "@/components/toast-provider";
 import "./globals.css";
+
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-sans",
+  display: "swap",
+});
+
+const nunito = Nunito({
+  subsets: ["latin", "vietnamese"],
+  weight: ["600", "700", "800", "900"],
+  variable: "--font-display",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: "Meta Ecom MKT Hub — Quản lý công việc nội bộ",
@@ -26,7 +41,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#0f172a",
+  themeColor: "#3377F5",
 };
 
 export default function RootLayout({
@@ -35,8 +50,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi">
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <html lang="vi" className={`${beVietnamPro.variable} ${nunito.variable}`}>
+      <body className="min-h-screen text-slate-900 antialiased">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

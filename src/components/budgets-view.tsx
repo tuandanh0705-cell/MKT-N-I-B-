@@ -27,6 +27,7 @@ import {
   parseVnDateTimeLocalToIso,
 } from "@/lib/dates";
 import { useToast } from "@/components/toast-provider";
+import { TreasureChest3DIcon } from "@/components/pirate-art";
 import type { BudgetGeneralInfo } from "@/lib/budget-settings";
 import type { BudgetItem, SimpleProject } from "@/types/crm";
 import type { BudgetCategory, UserRole } from "@/generated/prisma/client";
@@ -198,26 +199,31 @@ export function BudgetsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900">
-            💰 Kho Báu & Ngân Sách Team MKT
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-600">
-            Luật băng Mũ Rơm: xin cấp kho báu quay dựng / Ads trước ít nhất 2 ngày để Hoa Tiêu chuẩn bị kịp.
-          </p>
+      <div className="clay-hero rounded-[28px] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-16 h-16 rounded-2xl bg-white/80 border border-white flex items-center justify-center shrink-0 shadow-[0_8px_18px_-6px_rgba(245,158,11,0.28)]">
+            <TreasureChest3DIcon className="w-14 h-14 animate-float-slow" />
+          </div>
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900">
+              Kho Báu &amp; Ngân Sách Team MKT
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-600 font-medium">
+              Luật băng Mũ Rơm: xin cấp kho báu quay dựng / Ads trước ít nhất 2 ngày để Hoa Tiêu chuẩn bị kịp.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-3">
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs">
-            <div className="text-emerald-700 font-medium">Đã duyệt chi</div>
-            <div className="text-base font-bold text-emerald-800">
+          <div className="clay-kpi-mint rounded-2xl px-4 py-2.5 text-xs">
+            <div className="text-emerald-800 font-extrabold">Đã duyệt chi</div>
+            <div className="font-display text-lg font-black text-emerald-900">
               {formatVnd(totalApproved)}
             </div>
           </div>
-          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2 text-xs">
-            <div className="text-amber-700 font-medium">Đang chờ duyệt</div>
-            <div className="text-base font-bold text-amber-800">
+          <div className="clay-kpi-sun rounded-2xl px-4 py-2.5 text-xs">
+            <div className="text-amber-900 font-extrabold">Đang chờ duyệt</div>
+            <div className="font-display text-lg font-black text-amber-950">
               {formatVnd(totalPending)}
             </div>
           </div>
@@ -227,7 +233,7 @@ export function BudgetsView({
       {/* Thông tin chung xuất Hóa Đơn & Link Sheet Đề Xuất / Thu Chi Ngân Sách */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Cột trái: Thông tin xuất Hóa Đơn công ty */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm p-4 sm:p-5 space-y-3.5">
+        <div className="lg:col-span-8 clay-card rounded-[26px] p-4 sm:p-5 space-y-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center shrink-0">

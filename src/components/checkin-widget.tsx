@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Anchor, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
+import { LogPose3DIcon } from "@/components/pirate-art";
 import { useToast } from "@/components/toast-provider";
 import type { CheckinItem } from "@/types/crm";
 
@@ -76,21 +77,26 @@ export function CheckinWidget({
     }
   }
 
+  const planPercent =
+    todayPlanSummary && todayPlanSummary.total > 0
+      ? Math.round((todayPlanSummary.done / todayPlanSummary.total) * 100)
+      : 0;
+
   return (
-    <div className="w-full h-full bg-white rounded-2xl border-2 border-amber-200/80 px-4 py-4 shadow-sm flex flex-col justify-center">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-amber-100 border border-amber-300 text-amber-800 flex items-center justify-center shrink-0">
-            <Anchor className="w-4 h-4" />
+    <div className="w-full h-full clay-card rounded-[24px] px-4 py-4 sm:px-5 flex flex-col justify-center">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
+          <div className="w-12 h-12 rounded-2xl clay-kpi-sky flex items-center justify-center shrink-0">
+            <LogPose3DIcon className="w-10 h-10" />
           </div>
-          <div>
+          <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-slate-900">
+              <span className="font-display text-sm sm:text-base font-black text-slate-900">
                 Điểm danh ra khơi sáng ({todayDate})
               </span>
               {checkin && (
                 <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold shadow-2xs ${
                     checkin.status === "AT_RISK"
                       ? "bg-rose-100 text-rose-700"
                       : checkin.status === "DONE_TODAY"
@@ -106,11 +112,24 @@ export function CheckinWidget({
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs text-slate-600 font-medium">
               {todayPlanSummary && todayPlanSummary.total > 0
                 ? `Kế hoạch hôm nay: ${todayPlanSummary.total} việc (${todayPlanSummary.inProgress} đang làm • ${todayPlanSummary.waitingApproval} chờ duyệt • ${todayPlanSummary.done} xong)`
                 : "Bấm 1 chạm thay báo cáo 09:00 trên Bitrix / Zalo"}
             </p>
+            {todayPlanSummary && todayPlanSummary.total > 0 && (
+              <div className="pt-0.5 flex items-center gap-2 max-w-sm">
+                <div className="flex-1 h-2.5 rounded-full clay-bar-track overflow-hidden">
+                  <div
+                    className="h-full rounded-full clay-bar-fill bg-gradient-to-r from-sky-400 via-blue-500 to-emerald-400 transition-all duration-300"
+                    style={{ width: `${Math.max(planPercent, todayPlanSummary.done > 0 ? 8 : 0)}%` }}
+                  />
+                </div>
+                <span className="text-[11px] font-black text-blue-700 tabular-nums shrink-0">
+                  {planPercent}%
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -134,7 +153,7 @@ export function CheckinWidget({
               }
               void submitCheckin("ON_TRACK", autoSummary);
             }}
-            className="rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-900 px-3 py-1.5 text-xs font-bold transition hover:-translate-y-0.5 cursor-pointer"
+            className="clay-kpi-sky hover:brightness-[0.98] text-blue-900 rounded-2xl px-3.5 py-2 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer"
           >
             ⛵ Thuận buồm xuôi gió
           </button>
@@ -143,16 +162,16 @@ export function CheckinWidget({
             type="button"
             disabled={saving}
             onClick={() => setShowRiskInput((v) => !v)}
-            className="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 px-3 py-1.5 text-xs font-bold transition hover:-translate-y-0.5 cursor-pointer"
+            className="clay-kpi-peach hover:brightness-[0.98] text-rose-800 rounded-2xl px-3.5 py-2 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer"
           >
-            🌊 Gặp sóng lớn (Nguy cơ trễ)
+            🌊 Gặp sóng lớn
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={() => submitCheckin("DONE_TODAY")}
-            className="rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 px-3 py-1.5 text-xs font-bold transition hover:-translate-y-0.5 cursor-pointer"
+            className="clay-kpi-mint hover:brightness-[0.98] text-emerald-900 rounded-2xl px-3.5 py-2 text-xs font-extrabold transition hover:-translate-y-0.5 cursor-pointer"
           >
             ⚓ Cập bến hôm nay!
           </button>

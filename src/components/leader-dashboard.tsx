@@ -32,7 +32,12 @@ import {
   getTaskAssignees,
   isUserAssignedToTask,
 } from "@/lib/task-assignees";
-import { DenDenMushiIcon, PirateAvatar } from "@/components/pirate-art";
+import {
+  DenDenMushiIcon,
+  Pirate3DCharacterCutout,
+  PirateAvatar,
+  SunnyShipIllustration,
+} from "@/components/pirate-art";
 import {
   Pirate3DCrewCardGrid,
   Pirate3DCrewStage,
@@ -332,36 +337,58 @@ export function LeaderDashboard({
 
   return (
     <div className="space-y-5">
-      {/* Header Boong Thuyền Trưởng */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <PirateAvatar
-            name={leaderUser?.name || "Hương"}
-            color={leaderUser?.avatarColor || "#0f172a"}
-            scope="LEADER"
-            pirateCharacter={leaderUser?.pirateCharacter}
-            size="lg"
-          />
-          <div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
-              {leaderIcon ? `${leaderIcon} ` : ""}
-              {tone.leaderDeckTitle}
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-500">
-              {todayDate} • {todayCheckins.length}/
-              {users.filter((u) => u.role === "MEMBER").length} đã check-in
-            </p>
+      {/* Hero Banner Boong Thuyền Trưởng — Phong cách Sunny Clay 3D */}
+      <div className="clay-hero rounded-[28px] px-4 py-4 sm:px-6 sm:py-5 relative overflow-visible">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
+            <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 flex items-center justify-center rounded-[24px] bg-white/70 border border-white shadow-[0_10px_20px_-8px_rgba(37,99,235,0.22),inset_0_2px_4px_rgba(255,255,255,1)]">
+              <Pirate3DCharacterCutout
+                name={leaderUser?.name || "Hương"}
+                scope="LEADER"
+                pirateCharacter={leaderUser?.pirateCharacter}
+                className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] -mt-3 animate-pirate-bob"
+              />
+            </div>
+            <div className="min-w-0 space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/80 border border-white px-2.5 py-0.5 text-[11px] font-extrabold text-blue-700 shadow-2xs">
+                <span>☀️ {todayDate}</span>
+                <span>•</span>
+                <span>
+                  {todayCheckins.length}/
+                  {users.filter((u) => u.role === "MEMBER").length} đã check-in
+                </span>
+              </div>
+              <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900 leading-tight">
+                {leaderIcon ? `${leaderIcon} ` : ""}
+                {tone.leaderDeckTitle}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 font-medium">
+                Tổng quan tiến độ Hải đồ, duyệt Output &amp; điều phối Băng Mũ Rơm hôm nay.
+              </p>
+              <div className="pt-1 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(true)}
+                  className="clay-btn-primary rounded-2xl px-4 py-2 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  {tone.assignBtnLabel.replace(/^\+\s*/, "")}
+                </button>
+                <Link
+                  href="/outputs?readiness=NEEDS_REVIEW"
+                  className="clay-pill rounded-2xl px-3.5 py-2 text-xs font-extrabold text-blue-800 hover:bg-blue-50/70 inline-flex items-center gap-1.5 transition hover:-translate-y-0.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  Duyệt QC ({waitingReviewCount})
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div className="hidden lg:flex items-center justify-center shrink-0 pr-2">
+            <SunnyShipIllustration className="w-28 h-28 animate-float-slow" />
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setCreateOpen(true)}
-          className="rounded-2xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition hover:-translate-y-0.5 cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          {tone.assignBtnLabel.replace(/^\+\s*/, "")}
-        </button>
       </div>
 
       <BirthdayCelebrationBanner
@@ -370,12 +397,12 @@ export function LeaderDashboard({
       />
 
       {todayLeaves.length > 0 && (
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs text-amber-900">
-          <span className="font-bold">🏖️ Lịch nghỉ hôm nay ({todayDate}):</span>
+        <div className="clay-kpi-sun rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs text-amber-950">
+          <span className="font-extrabold">🏖️ Lịch nghỉ hôm nay ({todayDate}):</span>
           {todayLeaves.map((l) => (
             <span
               key={l.userId}
-              className="rounded-full bg-white border border-amber-300 px-2.5 py-0.5 font-semibold"
+              className="rounded-full bg-white/90 border border-amber-200 px-2.5 py-0.5 font-bold shadow-2xs"
             >
               {l.userName} ({l.leaveType === "REMOTE" ? "Online WFH" : "Đang nghỉ"})
             </span>
@@ -385,14 +412,14 @@ export function LeaderDashboard({
 
       {/* Den Den Mushi Báo Động */}
       {atRiskCheckins.length > 0 && (
-        <div className="rounded-2xl border-2 border-rose-200 bg-rose-50/70 px-4 py-3 flex flex-col gap-1.5">
+        <div className="clay-kpi-peach rounded-2xl px-4 py-3 flex flex-col gap-1.5">
           {atRiskCheckins.map((c) => (
             <div
               key={c.id}
               className="flex flex-wrap items-center justify-between gap-2 text-xs"
             >
-              <div className="flex items-center gap-2 text-rose-900">
-                <DenDenMushiIcon className="w-5 h-5 shrink-0" />
+              <div className="flex items-center gap-2.5 text-rose-950">
+                <DenDenMushiIcon className="w-7 h-7 shrink-0" />
                 <span>
                   <strong>Den Den Mushi — {c.user.name} gặp sóng lớn:</strong>{" "}
                   {c.note || "Cần Thuyền trưởng chi viện."}
@@ -401,7 +428,7 @@ export function LeaderDashboard({
               <button
                 type="button"
                 onClick={() => handleSelectAssignee(c.user.id)}
-                className="text-rose-700 font-bold hover:underline cursor-pointer shrink-0"
+                className="rounded-full bg-white/90 hover:bg-white text-rose-700 px-3 py-1 font-extrabold shadow-2xs cursor-pointer shrink-0"
               >
                 Kiểm tra việc {c.user.name} →
               </button>
@@ -410,94 +437,140 @@ export function LeaderDashboard({
         </div>
       )}
 
-      {/* Dải Chỉ Số Mảnh + Lối tắt Duyệt Output & Khu Luyện Tập */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+      {/* 5 Thẻ KPI Pastel Clay kiểu Ảnh 3 — Bấm lọc tức thì */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() => setQuickMode("OPEN")}
-          className={`text-left bg-white rounded-xl border-2 px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
-            quickMode === "OPEN"
-              ? "border-sky-400 bg-sky-50/40"
-              : "border-amber-200/80 hover:border-sky-300"
+          className={`clay-kpi-sky rounded-[22px] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 cursor-pointer ${
+            quickMode === "OPEN" ? "ring-2 ring-blue-500 ring-offset-2" : ""
           }`}
         >
-          <span className="text-xs font-bold text-slate-600">⛵ Đang chạy</span>
-          <span className="text-lg font-black text-slate-900">
-            {tasks.filter((t) => t.status !== "DONE" && t.status !== "PUBLISHED").length}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white clay-squircle flex items-center justify-center shrink-0">
+              <LayoutGrid className="w-4 h-4" />
+            </span>
+            <span className="font-display text-2xl font-black text-slate-900 leading-none">
+              {tasks.filter((t) => t.status !== "DONE" && t.status !== "PUBLISHED").length}
+            </span>
+          </div>
+          <div className="mt-2.5 text-xs font-extrabold text-blue-950">
+            Đang chạy
+          </div>
+          <div className="text-[10.5px] font-semibold text-blue-700/80">
+            Hải trình đang mở
+          </div>
         </button>
 
         <button
           type="button"
           onClick={() => setQuickMode("WAITING")}
-          className={`text-left bg-white rounded-xl border-2 px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
-            quickMode === "WAITING"
-              ? "border-violet-400 bg-violet-50/40"
-              : "border-amber-200/80 hover:border-violet-300"
+          className={`clay-kpi-lavender rounded-[22px] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 cursor-pointer ${
+            quickMode === "WAITING" ? "ring-2 ring-violet-500 ring-offset-2" : ""
           }`}
         >
-          <span className="text-xs font-bold text-slate-600">👀 Chờ duyệt</span>
-          <span className="text-lg font-black text-violet-700">
-            {waitingReviewCount}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-violet-400 to-purple-600 text-white clay-squircle flex items-center justify-center shrink-0">
+              <ClipboardCheck className="w-4 h-4" />
+            </span>
+            <span className="font-display text-2xl font-black text-violet-900 leading-none">
+              {waitingReviewCount}
+            </span>
+          </div>
+          <div className="mt-2.5 text-xs font-extrabold text-violet-950">
+            Chờ duyệt
+          </div>
+          <div className="text-[10.5px] font-semibold text-violet-700/80">
+            Brief &amp; Output chờ QC
+          </div>
         </button>
 
         <button
           type="button"
           onClick={() => setQuickMode("OVERDUE")}
-          className={`text-left bg-white rounded-xl border-2 px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
-            quickMode === "OVERDUE"
-              ? "border-rose-400 bg-rose-50/40"
-              : "border-amber-200/80 hover:border-rose-300"
+          className={`clay-kpi-peach rounded-[22px] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 cursor-pointer ${
+            quickMode === "OVERDUE" ? "ring-2 ring-rose-500 ring-offset-2" : ""
           }`}
         >
-          <span className="text-xs font-bold text-slate-600">🌊 Quá hạn</span>
-          <span className="text-lg font-black text-rose-600">
-            {overdueTasks.length}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-rose-400 to-red-500 text-white clay-squircle flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </span>
+            <span className="font-display text-2xl font-black text-rose-700 leading-none">
+              {overdueTasks.length}
+            </span>
+          </div>
+          <div className="mt-2.5 text-xs font-extrabold text-rose-950">
+            Quá hạn
+          </div>
+          <div className="text-[10.5px] font-semibold text-rose-700/80">
+            Cần ưu tiên hỗ trợ
+          </div>
         </button>
 
         <button
           type="button"
           onClick={() => setQuickMode((cur) => (cur === "DONE" ? "OPEN" : "DONE"))}
-          className={`text-left bg-white rounded-xl border-2 px-3.5 py-2.5 flex items-center justify-between gap-2 transition cursor-pointer ${
-            quickMode === "DONE"
-              ? "border-emerald-400 bg-emerald-50/40"
-              : "border-amber-200/80 hover:border-emerald-300"
+          className={`clay-kpi-mint rounded-[22px] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 cursor-pointer ${
+            quickMode === "DONE" ? "ring-2 ring-emerald-500 ring-offset-2" : ""
           }`}
         >
-          <span className="text-xs font-bold text-slate-600">🏆 Đã xong</span>
-          <span className="text-lg font-black text-emerald-700">
-            {doneCount}
-          </span>
+          <div className="flex items-center justify-between gap-2">
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-600 text-white clay-squircle flex items-center justify-center shrink-0">
+              <Check className="w-4 h-4" />
+            </span>
+            <span className="font-display text-2xl font-black text-emerald-800 leading-none">
+              {doneCount}
+            </span>
+          </div>
+          <div className="mt-2.5 text-xs font-extrabold text-emerald-950">
+            Đã xong
+          </div>
+          <div className="text-[10.5px] font-semibold text-emerald-700/80">
+            Cập bến hoàn thành
+          </div>
         </button>
 
         {learningOverview ? (
           <Link
             href="/knowledge"
-            className="col-span-2 sm:col-span-1 text-left bg-indigo-50/60 rounded-xl border-2 border-indigo-200 hover:border-indigo-400 px-3.5 py-2.5 flex items-center justify-between gap-2 transition"
+            className="col-span-2 sm:col-span-1 clay-kpi-sun rounded-[22px] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 block"
           >
-            <span className="text-xs font-bold text-indigo-900 inline-flex items-center gap-1.5">
-              <GraduationCap className="w-4 h-4 text-indigo-600 shrink-0" />
-              Luyện Tập
-            </span>
-            <span className="text-sm font-black text-indigo-800 whitespace-nowrap">
-              {learningOverview.overallMandatoryPercent}%{" "}
-              <span className="text-[10px] font-semibold text-indigo-600">
-                ({learningOverview.membersCompletedAllCount}/
-                {learningOverview.membersCount})
+            <div className="flex items-center justify-between gap-2">
+              <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white clay-squircle flex items-center justify-center shrink-0">
+                <GraduationCap className="w-4 h-4" />
               </span>
-            </span>
+              <span className="font-display text-2xl font-black text-amber-900 leading-none">
+                {learningOverview.overallMandatoryPercent}%
+              </span>
+            </div>
+            <div className="mt-2.5 text-xs font-extrabold text-amber-950">
+              Khu Luyện Tập
+            </div>
+            <div className="text-[10.5px] font-semibold text-amber-800/80">
+              {learningOverview.membersCompletedAllCount}/
+              {learningOverview.membersCount} hoàn thành hết
+            </div>
           </Link>
         ) : (
           <Link
             href="/outputs?readiness=NEEDS_REVIEW"
-            className="col-span-2 sm:col-span-1 text-left bg-amber-50 rounded-xl border-2 border-amber-300 px-3.5 py-2.5 flex items-center justify-between gap-2"
+            className="col-span-2 sm:col-span-1 clay-kpi-sun rounded-[22px] p-3.5 text-left transition-all duration-150 hover:-translate-y-0.5 block"
           >
-            <span className="text-xs font-bold text-amber-900 inline-flex items-center gap-1">
-              <Sparkles className="w-4 h-4 text-amber-600" />
-              Duyệt Output →
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white clay-squircle flex items-center justify-center shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </span>
+              <span className="font-display text-lg font-black text-amber-900">
+                →
+              </span>
+            </div>
+            <div className="mt-2.5 text-xs font-extrabold text-amber-950">
+              Duyệt Output
+            </div>
+            <div className="text-[10.5px] font-semibold text-amber-800/80">
+              Mở hàng chờ QC
+            </div>
           </Link>
         )}
       </div>
