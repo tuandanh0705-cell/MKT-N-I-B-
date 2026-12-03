@@ -462,7 +462,7 @@ export function OutputsCardItem({
           <button
             type="button"
             onClick={onInspect}
-            className="rounded-xl bg-[#0B2545] hover:bg-[#13315C] text-amber-300 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl clay-btn-ocean px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
             Check &amp; Preview Output

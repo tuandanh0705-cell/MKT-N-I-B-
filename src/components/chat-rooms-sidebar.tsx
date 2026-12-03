@@ -105,7 +105,7 @@ export function ChatRoomsSidebar({
             value={searchQuery}
             onChange={(e) => onSearchQueryChange(e.target.value)}
             placeholder="Tìm nhóm hoặc tên đồng đội..."
-            className="w-full rounded-xl border border-amber-200 bg-white pl-9 pr-3 py-1.5 text-xs focus:border-sky-400 focus:outline-none"
+            className="w-full rounded-2xl border border-blue-100/90 bg-white shadow-sm pl-9 pr-3 py-1.5 text-xs focus:border-sky-400 focus:outline-none"
           />
         </div>
 
@@ -124,7 +124,7 @@ export function ChatRoomsSidebar({
                 filterTab === t.id
                   ? t.id === "ANON"
                     ? "bg-indigo-900 text-amber-300"
-                    : "bg-[#0B2545] text-amber-300"
+                    : "bg-blue-600 text-white shadow-sm"
                   : "bg-amber-50 text-slate-600 hover:bg-amber-100"
               }`}
             >
@@ -191,7 +191,7 @@ export function ChatRoomsSidebar({
                     className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 border-2 ${
                       room.name?.includes("Ẩn Danh")
                         ? "bg-indigo-900 text-amber-300 border-indigo-400"
-                        : "bg-[#0B2545] text-amber-300 border-amber-300"
+                        : "bg-blue-600 text-white shadow-sm border-amber-300"
                     }`}
                   >
                     {room.name?.includes("Ẩn Danh") ? (

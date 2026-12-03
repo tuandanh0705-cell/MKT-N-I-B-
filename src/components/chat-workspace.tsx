@@ -1294,7 +1294,7 @@ export function ChatWorkspace({
       </div>
 
       <div
-        className={`bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm grid grid-cols-1 md:grid-cols-12 md:h-[calc(100vh-195px)] md:min-h-[520px] md:overflow-hidden ${
+        className={`clay-card rounded-[24px] grid grid-cols-1 md:grid-cols-12 md:h-[calc(100vh-195px)] md:min-h-[520px] md:overflow-hidden ${
           mobileShowChat
             ? ""
             : "overflow-hidden h-[calc(100dvh-232px)]"
@@ -1565,7 +1565,7 @@ export function ChatWorkspace({
                       }}
                       className={`rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
                         pickerOpen && pickerTab === "STICKER"
-                          ? "bg-[#0B2545] border-[#0B2545] text-amber-300"
+                          ? "bg-[#0B2545] border-blue-600 text-amber-300"
                           : "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100"
                       }`}
                       title="Mở kho Sticker & tự thêm Sticker"
@@ -1861,7 +1861,7 @@ export function ChatWorkspace({
                       aria-label="Mở thêm công cụ chat"
                       className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
                         mobileToolsOpen
-                          ? "bg-[#0B2545] text-amber-300 rotate-45"
+                          ? "bg-blue-600 text-white shadow-sm rotate-45"
                           : effectiveAnonymous
                             ? "bg-indigo-700 text-amber-300"
                             : "bg-amber-100 text-amber-900 active:bg-amber-200"
@@ -1948,7 +1948,7 @@ export function ChatWorkspace({
                           aria-label="Chọn Sticker"
                           className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer ${
                             pickerOpen && pickerTab === "STICKER"
-                              ? "bg-[#0B2545] text-amber-300"
+                              ? "bg-blue-600 text-white shadow-sm"
                               : "text-amber-700 hover:bg-amber-50"
                           }`}
                         >

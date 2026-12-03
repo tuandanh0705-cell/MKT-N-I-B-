@@ -171,7 +171,7 @@ function ChatForwardMessageModalInner({
 
         {/* Xem trước tin nhắn sẽ chia sẻ */}
         <div className="px-4 py-2.5 bg-amber-50/60 border-b border-amber-100 shrink-0">
-          <div className="rounded-xl border border-amber-200/80 bg-white px-3 py-2 flex items-center gap-2.5">
+          <div className="rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2 flex items-center gap-2.5">
             <div className="w-1 self-stretch rounded-full bg-sky-500 shrink-0" />
             <div className="min-w-0 flex-1">
               <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
@@ -246,7 +246,7 @@ function ChatForwardMessageModalInner({
                         >
                           {checked && <Check className="w-3.5 h-3.5" />}
                         </div>
-                        <div className="w-8 h-8 rounded-full bg-[#0B2545] text-amber-300 border border-amber-300 flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-full bg-blue-600 text-white shadow-sm border border-amber-300 flex items-center justify-center shrink-0">
                           <Users className="w-3.5 h-3.5" />
                         </div>
                         <div className="min-w-0 flex-1">
@@ -331,7 +331,7 @@ function ChatForwardMessageModalInner({
               onChange={(e) => setNote(e.target.value)}
               placeholder="Thêm lời nhắn gửi kèm (không bắt buộc)..."
               maxLength={500}
-              className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs sm:text-sm focus:border-sky-400 focus:outline-none"
+              className="w-full rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2 text-xs sm:text-sm focus:border-sky-400 focus:outline-none"
             />
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-500">
@@ -350,7 +350,7 @@ function ChatForwardMessageModalInner({
                 <button
                   type="submit"
                   disabled={totalSelected === 0 || submitting}
-                  className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-white px-4 py-2 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50"
+                  className="rounded-2xl clay-btn-ocean px-4 py-2 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                 >
                   <Forward className="w-3.5 h-3.5" />
                   <span>

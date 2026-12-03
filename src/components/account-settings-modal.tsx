@@ -255,13 +255,13 @@ function AccountSettingsModalInner({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
 
-      <div className="relative z-10 w-full max-w-xl max-h-[92dvh] bg-white rounded-2xl border-2 border-amber-200 shadow-2xl flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-4 py-3 sm:px-5 sm:py-4 bg-gradient-to-r from-[#0B2545] to-[#13315C] text-white flex items-center justify-between gap-2.5">
+      <div className="relative z-10 w-full max-w-xl max-h-[92dvh] clay-modal rounded-[28px] flex flex-col overflow-hidden">
+        {/* Header Ocean Blue 3D đồng bộ Sidebar */}
+        <div className="px-4 py-3.5 sm:px-5 sm:py-4 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <PirateAvatar
               name={name || user.name}
@@ -271,16 +271,16 @@ function AccountSettingsModalInner({
               size="lg"
             />
             <div className="min-w-0">
-              <div className="text-sm sm:text-base font-extrabold truncate">
+              <div className="font-display text-sm sm:text-base font-black truncate">
                 {preferredIcon ? `${preferredIcon} ` : ""}
                 {name || user.name}
               </div>
-              <div className="text-[11px] sm:text-xs text-sky-200/85 flex flex-wrap items-center gap-x-1.5 leading-tight">
+              <div className="text-[11px] sm:text-xs text-blue-100/90 flex flex-wrap items-center gap-x-1.5 leading-tight">
                 <span className="truncate max-w-[200px] sm:max-w-none">
                   {email || user.email}
                 </span>
                 <span className="opacity-60">•</span>
-                <span className="text-amber-200 font-semibold">
+                <span className="text-amber-200 font-bold">
                   {DEPARTMENT_SCOPE_LABEL[user.departmentScope]}
                 </span>
               </div>
@@ -291,21 +291,21 @@ function AccountSettingsModalInner({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white transition cursor-pointer shrink-0"
+            className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white transition cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* 3-Tab Switcher — vừa khít 3 cột trên Mobile, không bị cắt tab */}
-        <div className="px-3 sm:px-5 py-2 bg-amber-50/70 border-b border-amber-200/70 grid grid-cols-3 sm:flex sm:items-center gap-1.5">
+        {/* 3-Tab Switcher — Clay Pill Track */}
+        <div className="px-3 sm:px-5 py-2.5 bg-[#EEF5FF] border-b border-blue-100/80 grid grid-cols-3 sm:flex sm:items-center gap-1.5">
           <button
             type="button"
             onClick={() => setTab("PROFILE")}
-            className={`rounded-xl px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap ${
+            className={`rounded-2xl px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap ${
               tab === "PROFILE"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
-                : "text-slate-700 hover:bg-amber-100/80"
+                ? "clay-nav-active"
+                : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
             }`}
           >
             <User className="w-3.5 h-3.5 shrink-0" />
@@ -315,10 +315,10 @@ function AccountSettingsModalInner({
           <button
             type="button"
             onClick={() => setTab("SECURITY")}
-            className={`rounded-xl px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap ${
+            className={`rounded-2xl px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap ${
               tab === "SECURITY"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
-                : "text-slate-700 hover:bg-amber-100/80"
+                ? "clay-nav-active"
+                : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
             }`}
           >
             <KeyRound className="w-3.5 h-3.5 shrink-0" />
@@ -328,10 +328,10 @@ function AccountSettingsModalInner({
           <button
             type="button"
             onClick={() => setTab("CUSTOMIZE")}
-            className={`rounded-xl px-2 sm:px-3 py-1.5 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap ${
+            className={`rounded-2xl px-2 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-extrabold inline-flex items-center justify-center gap-1 sm:gap-1.5 transition cursor-pointer whitespace-nowrap ${
               tab === "CUSTOMIZE"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
-                : "text-slate-700 hover:bg-amber-100/80"
+                ? "clay-nav-active"
+                : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 shrink-0" />

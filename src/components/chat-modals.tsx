@@ -71,7 +71,7 @@ export function ChatAnonymousDirectModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <form
@@ -260,12 +260,12 @@ export function ChatCreateGroupModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <form
         onSubmit={handleCreateGroup}
-        className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl border-2 border-amber-200 shadow-2xl p-5 space-y-4"
+        className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto clay-card rounded-[24px] shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-extrabold text-slate-900">
@@ -526,12 +526,12 @@ export function ChatGroupSettingsModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <form
         onSubmit={handleUpdateGroup}
-        className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto bg-white rounded-2xl border-2 border-amber-200 shadow-2xl p-5 space-y-4"
+        className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto clay-card rounded-[24px] shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-extrabold text-slate-900">
@@ -557,7 +557,7 @@ export function ChatGroupSettingsModal({
                 required
                 value={editGroupName}
                 onChange={(e) => setEditGroupName(e.target.value)}
-                className="w-full rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-sm"
+                className="w-full rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-1.5 text-sm"
               />
             </div>
 
@@ -575,7 +575,7 @@ export function ChatGroupSettingsModal({
                 <select
                   value={addMemberId}
                   onChange={(e) => setAddMemberId(e.target.value)}
-                  className="flex-1 rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs"
+                  className="flex-1 rounded-2xl border border-blue-100/90 bg-white shadow-sm px-2.5 py-1.5 text-xs"
                 >
                   <option value="">-- Chọn đồng đội thêm vào nhóm --</option>
                   {nonMemberTeammates.map((m) => (
@@ -664,7 +664,7 @@ export function ChatGroupSettingsModal({
               <button
                 type="submit"
                 disabled={savingGroup}
-                className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-4 py-1.5 text-xs font-bold cursor-pointer"
+                className="rounded-xl clay-btn-ocean px-4 py-1.5 text-xs font-bold cursor-pointer"
               >
                 {savingGroup ? "Đang lưu..." : "Lưu cài đặt"}
               </button>

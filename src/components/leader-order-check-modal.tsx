@@ -283,20 +283,20 @@ export function LeaderOrderCheckModal({
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
 
-      <div className="relative z-10 w-full max-w-5xl bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden">
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-[#0B2545] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0 space-y-0.5">
+      <div className="relative z-10 w-full max-w-5xl clay-modal rounded-[28px] max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Header Ocean Blue 3D */}
+        <div className="px-4 sm:px-5 py-4 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-lg bg-amber-400 text-[#0B2545] px-2 py-0.5 text-[11px] font-black">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-300 text-slate-950 px-2.5 py-0.5 text-[11px] font-black shadow-sm">
                 <ClipboardCheck className="w-3.5 h-3.5" />
                 Leader Check Đơn &amp; Giao PIC
               </span>
-              <span className="font-mono text-xs font-bold text-amber-200">
+              <span className="font-mono text-xs font-extrabold text-amber-200 bg-white/15 px-2 py-0.5 rounded-full">
                 {currentTask.code}
               </span>
               <span
@@ -305,12 +305,12 @@ export function LeaderOrderCheckModal({
                 {stMeta.shortLabel}
               </span>
               {currentTask.isRushOrder && (
-                <span className="rounded-full bg-rose-500 text-white px-2 py-0.5 text-[10.5px] font-extrabold">
+                <span className="rounded-full bg-rose-500 text-white px-2.5 py-0.5 text-[10.5px] font-extrabold shadow-sm">
                   ⚡ GẤP (&lt; 7 ngày)
                 </span>
               )}
             </div>
-            <h2 className="text-sm sm:text-base font-black truncate">
+            <h2 className="font-display text-sm sm:text-base font-black truncate">
               {currentTask.title}
             </h2>
           </div>
@@ -319,9 +319,9 @@ export function LeaderOrderCheckModal({
             type="button"
             onClick={onClose}
             aria-label="Đóng"
-            className="p-1.5 rounded-xl hover:bg-white/15 text-slate-200 hover:text-white cursor-pointer shrink-0"
+            className="p-2 rounded-full bg-white/15 hover:bg-white/25 text-white cursor-pointer shrink-0 transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

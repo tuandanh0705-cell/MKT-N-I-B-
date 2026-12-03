@@ -764,7 +764,7 @@ export function PublicOrderTrackingPanel({
                         href={asset.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition"
+                        className="rounded-2xl clay-btn-ocean px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shrink-0 transition"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                         Mở xem ngay
@@ -895,7 +895,7 @@ export function PublicOrderTrackingPanel({
                           isMine
                             ? "bg-orange-100 text-orange-800"
                             : c.authorBadge === "Leader MKT"
-                              ? "bg-[#0B2545] text-amber-300"
+                              ? "bg-blue-600 text-white shadow-sm"
                               : "bg-blue-100 text-blue-800"
                         }`}
                       >
@@ -937,7 +937,7 @@ export function PublicOrderTrackingPanel({
                           c.pending ? "opacity-75" : ""
                         } ${
                           isMine
-                            ? "bg-[#0B2545] text-white rounded-br-sm"
+                            ? "clay-sidebar !rounded-none !border-0 text-white rounded-br-sm"
                             : "bg-white text-slate-800 border border-blue-200/80 rounded-bl-sm"
                         }`}
                       >

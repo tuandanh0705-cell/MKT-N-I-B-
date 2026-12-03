@@ -62,7 +62,7 @@ export function FanpageTopPostsDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <div className="relative z-10 w-full max-w-xl bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
@@ -140,11 +140,11 @@ export function FanpageGuideModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <div className="relative z-10 w-full max-w-2xl bg-white rounded-2xl border-2 border-blue-200 shadow-2xl overflow-hidden text-xs">
-        <div className="px-5 py-3.5 bg-[#0B2545] text-white flex items-center justify-between">
+        <div className="px-5 py-3.5 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between">
           <span className="font-bold text-sm">
             📖 Cách Lấy 100% Số Liệu Fanpage (Không Cần Developer Portal!)
           </span>
@@ -322,7 +322,7 @@ export function FanpageEditModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <form
@@ -589,7 +589,7 @@ export function FanpageManualModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <form
@@ -754,7 +754,7 @@ export function FanpageBookmarkletModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <div className="relative z-10 w-full max-w-lg bg-white rounded-2xl border-2 border-amber-300 shadow-2xl p-5 space-y-3.5 text-xs">
@@ -787,7 +787,7 @@ export function FanpageBookmarkletModal({
               navigator.clipboard.writeText(bookmarkletCode);
               showToast("Đã copy mã Bookmarklet!");
             }}
-            className="rounded-xl bg-[#0B2545] text-amber-300 px-4 py-2 font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl bg-blue-600 text-white shadow-sm px-4 py-2 font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
             Copy Mã Bookmarklet

@@ -858,7 +858,7 @@ export function MyWorkView({
           onToggleDone={(task) => void handleToggleTaskDone(task)}
         />
       ) : (
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-4 sm:p-6 space-y-5">
+      <div className="clay-card rounded-[24px] p-4 sm:p-6 space-y-5">
         {/* Thanh đầu trang Nhật Ký */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -879,7 +879,7 @@ export function MyWorkView({
                 onClick={() => setTab("ASSIGNED")}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   tab === "ASSIGNED"
-                    ? "bg-[#0B2545] text-amber-300"
+                    ? "bg-blue-600 text-white shadow-sm"
                     : "text-slate-700 hover:bg-amber-100"
                 }`}
               >
@@ -892,7 +892,7 @@ export function MyWorkView({
                 onClick={() => setTab("REQUESTED")}
                 className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   tab === "REQUESTED"
-                    ? "bg-[#0B2545] text-amber-300"
+                    ? "bg-blue-600 text-white shadow-sm"
                     : "text-slate-700 hover:bg-amber-100"
                 }`}
               >

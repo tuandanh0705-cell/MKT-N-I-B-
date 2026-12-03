@@ -616,7 +616,7 @@ export function TaskFeedbackChat({
                       </span>
                     ) : (
                       c.author.role === "LEADER" && (
-                        <span className="rounded bg-[#0B2545] text-amber-300 px-1.5 py-0.2 text-[9px] font-bold">
+                        <span className="rounded bg-blue-600 text-white shadow-sm px-1.5 py-0.2 text-[9px] font-bold">
                           👒 Leader
                         </span>
                       )
@@ -662,7 +662,7 @@ export function TaskFeedbackChat({
                         c.pending ? "opacity-75" : ""
                       } ${
                         isMine
-                          ? "bg-[#0B2545] text-white rounded-br-sm"
+                          ? "clay-sidebar !rounded-none !border-0 text-white rounded-br-sm"
                           : isExternalMsg
                             ? "bg-orange-50/90 text-slate-900 border border-orange-300 rounded-bl-sm"
                             : "bg-white text-slate-800 border border-amber-200/80 rounded-bl-sm"
@@ -875,7 +875,7 @@ export function TaskFeedbackChat({
               title="Sticker & Tự thêm Sticker"
               className={`p-1.5 rounded-lg cursor-pointer transition ${
                 pickerOpen && pickerTab === "STICKER"
-                  ? "bg-[#0B2545] text-amber-300"
+                  ? "bg-blue-600 text-white shadow-sm"
                   : "text-slate-500 hover:text-amber-700 hover:bg-amber-50"
               }`}
             >
@@ -933,7 +933,7 @@ export function TaskFeedbackChat({
           <button
             type="submit"
             disabled={!draft.trim() && !attachmentUrl.trim()}
-            className="rounded-xl bg-[#0B2545] hover:bg-[#13315C] disabled:opacity-45 text-amber-300 px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0 transition"
+            className="rounded-2xl clay-btn-ocean disabled:opacity-45 px-3.5 py-2 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
             Gửi

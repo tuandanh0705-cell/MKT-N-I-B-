@@ -647,7 +647,7 @@ export function ProjectContentMatrixPanel({
                                       matrixIdeaId: idea.id,
                                     })
                                   }
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#0B2545] hover:bg-blue-700 text-amber-300 hover:text-white px-2 py-1 text-[10px] font-bold cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm px-2 py-1 text-[10px] font-bold cursor-pointer"
                                 >
                                   <ArrowRightCircle className="w-3 h-3" />
                                   Lên lịch

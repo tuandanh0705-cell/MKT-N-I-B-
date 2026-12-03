@@ -106,7 +106,7 @@ export function MotivationalQuoteWidget({
     >
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#0B2545] text-amber-300 flex items-center justify-center shrink-0 shadow-sm">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-600 text-white shadow-sm flex items-center justify-center shrink-0 shadow-sm">
             <Sparkles className="w-4 h-4" />
           </div>
           <div className="min-w-0 flex-1">
@@ -153,7 +153,7 @@ export function MotivationalQuoteWidget({
               <button
                 type="button"
                 onClick={() => reactQuote("PIN")}
-                className="p-1.5 rounded-xl border border-amber-200 bg-white hover:bg-amber-100 text-amber-700 cursor-pointer"
+                className="p-1.5 rounded-2xl border border-blue-100/90 bg-white shadow-sm hover:bg-amber-100 text-amber-700 cursor-pointer"
                 title="Ghim câu này lên đầu"
               >
                 <Pin className="w-3.5 h-3.5" />
@@ -171,7 +171,7 @@ export function MotivationalQuoteWidget({
           <button
             type="button"
             onClick={() => setAdding((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-xl clay-btn-ocean px-2.5 py-1.5 text-xs font-bold cursor-pointer"
           >
             {adding ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
             Viết Quote
@@ -190,14 +190,14 @@ export function MotivationalQuoteWidget({
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
             placeholder="Nhập câu động lực, meme vui hoặc lời nhắn gửi đồng đội..."
-            className="sm:col-span-7 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs"
+            className="sm:col-span-7 rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2 text-xs"
           />
           <input
             type="text"
             value={newAuthor}
             onChange={(e) => setNewAuthor(e.target.value)}
             placeholder="Tác giả / Biệt danh (tuỳ chọn)"
-            className="sm:col-span-3 rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs"
+            className="sm:col-span-3 rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2 text-xs"
           />
           <button
             type="submit"

@@ -104,7 +104,7 @@ export function MyWorkWeekStrip({
                 isSelected && isToday
                   ? "bg-rose-500 text-white shadow-xs"
                   : isSelected
-                    ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                    ? "bg-blue-600 text-white shadow-sm shadow-xs"
                     : isToday
                       ? "bg-rose-100 text-rose-700"
                       : "text-slate-800"

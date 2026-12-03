@@ -767,7 +767,7 @@ export function ProjectWorkspace({
                 {channelMenuOpen && (
                   <div
                     data-testid="manage-project-channels-menu"
-                    className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl p-2 z-40 space-y-1 text-xs"
+                    className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-[22px] clay-popover p-2 z-40 space-y-1 text-xs"
                   >
                     <div className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400">
                       Bật / Tắt nền tảng của dự án
@@ -862,7 +862,7 @@ export function ProjectWorkspace({
               {moreMenuOpen && (
                 <div
                   data-testid="project-more-menu"
-                  className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-200 bg-white shadow-xl p-2 z-40 space-y-1 text-xs"
+                  className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-2rem)] rounded-[22px] clay-popover p-2 z-40 space-y-1 text-xs"
                 >
                   {(project.description || project.kpiNote || membersLabel.length > 0) && (
                     <div className="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-100 space-y-1 mb-1">

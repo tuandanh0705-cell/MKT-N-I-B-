@@ -369,7 +369,7 @@ export function TeamAdminView({
 
       {/* Trạng thái Gmail SMTP & Test Cron */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm p-4 sm:p-5 space-y-4">
+        <div className="lg:col-span-7 clay-card rounded-[24px] p-4 sm:p-5 space-y-4">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="flex items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
@@ -550,7 +550,7 @@ export function TeamAdminView({
       </div>
 
       {/* Form Tạo tài khoản mới */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm p-4 sm:p-5">
+      <div className="clay-card rounded-[24px] p-4 sm:p-5">
         <div className="flex items-center gap-2 mb-3">
           <UserPlus className="w-4 h-4 text-amber-600" />
           <h2 className="text-sm font-bold text-slate-900">
@@ -680,7 +680,7 @@ export function TeamAdminView({
       </div>
 
       {/* Bảng Danh sách Nhân sự & Gán Dự án */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm overflow-x-auto">
+      <div className="clay-card rounded-[24px] overflow-x-auto">
         <div className="px-5 py-4 border-b border-amber-100 flex items-center gap-2">
           <Shield className="w-4 h-4 text-amber-700" />
           <h2 className="text-sm font-extrabold text-slate-900">

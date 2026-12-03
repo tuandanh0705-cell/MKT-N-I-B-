@@ -399,7 +399,7 @@ export function MediaBriefItemsEditor({
           {batchCustomOpen && (
             <div
               data-testid="batch-custom-size-panel"
-              className="rounded-xl border border-amber-200 bg-white p-2.5 space-y-2"
+              className="rounded-2xl border border-blue-100/90 bg-white shadow-sm p-2.5 space-y-2"
             >
               <div className="flex flex-wrap items-center gap-1.5">
                 <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700">

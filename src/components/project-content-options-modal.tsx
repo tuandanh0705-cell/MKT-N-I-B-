@@ -299,7 +299,7 @@ function ProjectContentOptionsModalInner({
         if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="w-full max-w-xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+      <div className="w-full max-w-xl max-h-[90vh] flex flex-col clay-modal rounded-[28px] overflow-hidden">
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/90 flex items-center justify-between gap-3">
           <div className="min-w-0">

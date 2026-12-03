@@ -332,12 +332,14 @@ export function GlobalSearchModal({
       aria-label="Tìm kiếm nhanh toàn hệ thống"
     >
       <div
-        className="fixed inset-0 bg-slate-950/55 backdrop-blur-xs"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-xl bg-white rounded-2xl border-2 border-amber-300 shadow-2xl overflow-hidden flex flex-col max-h-[72dvh]">
-        <div className="px-3.5 py-3 border-b border-amber-100 bg-[#FFFDF7] flex items-center gap-2.5">
-          <Search className="w-4 h-4 text-amber-600 shrink-0" />
+      <div className="relative z-10 w-full max-w-xl clay-modal rounded-[28px] overflow-hidden flex flex-col max-h-[72dvh]">
+        <div className="px-4 py-3.5 clay-modal-header flex items-center gap-2.5">
+          <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 to-blue-600 text-white clay-squircle flex items-center justify-center shrink-0">
+            <Search className="w-4 h-4" />
+          </span>
           <input
             ref={inputRef}
             type="text"
@@ -365,36 +367,36 @@ export function GlobalSearchModal({
               }
             }}
             placeholder="Tìm mã bài (LIV-01...), dự án, tài nguyên, thiết bị, nhân sự..."
-            className="flex-1 bg-transparent text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
+            className="flex-1 bg-transparent text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery("")}
-              className="p-1 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1.5 rounded-full bg-white/80 hover:bg-white text-slate-400 hover:text-slate-700 shadow-sm cursor-pointer transition"
               aria-label="Xóa từ khóa"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           )}
-          <kbd className="hidden sm:inline-block rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-mono text-slate-400">
+          <kbd className="hidden sm:inline-block rounded-full border border-white bg-white/90 px-2 py-0.5 text-[10px] font-mono font-bold text-slate-500 shadow-sm">
             ESC
           </kbd>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2 space-y-3">
+        <div className="flex-1 overflow-y-auto p-2.5 space-y-3">
           {loading ? (
-            <div className="py-8 text-center text-xs text-slate-400">
+            <div className="py-8 text-center text-xs font-semibold text-slate-400">
               Đang tìm trên toàn hệ thống...
             </div>
           ) : grouped.length === 0 ? (
-            <div className="py-10 text-center text-xs text-slate-400">
+            <div className="py-10 text-center text-xs font-semibold text-slate-400">
               Không tìm thấy kết quả khớp &ldquo;{query}&rdquo;.
             </div>
           ) : (
             grouped.map((section) => (
               <div key={section.group} className="space-y-1">
-                <div className="px-2.5 pt-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                <div className="px-3 pt-1 text-[10px] font-extrabold uppercase tracking-wider text-blue-500/80">
                   {section.group}
                 </div>
                 {section.items.map(({ item, index }) => {
@@ -405,18 +407,18 @@ export function GlobalSearchModal({
                       type="button"
                       onMouseEnter={() => setActiveIndex(index)}
                       onClick={() => activateItem(item)}
-                      className={`w-full text-left rounded-xl px-3 py-2 flex items-center justify-between gap-2.5 transition cursor-pointer ${
+                      className={`w-full text-left rounded-2xl px-3 py-2 flex items-center justify-between gap-2.5 transition cursor-pointer ${
                         active
-                          ? "bg-amber-100/80 text-slate-900"
-                          : "hover:bg-amber-50/70 text-slate-700"
+                          ? "bg-blue-50 text-blue-950 shadow-sm"
+                          : "hover:bg-blue-50/50 text-slate-700"
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-7 h-7 rounded-lg bg-white border border-amber-200/80 flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-xl bg-white border border-blue-100 flex items-center justify-center shrink-0 shadow-sm">
                           {renderIcon(item)}
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-slate-900 truncate flex items-center gap-1.5">
+                          <div className="text-xs sm:text-sm font-extrabold text-slate-900 truncate flex items-center gap-1.5">
                             {item.color && (
                               <span
                                 className="w-2 h-2 rounded-full shrink-0"

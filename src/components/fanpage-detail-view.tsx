@@ -252,7 +252,7 @@ export function FanpageDetailView({
                   href={`/fanpage-reports/${c.id}`}
                   className={`rounded-full px-3 py-1 text-xs font-bold border transition ${
                     active
-                      ? "bg-[#0B2545] text-amber-300 border-[#0B2545]"
+                      ? "bg-blue-600 text-white shadow-sm border-blue-600"
                       : "bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50"
                   }`}
                 >

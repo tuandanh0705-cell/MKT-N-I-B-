@@ -156,7 +156,7 @@ export function ReviewsBoard({
       </div>
 
       {/* Section 1: Chờ duyệt */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm p-4 sm:p-5 space-y-4">
+      <div className="clay-card rounded-[24px] p-4 sm:p-5 space-y-4">
         <div className="flex items-center gap-2">
           <ClipboardCheck className="w-5 h-5 text-violet-600" />
           <h2 className="text-base font-bold text-slate-900">

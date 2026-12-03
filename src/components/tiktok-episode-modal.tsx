@@ -362,27 +362,27 @@ function TikTokEpisodeModalInner({
       className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
     >
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
 
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 w-full max-w-5xl max-h-[92vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-5xl max-h-[92vh] clay-modal rounded-[28px] flex flex-col overflow-hidden"
       >
-        {/* Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-white border-b border-slate-200 text-slate-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        {/* Header Sunny Clay */}
+        <div className="px-4 sm:px-5 py-3.5 clay-modal-header text-slate-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-8 h-8 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+            <span className="w-9 h-9 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white clay-squircle flex items-center justify-center shrink-0">
               <Film className="w-4 h-4" />
             </span>
             <div className="min-w-0">
-              <div className="text-sm font-black truncate text-slate-900">
+              <div className="font-display text-sm sm:text-base font-black truncate text-slate-900">
                 {task
                   ? `${episodeNumber ? `Tập ${episodeNumber} · ` : ""}${task.title}`
                   : "Tạo tập TikTok & Kịch bản chi tiết"}
               </div>
-              <div className="text-[11px] text-slate-500 truncate">
+              <div className="text-[11px] font-semibold text-blue-700/80 truncate">
                 Dự án {project.name} • TikTok Workspace
               </div>
             </div>
@@ -397,7 +397,7 @@ function TikTokEpisodeModalInner({
                   onClose();
                   onOpenInMultiSheet(id);
                 }}
-                className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer"
+                className="clay-pill rounded-full hover:bg-blue-50 text-blue-800 px-3 py-1.5 text-[11px] font-extrabold cursor-pointer transition"
               >
                 Mở Multi-sheet
               </button>
@@ -406,23 +406,23 @@ function TikTokEpisodeModalInner({
               type="button"
               onClick={onClose}
               aria-label="Đóng"
-              className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+              className="p-2 rounded-full bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900 shadow-sm cursor-pointer transition"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
         {/* 2 Tab chính trong Popup: Khung ý tập | Kịch bản 9 cột */}
-        <div className="px-4 sm:px-5 py-2 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <div className="inline-flex rounded-xl bg-slate-200/80 p-1 gap-1">
+        <div className="px-4 sm:px-5 py-2.5 border-b border-blue-100/80 bg-[#F4F8FE] flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="inline-flex rounded-2xl bg-white/80 border border-white p-1 gap-1 shadow-sm">
             <button
               type="button"
               data-testid="tt-modal-tab-brief"
               onClick={() => setActiveTab("BRIEF")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold cursor-pointer transition ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold cursor-pointer transition ${
                 activeTab === "BRIEF"
-                  ? "bg-white text-slate-950 shadow-2xs"
+                  ? "clay-nav-active"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -432,9 +432,9 @@ function TikTokEpisodeModalInner({
               type="button"
               data-testid="tt-modal-tab-script"
               onClick={() => setActiveTab("SCRIPT")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold cursor-pointer transition ${
+              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold cursor-pointer transition ${
                 activeTab === "SCRIPT"
-                  ? "bg-white text-slate-950 shadow-2xs"
+                  ? "clay-nav-active"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >

@@ -884,7 +884,7 @@ export function KnowledgeHubView({
                       className={`rounded-xl px-3.5 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer ${
                         sum.status === "COMPLETED"
                           ? "border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800"
-                          : "bg-[#0B2545] hover:bg-[#13315C] text-amber-300"
+                          : "clay-btn-ocean"
                       }`}
                     >
                       <Award className="w-3.5 h-3.5" />

@@ -372,7 +372,7 @@ export function MultiAssigneePicker({
                 width: portalPos.width,
                 transform: portalPos.openUp ? "translateY(-100%)" : undefined,
               }}
-              className="z-[80] rounded-xl border border-slate-200 bg-white shadow-2xl overflow-hidden"
+              className="z-[80] rounded-[20px] clay-popover overflow-hidden"
             >
               {popoverInner}
             </div>,
@@ -382,7 +382,7 @@ export function MultiAssigneePicker({
           <div
             ref={popoverRef}
             onClick={(e) => e.stopPropagation()}
-            className={`absolute mt-1 z-40 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden ${
+            className={`absolute mt-1.5 z-40 rounded-[20px] clay-popover overflow-hidden ${
               popoverAlign === "right"
                 ? "right-0 w-64"
                 : "left-0 right-0 sm:min-w-[240px]"

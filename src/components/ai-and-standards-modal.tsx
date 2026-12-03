@@ -46,24 +46,26 @@ export function AiAndStandardsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
         className={`w-full ${
           activeTab === "STANDARDS" ? "max-w-5xl" : "max-w-xl"
-        } rounded-2xl border-2 border-amber-300 bg-white shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col transition-all`}
+        } clay-modal rounded-[28px] overflow-hidden my-auto max-h-[92vh] flex flex-col transition-all`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 pt-4 pb-3 bg-gradient-to-r from-[#0B2545] to-[#13315C] text-white space-y-3">
+        <div className="px-5 pt-4 pb-3.5 clay-sidebar !rounded-none !border-0 text-white space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <Bot className="w-6 h-6 text-amber-300 shrink-0" />
+              <span className="w-10 h-10 rounded-2xl bg-white/20 border border-white/25 flex items-center justify-center shrink-0">
+                <Bot className="w-5 h-5 text-amber-200" />
+              </span>
               <div>
-                <h3 className="text-base sm:text-lg font-extrabold">
+                <h3 className="font-display text-base sm:text-lg font-black">
                   Cài đặt Gemini AI &amp; Tiêu chuẩn QC (Chỉ Leader)
                 </h3>
-                <p className="text-[11px] sm:text-xs text-slate-300">
+                <p className="text-[11px] sm:text-xs text-blue-100/90">
                   Quản lý API Key, Model và bộ tiêu chí chấm Output dùng chung cho toàn đội ngũ
                 </p>
               </div>
@@ -71,20 +73,20 @@ export function AiAndStandardsModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl bg-white/10 hover:bg-white/20 p-1.5 text-white cursor-pointer"
+              className="rounded-full bg-white/15 hover:bg-white/25 p-2 text-white cursor-pointer transition"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="inline-flex rounded-xl bg-white/10 p-1 gap-1">
+          <div className="inline-flex rounded-2xl bg-white/15 p-1 gap-1">
             <button
               type="button"
               onClick={() => setActiveTab("STANDARDS")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
                 activeTab === "STANDARDS"
-                  ? "bg-amber-300 text-slate-950 shadow-xs"
-                  : "text-slate-200 hover:bg-white/10"
+                  ? "clay-nav-active"
+                  : "text-white/90 hover:bg-white/15"
               }`}
             >
               <BookOpenCheck className="w-3.5 h-3.5" />
@@ -93,10 +95,10 @@ export function AiAndStandardsModal({
             <button
               type="button"
               onClick={() => setActiveTab("GEMINI")}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition cursor-pointer ${
                 activeTab === "GEMINI"
-                  ? "bg-amber-300 text-slate-950 shadow-xs"
-                  : "text-slate-200 hover:bg-white/10"
+                  ? "clay-nav-active"
+                  : "text-white/90 hover:bg-white/15"
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />

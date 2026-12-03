@@ -346,38 +346,38 @@ function TaskDrawerInner({
       }
     >
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <div
         className={
           useCenteredPopup
-            ? "relative z-10 w-full max-w-6xl h-[95dvh] sm:h-[92vh] bg-white rounded-2xl shadow-2xl border-2 border-amber-200/80 flex flex-col overflow-hidden"
-            : "relative z-10 w-full max-w-2xl bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col"
+            ? "relative z-10 w-full max-w-6xl h-[95dvh] sm:h-[92vh] clay-modal rounded-[28px] flex flex-col overflow-hidden"
+            : "relative z-10 w-full max-w-2xl clay-drawer sm:rounded-l-[28px] h-full flex flex-col overflow-hidden"
         }
       >
-        {/* Top Bar */}
-        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+        {/* Top Bar Sunny Clay */}
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 clay-modal-header flex items-center justify-between gap-2">
           {task ? (
             <div className="flex items-center gap-2 flex-wrap min-w-0">
-              <span className="font-mono text-xs font-bold bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+              <span className="font-mono text-xs font-extrabold bg-white/90 text-blue-800 border border-white px-2.5 py-0.5 rounded-full shadow-sm">
                 {task.code}
               </span>
               <span
-                className="rounded-full px-2.5 py-0.5 text-xs font-semibold text-white truncate max-w-[160px]"
+                className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white truncate max-w-[160px] shadow-sm"
                 style={{ backgroundColor: task.project.color }}
               >
                 {task.project.name}
               </span>
               <TaskStatusBadge status={task.status} />
               {overdue && (
-                <span className="rounded bg-rose-600 text-white px-2 py-0.5 text-[11px] font-bold">
+                <span className="rounded-full bg-rose-500 text-white px-2.5 py-0.5 text-[11px] font-black shadow-sm">
                   QUÁ HẠN
                 </span>
               )}
             </div>
           ) : (
-            <span className="text-sm font-semibold text-slate-500">
+            <span className="text-sm font-bold text-slate-500">
               Đang tải chi tiết...
             </span>
           )}
@@ -392,10 +392,10 @@ function TaskDrawerInner({
                     setEditMode((v) => !v);
                   }}
                   title="Chỉnh sửa thông tin công việc"
-                  className={`p-2 rounded-lg cursor-pointer ${
+                  className={`p-2 rounded-full cursor-pointer transition ${
                     editMode
-                      ? "bg-blue-50 text-blue-700"
-                      : "text-slate-500 hover:bg-slate-100"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "bg-white/75 text-slate-600 hover:bg-white shadow-sm"
                   }`}
                 >
                   <Pencil className="w-4 h-4" />
@@ -405,7 +405,7 @@ function TaskDrawerInner({
                   onClick={handleDuplicateTask}
                   disabled={saving}
                   title="Nhân bản thẻ việc này"
-                  className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                  className="p-2 rounded-full bg-white/75 text-slate-600 hover:bg-white shadow-sm cursor-pointer transition"
                 >
                   <CopyPlus className="w-4 h-4" />
                 </button>
@@ -414,7 +414,7 @@ function TaskDrawerInner({
                   onClick={() => setConfirmDeleteOpen(true)}
                   disabled={saving}
                   title="Xóa công việc (chuyển vào Thùng rác)"
-                  className="p-2 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                  className="p-2 rounded-full bg-white/75 text-slate-500 hover:text-rose-600 hover:bg-white shadow-sm cursor-pointer transition"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -428,7 +428,7 @@ function TaskDrawerInner({
                 onClick={handleSendUrgentReminder}
                 disabled={saving}
                 title="Gửi thông báo & Email nhắc việc ngay"
-                className="p-2 rounded-lg text-amber-600 hover:bg-amber-50 cursor-pointer"
+                className="p-2 rounded-full bg-white/75 text-amber-600 hover:bg-white shadow-sm cursor-pointer transition"
               >
                 <BellRing className="w-4 h-4" />
               </button>
@@ -436,23 +436,23 @@ function TaskDrawerInner({
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+              className="p-2 rounded-full bg-white/85 text-slate-600 hover:bg-white hover:text-slate-900 shadow-sm cursor-pointer transition"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* 4-Tab Strip */}
+        {/* 4-Tab Strip — Clay Pill Track */}
         {task && !loading && (
-          <div className="px-3 sm:px-5 py-2 border-b border-slate-200 bg-slate-50/70 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="px-3 sm:px-5 py-2.5 border-b border-blue-100/80 bg-[#EEF5FF]/85 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveTab("OVERVIEW")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
+              className={`rounded-2xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
                 activeTab === "OVERVIEW"
-                  ? "bg-[#0B2545] text-amber-300 shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/70"
+                  ? "clay-nav-active"
+                  : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
               }`}
             >
               <Info className="w-3.5 h-3.5" />
@@ -462,12 +462,12 @@ function TaskDrawerInner({
             <button
               type="button"
               onClick={() => setActiveTab("CHAT")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
+              className={`rounded-2xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
                 activeTab === "CHAT"
-                  ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                  ? "clay-nav-active"
                   : commentCount > 0
-                    ? "bg-amber-100/80 text-amber-900 hover:bg-amber-200/80"
-                    : "text-slate-600 hover:bg-slate-200/70"
+                    ? "bg-amber-100/90 text-amber-950 hover:bg-amber-200/80"
+                    : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
               }`}
             >
               <MessageSquare className="w-3.5 h-3.5" />
@@ -475,9 +475,9 @@ function TaskDrawerInner({
               <span
                 className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
                   activeTab === "CHAT"
-                    ? "bg-amber-400 text-[#0B2545]"
+                    ? "bg-blue-600 text-white"
                     : commentCount > 0
-                      ? "bg-amber-600 text-white"
+                      ? "bg-amber-500 text-white"
                       : "bg-slate-200 text-slate-600"
                 }`}
               >
@@ -488,10 +488,10 @@ function TaskDrawerInner({
             <button
               type="button"
               onClick={() => setActiveTab("OUTPUT_QC")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
+              className={`rounded-2xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
                 activeTab === "OUTPUT_QC"
-                  ? "bg-[#0B2545] text-amber-300 shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/70"
+                  ? "clay-nav-active"
+                  : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
               }`}
             >
               {linkOnlyOutput ? (
@@ -504,7 +504,7 @@ function TaskDrawerInner({
                   <Sparkles className="w-3.5 h-3.5" />
                   Output &amp; AI Check ({task.assets.length})
                   {savedAiResult && (
-                    <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-500 text-white px-1.5 py-0.5 text-[10px]">
+                    <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-600 text-white px-1.5 py-0.5 text-[10px]">
                       <Bot className="w-2.5 h-2.5" />
                       {savedAiResult.result.score}đ
                     </span>
@@ -516,10 +516,10 @@ function TaskDrawerInner({
             <button
               type="button"
               onClick={() => setActiveTab("SUBTASKS_LOG")}
-              className={`rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
+              className={`rounded-2xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap transition ${
                 activeTab === "SUBTASKS_LOG"
-                  ? "bg-[#0B2545] text-amber-300 shadow-xs"
-                  : "text-slate-600 hover:bg-slate-200/70"
+                  ? "clay-nav-active"
+                  : "text-slate-600 hover:bg-white/70 hover:text-slate-900"
               }`}
             >
               <History className="w-3.5 h-3.5" />

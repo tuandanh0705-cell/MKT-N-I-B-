@@ -30,39 +30,41 @@ export function ConfirmDeleteModal({
   const tone = getToneCopy(toneMode);
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={loading ? undefined : onCancel}
       />
-      <div className="relative z-10 w-full max-w-md rounded-2xl bg-white border-2 border-rose-200 shadow-2xl overflow-hidden">
-        <div className="bg-gradient-to-r from-rose-600 to-orange-600 px-5 py-3.5 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2 font-bold text-sm">
-            <AlertTriangle className="w-5 h-5 shrink-0" />
+      <div className="relative z-10 w-full max-w-md rounded-[28px] clay-modal overflow-hidden">
+        <div className="clay-kpi-peach px-5 py-4 flex items-center justify-between border-b border-rose-200/70">
+          <div className="flex items-center gap-2.5 font-display font-black text-rose-950 text-sm sm:text-base">
+            <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-rose-400 to-red-500 text-white clay-squircle flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-4 h-4" />
+            </span>
             <span>{tone.deleteConfirmTitle}</span>
           </div>
           <button
             type="button"
             disabled={loading}
             onClick={onCancel}
-            className="p-1 rounded-lg hover:bg-white/15 cursor-pointer"
+            className="p-1.5 rounded-full bg-white/80 hover:bg-white text-rose-700 shadow-sm cursor-pointer transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-3">
-          <p className="text-sm sm:text-base font-bold text-slate-900">
+          <p className="font-display text-sm sm:text-base font-black text-slate-900 leading-snug">
             {tone.deleteConfirmQuestion(itemName)}
           </p>
           {description && (
             <p className="text-xs sm:text-sm text-slate-600">{description}</p>
           )}
           <div
-            className={`rounded-xl border px-3 py-2 text-xs ${
+            className={`rounded-2xl px-3.5 py-2.5 text-xs ${
               permanentWarning
-                ? "bg-rose-50 border-rose-200 text-rose-800 font-semibold"
-                : "bg-amber-50 border-amber-200 text-amber-900"
+                ? "clay-kpi-peach text-rose-800 font-bold"
+                : "clay-kpi-sun text-amber-950 font-medium"
             }`}
           >
             {permanentWarning
@@ -71,12 +73,12 @@ export function ConfirmDeleteModal({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <div className="px-5 py-3.5 bg-[#F7FAFF] border-t border-blue-100/70 flex items-center justify-end gap-2">
           <button
             type="button"
             disabled={loading}
             onClick={onCancel}
-            className="rounded-xl border border-slate-200 bg-white hover:bg-slate-100 px-4 py-2 text-xs font-bold text-slate-700 cursor-pointer"
+            className="clay-pill rounded-2xl hover:bg-slate-50 px-4 py-2 text-xs font-extrabold text-slate-700 cursor-pointer transition"
           >
             Thôi giữ lại
           </button>
@@ -84,7 +86,7 @@ export function ConfirmDeleteModal({
             type="button"
             disabled={loading}
             onClick={onConfirm}
-            className="rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="clay-btn-primary rounded-2xl disabled:opacity-60 px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
             {loading

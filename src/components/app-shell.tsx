@@ -752,36 +752,36 @@ export function AppShell({
         </main>
       </div>
 
-      {/* Popup Thông báo Den Den Mushi render ngoài <header> để không bị backdrop-blur kẹt position:fixed trên iOS */}
+      {/* Popup Thông báo Den Den Mushi — Sunny Clay 3D */}
       {bellOpen && (
         <div className="fixed inset-0 z-50">
           <button
             type="button"
             aria-label="Đóng bảng thông báo"
             onClick={() => setBellOpen(false)}
-            className="fixed inset-0 w-full h-full bg-slate-950/35 backdrop-blur-[1px] cursor-default"
+            className="fixed inset-0 w-full h-full clay-backdrop cursor-default"
           />
           <div
             role="dialog"
             aria-label="Danh sách thông báo"
             style={{
-              top: "calc(env(safe-area-inset-top) + 3.75rem)",
+              top: "calc(env(safe-area-inset-top) + 4.25rem)",
             }}
-            className="fixed left-3 right-3 sm:left-auto sm:right-6 sm:w-96 max-h-[75dvh] bg-white rounded-2xl border-2 border-amber-200 shadow-2xl z-10 flex flex-col overflow-hidden"
+            className="fixed left-3 right-3 sm:left-auto sm:right-6 sm:w-[400px] max-h-[75dvh] clay-modal rounded-[28px] z-10 flex flex-col overflow-hidden"
           >
-            <div className="px-4 py-3 border-b border-amber-100 bg-amber-50/80 flex items-center justify-between gap-2 shrink-0">
-              <span className="text-sm font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
-                <DenDenMushiIcon className="w-4 h-4 shrink-0" />
+            <div className="px-4 py-3.5 clay-modal-header flex items-center justify-between gap-2 shrink-0">
+              <span className="font-display text-sm font-black text-slate-900 flex items-center gap-2 min-w-0 truncate">
+                <DenDenMushiIcon className="w-7 h-7 shrink-0" />
                 <span className="truncate">
                   Den Den Mushi ({unreadCount} tin mới)
                 </span>
               </span>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {unreadCount > 0 && (
                   <button
                     type="button"
                     onClick={markAllRead}
-                    className="text-xs font-semibold text-blue-600 hover:text-blue-700 inline-flex items-center gap-1 cursor-pointer"
+                    className="rounded-full bg-white/90 hover:bg-white text-blue-700 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 shadow-sm cursor-pointer transition"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     Đọc hết
@@ -791,21 +791,21 @@ export function AppShell({
                   type="button"
                   onClick={() => setBellOpen(false)}
                   aria-label="Đóng thông báo"
-                  className="p-1 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-amber-100 cursor-pointer"
+                  className="p-1.5 rounded-full bg-white/80 hover:bg-white text-slate-500 hover:text-slate-800 shadow-sm cursor-pointer transition"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
-            <div className="px-4 py-2 border-b border-amber-100/80 bg-white flex items-center justify-between gap-2 shrink-0">
-              <span className="text-[11px] font-semibold text-slate-500">
+            <div className="px-4 py-2.5 border-b border-blue-100/70 bg-white/90 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-[11px] font-bold text-slate-500">
                 Thông báo đẩy trên thiết bị
               </span>
               <PushNotificationButton compact />
             </div>
-            <div className="flex-1 overflow-y-auto overscroll-contain divide-y divide-amber-100/70">
+            <div className="flex-1 overflow-y-auto overscroll-contain divide-y divide-slate-100/80 p-1.5">
               {notifications.length === 0 ? (
-                <div className="p-6 text-center text-sm text-slate-500">
+                <div className="p-8 text-center text-sm font-semibold text-slate-500">
                   Biển êm gió lặng — chưa có Tin Bão mới.
                 </div>
               ) : (
@@ -814,25 +814,25 @@ export function AppShell({
                     key={n.id}
                     type="button"
                     onClick={() => handleClickNotification(n)}
-                    className={`w-full text-left px-4 py-3 hover:bg-amber-50/50 active:bg-amber-50 transition cursor-pointer ${
-                      !n.isRead ? "bg-sky-50/50" : ""
+                    className={`w-full text-left px-3.5 py-3 rounded-2xl hover:bg-blue-50/70 active:bg-blue-50 transition cursor-pointer ${
+                      !n.isRead ? "bg-sky-50/70" : ""
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-900">
+                      <span className="text-xs font-extrabold text-slate-900">
                         {n.title}
                       </span>
                       {!n.isRead && (
-                        <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0 mt-1" />
+                        <span className="w-2.5 h-2.5 rounded-full bg-rose-500 ring-2 ring-rose-100 shrink-0 mt-1" />
                       )}
                     </div>
-                    <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                    <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
                       {n.message}
                     </p>
-                    <div className="mt-1.5 flex items-center gap-2 text-[10px] text-slate-400">
+                    <div className="mt-1.5 flex items-center gap-2 text-[10.5px] font-medium text-slate-400">
                       <span>{formatVnDateTime(n.createdAt)}</span>
                       {n.emailSent && (
-                        <span className="rounded bg-emerald-50 text-emerald-700 px-1.5 py-0.5">
+                        <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 font-bold">
                           Đã gửi Email
                         </span>
                       )}

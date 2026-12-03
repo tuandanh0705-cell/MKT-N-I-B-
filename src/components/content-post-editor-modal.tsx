@@ -704,31 +704,31 @@ function ContentPostEditorInner({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       <div
-        className="fixed inset-0 bg-slate-950/65 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-6xl bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[94vh] flex flex-col overflow-hidden">
-        {/* Header Studio */}
-        <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+      <div className="relative z-10 w-full max-w-6xl clay-modal rounded-[28px] max-h-[94vh] flex flex-col overflow-hidden">
+        {/* Header Studio Sunny Clay */}
+        <div className="px-5 py-3.5 clay-modal-header flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 flex-wrap">
             <span
-              className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
+              className="rounded-full px-3 py-0.5 text-xs font-extrabold text-white shadow-sm"
               style={{ backgroundColor: project.color }}
             >
               {project.name}
             </span>
             {task && (
-              <span className="font-mono text-xs font-bold bg-slate-200 text-slate-800 px-2 py-0.5 rounded">
+              <span className="font-mono text-xs font-extrabold bg-white/90 text-blue-800 border border-white px-2.5 py-0.5 rounded-full shadow-sm">
                 {task.code}
               </span>
             )}
             <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusMeta.badgeClass}`}
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${statusMeta.badgeClass}`}
             >
               {statusMeta.label}
             </span>
             {topic && (
-              <span className="rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-0.5 text-[11px] font-semibold">
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
                 Matrix: {topic}
               </span>
             )}
@@ -736,9 +736,9 @@ function ContentPostEditorInner({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 cursor-pointer"
+            className="p-2 rounded-full bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900 shadow-sm cursor-pointer transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -1118,7 +1118,7 @@ function ContentPostEditorInner({
                   onClick={() => setRightTab("CHAT")}
                   className={`inline-flex items-center justify-center gap-1 rounded-lg px-2.5 py-2 text-xs font-extrabold transition cursor-pointer ${
                     rightTab === "CHAT"
-                      ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                      ? "bg-blue-600 text-white shadow-sm shadow-xs"
                       : commentCount > 0
                         ? "bg-amber-100/90 text-amber-900 hover:bg-amber-200/80"
                         : "text-slate-600 hover:text-slate-900"
@@ -1129,7 +1129,7 @@ function ContentPostEditorInner({
                   <span
                     className={`rounded-full px-1.5 py-0.5 text-[10px] font-black shrink-0 ${
                       rightTab === "CHAT"
-                        ? "bg-amber-400 text-[#0B2545]"
+                        ? "bg-amber-400 text-blue-900"
                         : commentCount > 0
                           ? "bg-amber-600 text-white"
                           : "bg-slate-200 text-slate-600"

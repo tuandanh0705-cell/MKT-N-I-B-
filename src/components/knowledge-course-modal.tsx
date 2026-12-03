@@ -188,15 +188,15 @@ function KnowledgeCourseModalInner({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-2xl border-2 border-amber-300 bg-white shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+        className="w-full max-w-3xl clay-modal rounded-[28px] overflow-hidden my-auto max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#0B2545] to-[#13315C] text-white flex items-center justify-between gap-3">
+        <div className="px-5 py-4 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <BookOpen className="w-5 h-5 text-amber-300 shrink-0" />
             <div>
@@ -502,7 +502,7 @@ function KnowledgeCourseModalInner({
             <button
               type="submit"
               disabled={saving}
-              className="rounded-xl bg-[#0B2545] hover:bg-[#13315C] disabled:opacity-60 text-amber-300 px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              className="rounded-xl clay-btn-ocean disabled:opacity-60 px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
               {saving

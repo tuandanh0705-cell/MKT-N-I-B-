@@ -218,7 +218,7 @@ export function ChatMessageStream({
                 animate={false}
               />
             ) : (
-              <div className="w-9 h-9 rounded-full bg-[#0B2545] text-amber-300 border-2 border-amber-300 flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 rounded-full bg-blue-600 text-white shadow-sm border-2 border-amber-300 flex items-center justify-center shrink-0">
                 {activeRoom.name?.includes("Ẩn Danh") ? (
                   <EyeOff className="w-4 h-4" />
                 ) : (
@@ -298,7 +298,7 @@ export function ChatMessageStream({
               <button
                 type="button"
                 onClick={onOpenGroupSettings}
-                className="w-8 h-8 xl:w-auto xl:h-auto xl:px-2.5 xl:py-1.5 rounded-full xl:rounded-xl border border-amber-200 bg-white hover:bg-amber-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
+                className="w-8 h-8 xl:w-auto xl:h-auto xl:px-2.5 xl:py-1.5 rounded-full xl:rounded-2xl border border-blue-100/90 bg-white shadow-sm hover:bg-amber-50 text-xs font-bold text-slate-700 inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition"
                 title="Cài đặt nhóm & Thành viên"
                 aria-label="Cài đặt nhóm & Thành viên"
               >
@@ -543,7 +543,7 @@ export function ChatMessageStream({
                       className={`px-3 py-2 flex items-center justify-between gap-2 ${
                         remCompleted
                           ? "bg-slate-100 text-slate-600"
-                          : "bg-gradient-to-r from-[#0B2545] to-slate-800 text-amber-300"
+                          : "bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-sm"
                       }`}
                     >
                       <span className="text-[11px] font-extrabold inline-flex items-center gap-1">
@@ -642,7 +642,7 @@ export function ChatMessageStream({
                       <div
                         className={`rounded-2xl px-3 py-1.5 text-xs max-w-[260px] ${
                           darkBubble
-                            ? "bg-[#0B2545] text-white"
+                            ? "clay-sidebar !rounded-none !border-0 text-white"
                             : "bg-white border border-amber-200 text-slate-800"
                         }`}
                       >
@@ -691,7 +691,7 @@ export function ChatMessageStream({
                         ? "bg-indigo-900 text-amber-50 border border-indigo-500 rounded-br-sm"
                         : "bg-indigo-950 text-indigo-50 border border-indigo-700 rounded-bl-sm"
                       : mine
-                        ? "bg-[#0B2545] text-white rounded-br-sm"
+                        ? "clay-sidebar !rounded-none !border-0 text-white rounded-br-sm"
                         : "bg-white text-slate-800 border border-amber-200/80 rounded-bl-sm"
                   }`}
                 >

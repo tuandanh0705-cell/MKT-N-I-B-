@@ -513,7 +513,7 @@ export function FanpageReportsView({
             <button
               type="button"
               onClick={openAddPage}
-              className="rounded-xl bg-[#0B2545] text-amber-300 px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="rounded-xl bg-blue-600 text-white shadow-sm px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Thêm Fanpage

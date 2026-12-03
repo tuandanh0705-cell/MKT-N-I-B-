@@ -311,22 +311,22 @@ function OutputInspectorInner({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl rounded-2xl border-2 border-amber-200 bg-white shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+        className="w-full max-w-5xl clay-modal rounded-[28px] overflow-hidden my-auto max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-[#0B2545] to-[#13315C] text-white flex flex-wrap items-start justify-between gap-3">
+        {/* Header Ocean Blue 3D đồng bộ Sidebar */}
+        <div className="px-5 py-4 clay-sidebar !rounded-none !border-0 text-white flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1.5 min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-mono font-bold text-amber-200">
+              <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-mono font-extrabold text-amber-200">
                 {task.code}
               </span>
               <span
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white"
+                className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold text-white"
               >
                 <span
                   className="w-2 h-2 rounded-full"
@@ -335,14 +335,14 @@ function OutputInspectorInner({
                 {task.project.name}
               </span>
               <span
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${categoryMeta.badgeClass}`}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${categoryMeta.badgeClass}`}
               >
                 {categoryMeta.label} • {task.quantity} {analyzed.unitLabel}
               </span>
               <TaskStatusBadge status={task.status} />
             </div>
 
-            <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug">
+            <h3 className="font-display text-base sm:text-lg font-black text-white leading-snug">
               {task.title}
             </h3>
 
@@ -777,7 +777,7 @@ function OutputInspectorInner({
                             ) : (
                               <div
                                 key={item.id}
-                                className="rounded-xl border border-amber-200/80 bg-white p-3 text-xs space-y-1"
+                                className="rounded-2xl border border-blue-100/90 bg-white shadow-sm p-3 text-xs space-y-1"
                               >
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-extrabold text-slate-900">

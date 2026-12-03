@@ -132,7 +132,7 @@ export function OutputsTableView({
                     <button
                       type="button"
                       onClick={() => onInspect(t.id)}
-                      className="rounded-lg bg-[#0B2545] hover:bg-[#13315C] text-amber-300 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                      className="rounded-lg clay-btn-ocean px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                     >
                       Check
                     </button>

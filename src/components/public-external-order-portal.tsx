@@ -456,10 +456,10 @@ export function PublicExternalOrderPortal({
   return (
     <div className="min-h-screen bg-gradient-to-b from-amber-50/60 via-slate-50 to-slate-100/80 pb-12">
       {/* Header chuẩn thương hiệu */}
-      <header className="sticky top-0 z-30 border-b border-amber-200/80 bg-[#0B2545] text-white shadow-sm">
+      <header className="sticky top-0 z-30 border-b border-amber-200/80 clay-sidebar !rounded-none !border-0 text-white shadow-sm">
         <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-amber-400 text-[#0B2545] font-black text-lg flex items-center justify-center shadow-xs shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-400 text-blue-900 font-black text-lg flex items-center justify-center shadow-xs shrink-0">
               M
             </div>
             <div className="min-w-0">
@@ -515,7 +515,7 @@ export function PublicExternalOrderPortal({
             onClick={() => setActiveTab("SUBMIT")}
             className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition cursor-pointer ${
               activeTab === "SUBMIT"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                ? "bg-blue-600 text-white shadow-sm shadow-xs"
                 : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
             }`}
           >
@@ -528,7 +528,7 @@ export function PublicExternalOrderPortal({
             onClick={() => setActiveTab("TRACK")}
             className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-extrabold transition cursor-pointer ${
               activeTab === "TRACK"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                ? "bg-blue-600 text-white shadow-sm shadow-xs"
                 : "text-slate-600 hover:text-slate-900 hover:bg-slate-50"
             }`}
           >
@@ -556,7 +556,7 @@ export function PublicExternalOrderPortal({
                 <button
                   type="button"
                   onClick={() => setActiveTab("TRACK")}
-                  className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                  className="rounded-2xl clay-btn-ocean px-4 py-2 text-xs font-bold cursor-pointer"
                 >
                   Chuyển sang Tra cứu tiến độ đơn
                 </button>
@@ -1272,7 +1272,7 @@ export function PublicExternalOrderPortal({
                 type="submit"
                 data-testid="public-track-submit-btn"
                 disabled={loadingTrack}
-                className="rounded-xl bg-[#0B2545] hover:bg-slate-800 disabled:opacity-60 text-white px-5 py-2.5 text-xs sm:text-sm font-extrabold cursor-pointer"
+                className="rounded-2xl clay-btn-ocean disabled:opacity-60 px-5 py-2.5 text-xs sm:text-sm font-extrabold cursor-pointer"
               >
                 {loadingTrack ? "Đang tra cứu..." : "Kiểm tra tiến độ"}
               </button>

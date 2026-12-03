@@ -526,7 +526,7 @@ export function ResourcesHubView({
   return (
     <div className="space-y-4">
       {/* Header gọn 1 hàng */}
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div className="clay-card rounded-[24px] px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-lg sm:text-xl font-extrabold text-slate-900">
           📂 Kho Tài Nguyên & Thiết Bị
         </h1>
@@ -538,7 +538,7 @@ export function ResourcesHubView({
               onClick={() => setActiveTab("RESOURCES")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
                 activeTab === "RESOURCES"
-                  ? "bg-[#0B2545] text-amber-300 shadow-sm"
+                  ? "bg-blue-600 text-white shadow-sm shadow-sm"
                   : "text-slate-600"
               }`}
             >
@@ -550,7 +550,7 @@ export function ResourcesHubView({
               onClick={() => setActiveTab("EQUIPMENT")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold cursor-pointer ${
                 activeTab === "EQUIPMENT"
-                  ? "bg-[#0B2545] text-amber-300 shadow-sm"
+                  ? "bg-blue-600 text-white shadow-sm shadow-sm"
                   : "text-slate-600"
               }`}
             >
@@ -568,7 +568,7 @@ export function ResourcesHubView({
                   isSingleProjectFilter ? sectionFilter : undefined
                 )
               }
-              className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="rounded-xl clay-btn-ocean px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <Plus className="w-3.5 h-3.5" />
               Thêm tài nguyên
@@ -844,12 +844,12 @@ export function ResourcesHubView({
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+            className="fixed inset-0 clay-backdrop"
             onClick={() => setModalOpen(false)}
           />
           <form
             onSubmit={handleSave}
-            className="relative z-10 w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border-2 border-amber-200 shadow-2xl p-5 space-y-3.5"
+            className="relative z-10 w-full max-w-xl max-h-[90vh] overflow-y-auto clay-card rounded-[24px] shadow-2xl p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
@@ -1060,7 +1060,7 @@ export function ResourcesHubView({
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-[#0B2545] text-amber-300 px-4 py-2 text-xs font-bold cursor-pointer"
+                className="rounded-xl bg-blue-600 text-white shadow-sm px-4 py-2 text-xs font-bold cursor-pointer"
               >
                 {saving ? "Đang lưu..." : "Lưu Tài Nguyên"}
               </button>
@@ -1073,12 +1073,12 @@ export function ResourcesHubView({
       {masterLinkProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+            className="fixed inset-0 clay-backdrop"
             onClick={() => !savingMasterLink && setMasterLinkProject(null)}
           />
           <form
             onSubmit={handleSaveMasterLink}
-            className="relative z-10 w-full max-w-lg bg-white rounded-2xl border-2 border-amber-200 shadow-2xl p-5 space-y-3.5"
+            className="relative z-10 w-full max-w-lg clay-card rounded-[24px] shadow-2xl p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1158,7 +1158,7 @@ export function ResourcesHubView({
                 <button
                   type="submit"
                   disabled={savingMasterLink}
-                  className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-4 py-2 text-xs font-bold cursor-pointer"
+                  className="rounded-xl clay-btn-ocean px-4 py-2 text-xs font-bold cursor-pointer"
                 >
                   {savingMasterLink ? "Đang lưu..." : "Lưu Link Tổng"}
                 </button>

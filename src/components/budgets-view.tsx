@@ -253,7 +253,7 @@ export function BudgetsView({
               <button
                 type="button"
                 onClick={handleCopyAllInvoiceInfo}
-                className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+                className="rounded-xl clay-btn-ocean px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
               >
                 {copiedKey === "all-invoice" ? (
                   <>
@@ -520,7 +520,7 @@ export function BudgetsView({
         </div>
 
         {/* Cột phải: Link Google Sheet Đề xuất & Thu chi ngân sách */}
-        <div className="lg:col-span-4 rounded-2xl bg-gradient-to-br from-[#0B2545] via-[#133560] to-[#0B2545] border-2 border-amber-400/70 shadow-sm p-4 sm:p-5 text-white flex flex-col justify-between gap-4">
+        <div className="lg:col-span-4 rounded-[26px] clay-sidebar p-5 text-white flex flex-col justify-between gap-4">
           <div className="space-y-2.5">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 px-2.5 py-0.5 text-[11px] font-bold">
               <FileSpreadsheet className="w-3.5 h-3.5" />
@@ -539,7 +539,7 @@ export function BudgetsView({
               href={generalInfo.sheetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-[#0B2545] px-4 py-2.5 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-md transition"
+              className="w-full rounded-xl bg-gradient-to-r from-amber-400 to-yellow-300 hover:from-amber-300 hover:to-yellow-200 text-blue-900 px-4 py-2.5 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 shadow-md transition"
             >
               <FileSpreadsheet className="w-4 h-4" />
               <span>Mở Sheet Đề Xuất & Thu Chi</span>
@@ -577,7 +577,7 @@ export function BudgetsView({
       {projects.length > 0 && (
         <form
           onSubmit={handleCreate}
-          className="bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm p-4 sm:p-5 space-y-3"
+          className="clay-card rounded-[24px] p-4 sm:p-5 space-y-3"
         >
           <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
             <Plus className="w-4 h-4 text-amber-600" />

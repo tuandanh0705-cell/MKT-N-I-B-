@@ -452,7 +452,7 @@ export function MyWorkMediaOrdersBoard({
   }
 
   return (
-    <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-4 sm:p-6 space-y-5">
+    <div className="clay-card rounded-[24px] p-4 sm:p-6 space-y-5">
       {/* Header Nhật Ký Hải Trình chuyên biệt cho Design / Edit */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -490,7 +490,7 @@ export function MyWorkMediaOrdersBoard({
             onClick={() => setViewMode("CARDS")}
             className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
               viewMode === "CARDS"
-                ? "bg-[#0B2545] text-amber-300"
+                ? "bg-blue-600 text-white shadow-sm"
                 : "text-slate-700 hover:bg-amber-100"
             }`}
           >
@@ -502,7 +502,7 @@ export function MyWorkMediaOrdersBoard({
             onClick={() => setViewMode("TABLE")}
             className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
               viewMode === "TABLE"
-                ? "bg-[#0B2545] text-amber-300"
+                ? "bg-blue-600 text-white shadow-sm"
                 : "text-slate-700 hover:bg-amber-100"
             }`}
           >
@@ -642,7 +642,7 @@ export function MyWorkMediaOrdersBoard({
                 onClick={() => setStatusFilter(pill.id)}
                 className={`rounded-lg px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
                   statusFilter === pill.id
-                    ? "bg-[#0B2545] text-amber-300 shadow-2xs"
+                    ? "bg-blue-600 text-white shadow-sm shadow-2xs"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >

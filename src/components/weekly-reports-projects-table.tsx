@@ -57,7 +57,7 @@ export function WeeklyReportsProjectsTable({
 }: WeeklyReportsProjectsTableProps) {
   return (
     <>
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 shadow-sm overflow-x-auto">
+      <div className="clay-card rounded-[24px] overflow-x-auto">
         <div className="px-5 py-4 border-b border-amber-100 flex items-center gap-2">
           <BarChart3 className="w-5 h-5 text-amber-600" />
           <h2 className="text-sm font-extrabold text-slate-900">

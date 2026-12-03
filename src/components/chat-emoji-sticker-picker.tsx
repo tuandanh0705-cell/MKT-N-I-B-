@@ -401,7 +401,7 @@ function ChatEmojiStickerPickerPanel({
   return (
     <div
       ref={panelRef}
-      className={`absolute bottom-full mb-2 z-50 left-1.5 right-1.5 w-auto sm:w-[384px] rounded-2xl border-2 border-amber-200 bg-white shadow-2xl overflow-hidden flex flex-col ${
+      className={`absolute bottom-full mb-2 z-50 left-1.5 right-1.5 w-auto sm:w-[384px] clay-modal rounded-[28px] overflow-hidden flex flex-col ${
         align === "right"
           ? "sm:left-auto sm:right-0"
           : "sm:left-0 sm:right-auto"
@@ -418,7 +418,7 @@ function ChatEmojiStickerPickerPanel({
             }}
             className={`rounded-lg px-2.5 py-1 font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
               tab === "EMOJI"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                ? "bg-blue-600 text-white shadow-sm shadow-xs"
                 : "text-slate-700 hover:text-slate-900"
             }`}
           >
@@ -430,7 +430,7 @@ function ChatEmojiStickerPickerPanel({
             onClick={() => setTab("STICKER")}
             className={`rounded-lg px-2.5 py-1 font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
               tab === "STICKER"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                ? "bg-blue-600 text-white shadow-sm shadow-xs"
                 : "text-slate-700 hover:text-slate-900"
             }`}
           >
@@ -574,7 +574,7 @@ function ChatEmojiStickerPickerPanel({
             <button
               type="button"
               onClick={() => setAddingSticker(true)}
-              className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer shadow-xs"
+              className="rounded-xl clay-btn-ocean px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer shadow-xs"
             >
               <Plus className="w-3.5 h-3.5" />
               Thêm sticker
@@ -912,7 +912,7 @@ function ChatEmojiStickerPickerPanel({
               type="button"
               disabled={savingSticker || processingFile}
               onClick={() => void handleSaveNewSticker()}
-              className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="rounded-xl clay-btn-ocean px-3.5 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               {savingSticker ? "Đang lưu..." : "Lưu Sticker"}
             </button>

@@ -251,7 +251,7 @@ export function ContentCalendarToolbar({
                     ? { top: `${menuPos.top}px`, left: `${menuPos.left}px` }
                     : undefined
                 }
-                className="fixed w-60 max-w-[calc(100vw-24px)] rounded-2xl border border-slate-200 bg-white shadow-xl p-1.5 z-50 space-y-1"
+                className="fixed w-60 max-w-[calc(100vw-24px)] rounded-[22px] clay-popover p-1.5 z-50 space-y-1"
               >
                 <button
                   type="button"

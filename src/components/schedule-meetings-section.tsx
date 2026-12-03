@@ -382,7 +382,7 @@ export function ScheduleMeetingsSection({
           <button
             type="submit"
             disabled={savingMeeting}
-            className="w-full rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 py-2.5 text-xs font-bold cursor-pointer"
+            className="w-full rounded-xl clay-btn-ocean py-2.5 text-xs font-bold cursor-pointer"
           >
             {savingMeeting
               ? "Đang gửi lịch họp..."

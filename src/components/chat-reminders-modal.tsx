@@ -283,7 +283,7 @@ function ChatRemindersModalInner({
             onClick={() => setView("CREATE")}
             className={`flex-1 rounded-xl py-2 px-3 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
               view === "CREATE"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                ? "bg-blue-600 text-white shadow-sm shadow-xs"
                 : "bg-amber-50/70 text-slate-600 hover:bg-amber-100"
             }`}
           >
@@ -295,7 +295,7 @@ function ChatRemindersModalInner({
             onClick={() => setView("LIST")}
             className={`flex-1 rounded-xl py-2 px-3 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
               view === "LIST"
-                ? "bg-[#0B2545] text-amber-300 shadow-xs"
+                ? "bg-blue-600 text-white shadow-sm shadow-xs"
                 : "bg-amber-50/70 text-slate-600 hover:bg-amber-100"
             }`}
           >
@@ -321,7 +321,7 @@ function ChatRemindersModalInner({
                 maxLength={240}
                 placeholder="Ví dụ: Họp chốt plan content tuần tới, gửi link ảnh final cho Leader duyệt..."
                 autoFocus
-                className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-sm focus:border-sky-400 focus:outline-none resize-none"
+                className="w-full rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2.5 text-sm focus:border-sky-400 focus:outline-none resize-none"
               />
             </div>
 
@@ -361,7 +361,7 @@ function ChatRemindersModalInner({
                   type="datetime-local"
                   value={remindAtLocal}
                   onChange={(e) => setRemindAtLocal(e.target.value)}
-                  className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 focus:border-sky-400 focus:outline-none"
                 />
               </div>
 
@@ -374,7 +374,7 @@ function ChatRemindersModalInner({
                   onChange={(e) =>
                     setRepeatRule(e.target.value as ChatReminderRepeatRule)
                   }
-                  className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 focus:border-sky-400 focus:outline-none"
+                  className="w-full rounded-2xl border border-blue-100/90 bg-white shadow-sm px-3 py-2 text-xs sm:text-sm font-semibold text-slate-800 focus:border-sky-400 focus:outline-none"
                 >
                   <option value="NONE">Không lặp lại</option>
                   <option value="DAILY">Hàng ngày</option>
@@ -421,7 +421,7 @@ function ChatRemindersModalInner({
                 <button
                   type="button"
                   onClick={() => setView("CREATE")}
-                  className="mt-2 rounded-xl bg-[#0B2545] text-amber-300 px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="mt-2 rounded-xl bg-blue-600 text-white shadow-sm px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <AlarmClockPlus className="w-3.5 h-3.5" />
                   Tạo nhắc hẹn đầu tiên

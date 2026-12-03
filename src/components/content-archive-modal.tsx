@@ -257,13 +257,13 @@ export function ContentArchiveModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
 
       <div
         data-testid="content-archive-modal"
-        className="relative z-10 w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
+        className="relative z-10 w-full max-w-4xl max-h-[90vh] clay-modal rounded-[28px] flex flex-col overflow-hidden"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-slate-800 to-amber-950 text-white flex items-start justify-between gap-3">

@@ -100,7 +100,7 @@ export function FilterSelectDropdown({
             setOpen(true);
           }
         }}
-        className={`w-full h-9 rounded-xl border px-2.5 text-xs flex items-center justify-between gap-1 cursor-pointer transition focus:outline-none focus:ring-2 focus:ring-sky-200 ${buttonClassName}`}
+        className={`w-full h-9 rounded-2xl border px-3 text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition focus:outline-none focus:ring-2 focus:ring-blue-200 shadow-sm ${buttonClassName}`}
       >
         <span className="inline-flex items-center gap-1 min-w-0">
           {leadingIcon}
@@ -121,7 +121,7 @@ export function FilterSelectDropdown({
             left: menuPos.left,
             minWidth: menuPos.width,
           }}
-          className="fixed z-50 max-h-64 overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl p-1.5 space-y-0.5 text-xs"
+          className="fixed z-50 max-h-64 overflow-y-auto rounded-[20px] clay-popover p-1.5 space-y-0.5 text-xs"
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;
@@ -135,15 +135,15 @@ export function FilterSelectDropdown({
                   onChange(opt.value);
                   setOpen(false);
                 }}
-                className={`w-full rounded-xl px-2.5 py-1.5 text-left flex items-center justify-between gap-2 transition cursor-pointer ${
+                className={`w-full rounded-xl px-2.5 py-2 text-left flex items-center justify-between gap-2 transition cursor-pointer ${
                   isSelected
-                    ? "bg-sky-50 text-sky-900 font-bold"
-                    : "text-slate-700 hover:bg-slate-50 font-medium"
+                    ? "bg-blue-50 text-blue-800 font-extrabold"
+                    : "text-slate-700 hover:bg-slate-50 font-semibold"
                 }`}
               >
                 <span className="truncate">{opt.label}</span>
                 {isSelected && (
-                  <Check className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                  <Check className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 )}
               </button>
             );

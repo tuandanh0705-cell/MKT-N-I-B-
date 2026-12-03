@@ -415,7 +415,7 @@ export function PushNotificationButton({ compact = false }: { compact?: boolean 
         createPortal(
           <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4">
             <div
-              className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs"
+              className="fixed inset-0 clay-backdrop"
               onClick={() => setGuideOpen(false)}
             />
             <div
@@ -425,7 +425,7 @@ export function PushNotificationButton({ compact = false }: { compact?: boolean 
               className="relative z-10 w-full max-w-lg max-h-[88vh] rounded-2xl bg-white border border-slate-200 shadow-2xl flex flex-col overflow-hidden"
             >
             {/* Header */}
-            <div className="px-5 py-3.5 bg-[#0B2545] text-white flex items-center justify-between gap-2 shrink-0">
+            <div className="px-5 py-3.5 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2 font-bold text-sm min-w-0">
                 <BellRing className="w-4 h-4 text-amber-300 shrink-0" />
                 <span className="truncate">

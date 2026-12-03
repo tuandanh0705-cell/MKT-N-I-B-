@@ -277,7 +277,7 @@ export function EquipmentHubPanel({
         <button
           type="button"
           onClick={openAddEquipmentModal}
-          className="rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+          className="rounded-xl clay-btn-ocean px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
         >
           <Plus className="w-4 h-4" />
           Thêm thiết bị
@@ -738,7 +738,7 @@ export function EquipmentHubPanel({
           <button
             type="submit"
             disabled={savingBook}
-            className="w-full rounded-xl bg-[#0B2545] hover:bg-slate-800 text-amber-300 py-2.5 text-xs font-bold cursor-pointer"
+            className="w-full rounded-xl clay-btn-ocean py-2.5 text-xs font-bold cursor-pointer"
           >
             {savingBook ? "Đang kiểm tra trùng lịch..." : "Chốt Lịch Mượn Máy"}
           </button>
@@ -832,12 +832,12 @@ export function EquipmentHubPanel({
       {equipModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+            className="fixed inset-0 clay-backdrop"
             onClick={() => setEquipModalOpen(false)}
           />
           <form
             onSubmit={handleSaveEquipment}
-            className="relative z-10 w-full max-w-md bg-white rounded-2xl border-2 border-amber-200 shadow-2xl p-5 space-y-3.5 text-xs"
+            className="relative z-10 w-full max-w-md clay-card rounded-[24px] shadow-2xl p-5 space-y-3.5 text-xs"
           >
             <div className="flex items-center justify-between">
               <h3 className="text-base font-bold text-slate-900">
@@ -916,7 +916,7 @@ export function EquipmentHubPanel({
                       onClick={() => setEquipManager(m.name)}
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold border cursor-pointer transition ${
                         equipManager === m.name
-                          ? "bg-[#0B2545] text-amber-300 border-[#0B2545]"
+                          ? "bg-blue-600 text-white shadow-sm border-blue-600"
                           : "bg-slate-50 text-slate-600 border-slate-200 hover:border-amber-300"
                       }`}
                     >
@@ -951,7 +951,7 @@ export function EquipmentHubPanel({
               <button
                 type="submit"
                 disabled={savingEquip}
-                className="rounded-xl bg-[#0B2545] text-amber-300 px-4 py-2 font-bold cursor-pointer"
+                className="rounded-xl bg-blue-600 text-white shadow-sm px-4 py-2 font-bold cursor-pointer"
               >
                 {savingEquip
                   ? "Đang lưu..."

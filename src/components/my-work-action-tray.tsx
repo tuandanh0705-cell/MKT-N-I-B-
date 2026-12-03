@@ -128,7 +128,7 @@ export function MyWorkActionTray({
           onClick={() => setCollapsed((v) => !v)}
           className="inline-flex items-center gap-2 text-left cursor-pointer"
         >
-          <span className="w-7 h-7 rounded-lg bg-[#0B2545] text-amber-300 inline-flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 rounded-lg bg-blue-600 text-white shadow-sm inline-flex items-center justify-center shrink-0">
             <Inbox className="w-4 h-4" />
           </span>
           <div>
@@ -174,7 +174,7 @@ export function MyWorkActionTray({
           }}
           className={`rounded-full px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
             filter === "ALL"
-              ? "bg-[#0B2545] text-amber-300 border-[#0B2545]"
+              ? "bg-blue-600 text-white shadow-sm border-blue-600"
               : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
           }`}
         >
@@ -326,7 +326,7 @@ export function MyWorkActionTray({
                       type="button"
                       disabled={busyTaskId === t.id}
                       onClick={() => onPlanForToday(t)}
-                      className="rounded-lg bg-[#0B2545] hover:bg-[#13315C] disabled:opacity-50 text-amber-300 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                      className="rounded-lg clay-btn-ocean disabled:opacity-50 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-xs"
                     >
                       <Pin className="w-3 h-3" />
                       Làm hôm nay
@@ -444,7 +444,7 @@ export function MyWorkDelegatedTracker({
               onClick={() => setFilter(key)}
               className={`rounded-full px-3 py-1 text-xs font-bold border transition cursor-pointer ${
                 filter === key
-                  ? "bg-[#0B2545] text-amber-300 border-[#0B2545]"
+                  ? "bg-blue-600 text-white shadow-sm border-blue-600"
                   : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
               }`}
             >

@@ -352,42 +352,42 @@ function KnowledgeStudyDrawerInner({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
+      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl rounded-2xl border-2 border-sky-200 bg-slate-50 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col"
+        className="w-full max-w-4xl clay-modal rounded-[28px] overflow-hidden my-auto max-h-[92vh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#0B2545] to-[#13315C] text-white space-y-3">
+        {/* Header Ocean Blue 3D */}
+        <div className="px-5 py-4 clay-sidebar !rounded-none !border-0 text-white space-y-3">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="rounded-full bg-amber-300 text-slate-950 px-2.5 py-0.5 font-extrabold">
+                <span className="rounded-full bg-amber-300 text-slate-950 px-2.5 py-0.5 font-black shadow-sm">
                   {course.trackType === "OFFICIAL"
                     ? "🏆 Khóa Chính thức"
                     : "💡 Team Chia sẻ"}
                 </span>
                 {course.isMandatory && (
-                  <span className="rounded-full bg-rose-500 text-white px-2 py-0.5 font-bold">
+                  <span className="rounded-full bg-rose-500 text-white px-2.5 py-0.5 font-extrabold shadow-sm">
                     📌 Bắt buộc
                   </span>
                 )}
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-sky-100">
+                <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-bold text-white">
                   {catMeta.emoji} {catMeta.label}
                 </span>
-                <span className="rounded-full bg-white/15 px-2.5 py-0.5 font-semibold text-amber-200">
+                <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-bold text-amber-200">
                   {sourceMeta.label}
                 </span>
               </div>
 
-              <h3 className="text-base sm:text-lg font-extrabold leading-snug">
+              <h3 className="font-display text-base sm:text-lg font-black leading-snug">
                 {course.title}
               </h3>
 
               {course.description && (
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-xs text-blue-100/90 leading-relaxed">
                   {course.description}
                 </p>
               )}
@@ -396,7 +396,7 @@ function KnowledgeStudyDrawerInner({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl bg-white/10 hover:bg-white/20 p-1.5 text-white cursor-pointer shrink-0"
+              className="rounded-full bg-white/15 hover:bg-white/25 p-2 text-white cursor-pointer shrink-0 transition"
             >
               <X className="w-4 h-4" />
             </button>

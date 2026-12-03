@@ -856,7 +856,7 @@ export function OutputsHubView({
                   type="button"
                   disabled={batchActing !== null}
                   onClick={() => void handleBatchAction("PUBLISH")}
-                  className="rounded-xl bg-[#0B2545] hover:bg-slate-800 disabled:opacity-60 text-amber-300 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  className="rounded-xl clay-btn-ocean disabled:opacity-60 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
                 >
                   <Rocket className="w-3.5 h-3.5" />
                   {batchActing === "PUBLISH"
@@ -888,7 +888,7 @@ export function OutputsHubView({
             <button
               type="button"
               onClick={() => setReadinessFilter("ALL")}
-              className="rounded-xl bg-[#0B2545] text-amber-300 px-4 py-2 text-xs font-bold cursor-pointer"
+              className="rounded-xl bg-blue-600 text-white shadow-sm px-4 py-2 text-xs font-bold cursor-pointer"
             >
               Xem toàn bộ Output ({summaryCounts.total})
             </button>
@@ -960,7 +960,7 @@ export function OutputsHubView({
             return (
               <div
                 key={t.id}
-                className="rounded-2xl border border-amber-200/80 bg-white overflow-hidden shadow-sm flex flex-col justify-between"
+                className="clay-card rounded-[24px] overflow-hidden shadow-sm flex flex-col justify-between"
               >
                 <div
                   onClick={() => setInspectTaskId(t.id)}

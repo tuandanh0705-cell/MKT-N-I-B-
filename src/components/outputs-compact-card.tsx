@@ -162,7 +162,7 @@ export function OutputsCompactCard({
         <button
           type="button"
           onClick={onInspect}
-          className="flex-1 rounded-xl bg-[#0B2545] hover:bg-[#13315C] text-amber-300 px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer"
+          className="flex-1 rounded-xl clay-btn-ocean px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center justify-center gap-1 transition cursor-pointer"
         >
           <Sparkles className="w-3 h-3" />
           Xem Output

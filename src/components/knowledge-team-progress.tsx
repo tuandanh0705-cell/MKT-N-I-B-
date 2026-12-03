@@ -119,7 +119,7 @@ export function KnowledgeTeamProgress({
   return (
     <div className="space-y-4">
       {/* Filter bar */}
-      <div className="bg-white rounded-2xl border border-amber-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="clay-card rounded-[24px] p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-0.5">
           <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
             📊 Tiến độ Học tập của Team ({members.length} thành viên)
@@ -390,7 +390,7 @@ export function KnowledgeTeamProgress({
                                             prog?.leaderNote ?? ""
                                           )
                                         }
-                                        className="rounded-lg bg-[#0B2545] text-amber-300 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                        className="rounded-lg bg-blue-600 text-white shadow-sm px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                                       >
                                         <Send className="w-3 h-3" />
                                         Gửi

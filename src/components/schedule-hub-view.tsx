@@ -119,7 +119,7 @@ export function ScheduleHubView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-5 space-y-4">
+      <div className="clay-card rounded-[24px] p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
@@ -146,7 +146,7 @@ export function ScheduleHubView({
               onClick={() => setTab("MEETINGS")}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold cursor-pointer ${
                 tab === "MEETINGS"
-                  ? "bg-[#0B2545] text-amber-300 shadow-sm"
+                  ? "bg-blue-600 text-white shadow-sm shadow-sm"
                   : "text-slate-600"
               }`}
             >
@@ -158,7 +158,7 @@ export function ScheduleHubView({
               onClick={() => setTab("LEAVE")}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold cursor-pointer ${
                 tab === "LEAVE"
-                  ? "bg-[#0B2545] text-amber-300 shadow-sm"
+                  ? "bg-blue-600 text-white shadow-sm shadow-sm"
                   : "text-slate-600"
               }`}
             >
@@ -170,7 +170,7 @@ export function ScheduleHubView({
               onClick={() => setTab("BIRTHDAYS")}
               className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs sm:text-sm font-bold cursor-pointer ${
                 tab === "BIRTHDAYS"
-                  ? "bg-[#0B2545] text-amber-300 shadow-sm"
+                  ? "bg-blue-600 text-white shadow-sm shadow-sm"
                   : "text-slate-600"
               }`}
             >

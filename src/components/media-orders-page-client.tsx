@@ -9,6 +9,7 @@ import {
 } from "@/components/media-brief-board";
 import { CreateTaskModal } from "@/components/create-task-modal";
 import { TaskDrawer } from "@/components/task-drawer";
+import { SunnyShipIllustration } from "@/components/pirate-art";
 import type { VideoOrderKind } from "@/lib/media-brief";
 import type {
   CapacityItem,
@@ -65,21 +66,22 @@ export function MediaOrdersPageClient({
 
   return (
     <div className="space-y-5">
-      <div className="bg-white rounded-2xl border-2 border-amber-200/80 p-5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
-            <Camera className="w-5 h-5" />
+      <div className="clay-hero rounded-[28px] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-white clay-squircle flex items-center justify-center shrink-0">
+            <Camera className="w-6 h-6" />
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-900">
+          <div className="min-w-0">
+            <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900">
               Order Media &amp; Brief Ảnh / Video
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600">
+            <p className="text-xs sm:text-sm text-slate-600 font-medium">
               Chọn danh mục: <strong>Brief Ảnh</strong>,{" "}
               <strong>Brief Video</strong> hoặc <strong>Đơn Ngoài Team</strong> để theo dõi Ngày order, Tình trạng, Deadline và Số lượng.
             </p>
           </div>
         </div>
+        <SunnyShipIllustration className="w-16 h-16 shrink-0 hidden sm:block animate-float-slow" />
       </div>
 
       <MediaBriefBoard

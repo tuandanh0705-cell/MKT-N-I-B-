@@ -33,14 +33,14 @@ export function GeminiSettingsModal({
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-4"
       onClick={onClose}
     >
       <div
         className="w-full max-w-lg rounded-2xl border-2 border-sky-200 bg-white shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 py-4 bg-gradient-to-r from-[#0B2545] to-[#13315C] text-white flex items-center justify-between">
+        <div className="px-5 py-4 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Bot className="w-5 h-5 text-amber-300" />
             <div>
@@ -455,7 +455,7 @@ export function GeminiSettingsPanel({
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-xl bg-[#0B2545] hover:bg-[#13315C] disabled:opacity-60 text-amber-300 px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="rounded-xl clay-btn-ocean disabled:opacity-60 px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {saving ? "Đang lưu..." : "Lưu cấu hình"}

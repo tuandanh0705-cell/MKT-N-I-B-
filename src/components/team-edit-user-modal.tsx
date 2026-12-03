@@ -116,12 +116,12 @@ function TeamEditUserModalInner({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border-2 border-amber-200 shadow-2xl p-5 space-y-4"
+        className="relative z-10 w-full max-w-2xl max-h-[90vh] overflow-y-auto clay-card rounded-[24px] shadow-2xl p-5 space-y-4"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-base font-bold text-slate-900">

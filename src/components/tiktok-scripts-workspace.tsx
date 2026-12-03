@@ -707,15 +707,15 @@ export function TikTokScriptsWorkspace({
             className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-3"
           >
             <div
-              className="fixed inset-0 bg-slate-950/75 backdrop-blur-xs"
+              className="fixed inset-0 clay-backdrop"
               onClick={() => {
                 closePicker();
                 setFullscreenOpen(false);
               }}
             />
-            <div className="relative z-10 w-[98vw] max-w-[1640px] h-[94vh] bg-white rounded-2xl shadow-2xl border border-slate-300 flex flex-col overflow-hidden">
+            <div className="relative z-10 w-[98vw] max-w-[1640px] h-[94vh] clay-modal rounded-[28px] flex flex-col overflow-hidden">
               {/* Top Bar Toàn màn hình: Tiêu đề Multi-sheet + Chọn nhiều sheet + Loại 1/2 + Đổ khung ý + Lưu + Order + Thu gọn */}
-              <div className="px-3.5 sm:px-4 py-2.5 border-b border-slate-200 bg-slate-50 space-y-2 shrink-0">
+              <div className="px-4 sm:px-5 py-3 clay-modal-header space-y-2 shrink-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2 min-w-0">
                     <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -976,7 +976,7 @@ export function TikTokScriptsWorkspace({
               width: pickerPos.width,
               maxHeight: pickerPos.maxHeight,
             }}
-            className="fixed z-[130] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-2xl p-3 space-y-2.5 text-xs"
+            className="fixed z-[130] overflow-y-auto rounded-[22px] clay-popover p-3.5 space-y-2.5 text-xs"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="font-extrabold text-slate-900">

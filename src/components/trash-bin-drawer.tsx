@@ -167,25 +167,25 @@ export function TrashBinDrawer({
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
-      <div className="relative z-10 w-full max-w-lg bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col">
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+      <div className="relative z-10 w-full max-w-lg clay-drawer sm:rounded-l-[28px] h-full flex flex-col overflow-hidden">
+        <div className="px-5 py-4 clay-modal-header flex items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              🗑️ Thùng rác & Khôi phục công việc
+            <h2 className="font-display text-base font-black text-slate-900">
+              🗑️ Thùng rác &amp; Khôi phục công việc
             </h2>
-            <p className="text-xs text-slate-500">
-              Lỡ tay xóa? Bạn vẫn vớt lại nguyên vẹn toàn bộ brief, comment & link ở đây.
+            <p className="text-xs text-slate-600 font-medium">
+              Lỡ tay xóa? Bạn vẫn vớt lại nguyên vẹn toàn bộ brief, comment &amp; link ở đây.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+            className="p-2 rounded-full bg-white/80 hover:bg-white text-slate-500 hover:text-slate-800 shadow-sm cursor-pointer transition"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 

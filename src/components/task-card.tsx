@@ -27,10 +27,10 @@ export function TaskCard({
   return (
     <div
       onClick={() => onSelect(task)}
-      className={`group rounded-2xl border-2 p-4 transition duration-150 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between gap-3 ${
+      className={`group rounded-[22px] p-4 transition-all duration-150 hover:-translate-y-0.5 cursor-pointer flex flex-col justify-between gap-3 ${
         overdue
-          ? "bg-rose-50/40 border-rose-300 hover:border-rose-500"
-          : "bg-white border-amber-200/80 hover:border-sky-400 hover:shadow-md"
+          ? "clay-kpi-peach ring-1 ring-rose-300 hover:ring-rose-400"
+          : "clay-card hover:ring-2 hover:ring-blue-300/70"
       }`}
     >
       <div className="space-y-2">

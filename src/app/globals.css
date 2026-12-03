@@ -269,6 +269,52 @@ a,
     inset 0 2px 3px rgba(255, 255, 255, 1);
 }
 
+/* Popup, Modal, Drawer & Popover Sunny Clay 3D */
+.clay-backdrop {
+  background: rgba(15, 37, 74, 0.42);
+  backdrop-filter: blur(5px);
+}
+
+.clay-modal {
+  background: linear-gradient(180deg, #ffffff 0%, #fdfcf9 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 30px 64px -18px rgba(29, 78, 216, 0.3),
+    0 12px 26px -10px rgba(15, 23, 42, 0.16),
+    inset 0 2px 4px rgba(255, 255, 255, 1);
+}
+
+.clay-modal-header {
+  background: linear-gradient(125deg, #e5f2ff 0%, #f3f9ff 55%, #fff6e2 100%);
+  border-bottom: 1px solid rgba(191, 219, 254, 0.55);
+}
+
+.clay-drawer {
+  background: linear-gradient(180deg, #ffffff 0%, #fcfaf4 100%);
+  border-left: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    -20px 0 54px -16px rgba(29, 78, 216, 0.24),
+    -6px 0 18px -6px rgba(15, 23, 42, 0.1);
+}
+
+.clay-popover {
+  background: #ffffff;
+  border: 1px solid rgba(219, 234, 254, 0.95);
+  box-shadow:
+    0 20px 44px -12px rgba(37, 99, 235, 0.24),
+    0 6px 16px -6px rgba(15, 23, 42, 0.1),
+    inset 0 2px 3px rgba(255, 255, 255, 1);
+}
+
+.clay-toast {
+  background: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    0 16px 34px -10px rgba(37, 99, 235, 0.22),
+    0 6px 14px -4px rgba(15, 23, 42, 0.1),
+    inset 0 2px 3px rgba(255, 255, 255, 1);
+}
+
 .drop-shadow-clay {
   filter: drop-shadow(0 10px 14px rgba(30, 58, 138, 0.18));
 }

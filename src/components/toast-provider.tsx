@@ -37,32 +37,36 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast }}>
       {children}
-      <div className="fixed bottom-20 md:bottom-5 right-4 z-[60] flex flex-col gap-2 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
+      <div className="fixed bottom-20 md:bottom-5 right-4 z-[140] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}
-            className={`pointer-events-auto flex items-start gap-2.5 rounded-xl border px-4 py-3 shadow-lg text-xs sm:text-sm font-medium bg-white ${
-              t.variant === "error"
-                ? "border-rose-200 text-rose-800"
-                : t.variant === "info"
-                  ? "border-blue-200 text-blue-800"
-                  : "border-emerald-200 text-emerald-800"
-            }`}
+            className="pointer-events-auto clay-toast flex items-center gap-3 rounded-[22px] px-3.5 py-3 text-xs sm:text-sm font-bold text-slate-800"
           >
-            {t.variant === "error" ? (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
-            ) : t.variant === "info" ? (
-              <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            )}
-            <span className="flex-1">{t.text}</span>
+            <span
+              className={`w-8 h-8 rounded-xl clay-squircle flex items-center justify-center shrink-0 text-white ${
+                t.variant === "error"
+                  ? "bg-gradient-to-br from-rose-400 to-red-500"
+                  : t.variant === "info"
+                    ? "bg-gradient-to-br from-sky-400 to-blue-600"
+                    : "bg-gradient-to-br from-emerald-400 to-teal-600"
+              }`}
+            >
+              {t.variant === "error" ? (
+                <AlertCircle className="w-4 h-4" />
+              ) : t.variant === "info" ? (
+                <Info className="w-4 h-4" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4" />
+              )}
+            </span>
+            <span className="flex-1 leading-snug">{t.text}</span>
             <button
               type="button"
               onClick={() =>
                 setToasts((prev) => prev.filter((item) => item.id !== t.id))
               }
-              className="text-slate-400 hover:text-slate-600 cursor-pointer"
+              className="p-1 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer transition"
             >
               <X className="w-3.5 h-3.5" />
             </button>

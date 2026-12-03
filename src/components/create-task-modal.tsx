@@ -491,17 +491,17 @@ export function CreateTaskModal({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       <div
-        className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+        className="fixed inset-0 clay-backdrop"
         onClick={onClose}
       />
       <div
-        className={`relative z-10 w-full bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-[94vh] flex flex-col overflow-hidden transition-all ${
+        className={`relative z-10 w-full clay-modal rounded-[28px] max-h-[94vh] flex flex-col overflow-hidden transition-all ${
           isMediaOrder && isVideoBrief ? "max-w-6xl" : "max-w-4xl"
         }`}
       >
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div className="px-5 py-4 clay-modal-header flex items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-bold text-slate-900">
+            <h2 className="font-display text-base sm:text-lg font-black text-slate-900">
               {isMediaOrder
                 ? isVideoBrief
                   ? "Tạo Brief Video (Order Media)"
@@ -509,7 +509,7 @@ export function CreateTaskModal({
                 : "Giao việc / Tạo Task mới"}
             </h2>
             {isMediaOrder && (
-              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+              <span className="rounded-full bg-white/90 border border-white px-2.5 py-0.5 text-[11px] font-bold text-blue-700 shadow-sm">
                 Ngày order: {todayFormatted}
               </span>
             )}
@@ -517,7 +517,7 @@ export function CreateTaskModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+            className="p-1.5 rounded-full bg-white/80 hover:bg-white text-slate-500 hover:text-slate-800 shadow-sm cursor-pointer transition"
           >
             <X className="w-5 h-5" />
           </button>
@@ -525,7 +525,7 @@ export function CreateTaskModal({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-3.5">
           {defaultParentLabel && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-xs text-indigo-900 font-semibold flex items-center gap-2">
+            <div className="clay-kpi-sky rounded-2xl px-3.5 py-2.5 text-xs text-blue-950 font-semibold flex items-center gap-2">
               <span>🔗</span>
               <span className="truncate">
                 Liên kết 2 chiều với bài viết: <strong>{defaultParentLabel}</strong> (khi Media nộp/duyệt Final sẽ tự báo cho bài viết gốc)
@@ -534,19 +534,19 @@ export function CreateTaskModal({
           )}
 
           {error && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+            <div className="clay-kpi-peach rounded-2xl px-3.5 py-2.5 text-xs font-bold text-rose-700">
               {error}
             </div>
           )}
 
           {/* Chế độ: Giao việc / Tạo Task vs Order Media (Brief Ảnh / Video) */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#EEF4FC] p-1.5 shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)]">
             <button
               type="button"
               onClick={() => switchOrderMode("TASK")}
-              className={`rounded-lg px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 orderMode === "TASK"
-                  ? "bg-white text-slate-900 shadow-xs"
+                  ? "clay-nav-active"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >

@@ -32,12 +32,8 @@ import {
   getTaskAssignees,
   isUserAssignedToTask,
 } from "@/lib/task-assignees";
-import {
-  DenDenMushiIcon,
-  Pirate3DCharacterCutout,
-  PirateAvatar,
-  SunnyShipIllustration,
-} from "@/components/pirate-art";
+import { DenDenMushiIcon, LogPose3DIcon, Pirate3DCharacterCutout, PirateAvatar, SunnyShipIllustration } from "@/components/pirate-art";
+import { FilterSelectDropdown } from "@/components/filter-select-dropdown";
 import {
   Pirate3DCrewCardGrid,
   Pirate3DCrewStage,
@@ -694,14 +690,14 @@ export function LeaderDashboard({
       )}
 
       {/* Biệt Đội Mũ Rơm (thu gọn gọn gàng mặc định để bảng Nhiệm vụ lên ngay trên màn hình) */}
-      <div className="bg-white rounded-2xl border border-amber-200/80 p-3.5 sm:p-4 space-y-3">
+      <div className="clay-card rounded-[24px] p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-bold text-slate-900">
+            <h2 className="font-display text-sm font-black text-slate-900">
               ⚓ Biệt đội 3D ({crewCards.length} thành viên)
             </h2>
             {selectedAssigneeName && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 px-2 py-0.5 text-[11px] font-bold">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 text-amber-900 px-2.5 py-0.5 text-[11px] font-bold">
                 Đang lọc: {selectedAssigneeName}
                 <button
                   type="button"
@@ -718,7 +714,7 @@ export function LeaderDashboard({
               <button
                 type="button"
                 onClick={() => setShowShipDeck((v) => !v)}
-                className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-900 transition cursor-pointer"
+                className="clay-kpi-sun rounded-full px-3 py-1 text-xs font-extrabold text-amber-950 transition hover:-translate-y-0.5 cursor-pointer"
               >
                 {showShipDeck ? "Ẩn boong 3D" : "⛵ Boong Sunny 3D"}
               </button>
@@ -726,7 +722,7 @@ export function LeaderDashboard({
             <button
               type="button"
               onClick={() => setShowCrewPanel((v) => !v)}
-              className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700 transition cursor-pointer"
+              className="clay-pill rounded-full hover:bg-blue-50/70 px-3.5 py-1 text-xs font-extrabold text-blue-800 transition cursor-pointer"
             >
               {showCrewPanel ? "Thu gọn" : "Xem tải công việc & 3D"}
             </button>
@@ -757,15 +753,16 @@ export function LeaderDashboard({
       {/* Bảng Nhiệm vụ chính */}
       <div
         ref={listSectionRef}
-        className="bg-white rounded-2xl border-2 border-amber-200/80 p-4 sm:p-5 space-y-4"
+        className="clay-card rounded-[26px] p-4 sm:p-5 space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-base font-bold text-slate-900">
-              🧭 Nhiệm vụ toàn băng ({filteredTasks.length})
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <LogPose3DIcon className="w-6 h-6 shrink-0" />
+            <h2 className="font-display text-base font-black text-slate-900">
+              Nhiệm vụ toàn băng ({filteredTasks.length})
             </h2>
             {selectedAssigneeName && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900 px-2.5 py-0.5 text-xs font-bold">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 text-amber-900 px-2.5 py-0.5 text-xs font-bold">
                 {selectedAssigneeName}
                 <button
                   type="button"
@@ -779,39 +776,39 @@ export function LeaderDashboard({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-            <div className="relative flex-1 sm:w-48">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <div className="relative flex-1 sm:w-52">
+              <Search className="w-4 h-4 text-blue-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm mã, tiêu đề..."
-                className="w-full rounded-xl border border-amber-200 pl-9 pr-3 py-1.5 text-xs sm:text-sm focus:border-sky-500 focus:outline-none"
+                className="w-full h-9 rounded-2xl border border-blue-100 bg-[#F7FAFF] focus:bg-white pl-9 pr-3 text-xs sm:text-sm focus:border-blue-400 focus:outline-none shadow-sm"
               />
             </div>
 
-            <select
-              value={selectedProjectId}
-              onChange={(e) => setSelectedProjectId(e.target.value)}
-              className="rounded-xl border border-amber-200 px-3 py-1.5 text-xs sm:text-sm bg-white"
-            >
-              <option value="ALL">Tất cả Hải đồ</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
+            <div className="w-44">
+              <FilterSelectDropdown
+                ariaLabel="Lọc theo dự án"
+                value={selectedProjectId}
+                onChange={setSelectedProjectId}
+                buttonClassName="border-blue-100 bg-white text-slate-700 hover:border-blue-300"
+                options={[
+                  { value: "ALL", label: "Tất cả Hải đồ" },
+                  ...projects.map((p) => ({ value: p.id, label: p.name })),
+                ]}
+              />
+            </div>
 
-            <div className="inline-flex rounded-xl bg-amber-100/70 p-0.5">
+            <div className="inline-flex rounded-2xl bg-[#EEF4FC] p-1">
               <button
                 type="button"
                 onClick={() => setViewMode("TABLE")}
                 title="Xem dạng bảng gọn"
-                className={`rounded-lg p-1.5 cursor-pointer ${
+                className={`rounded-xl p-1.5 cursor-pointer transition ${
                   viewMode === "TABLE"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600"
+                    ? "clay-nav-active"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <List className="w-4 h-4" />
@@ -820,10 +817,10 @@ export function LeaderDashboard({
                 type="button"
                 onClick={() => setViewMode("GRID")}
                 title="Xem dạng thẻ"
-                className={`rounded-lg p-1.5 cursor-pointer ${
+                className={`rounded-xl p-1.5 cursor-pointer transition ${
                   viewMode === "GRID"
-                    ? "bg-white text-slate-900 shadow-sm"
-                    : "text-slate-600"
+                    ? "clay-nav-active"
+                    : "text-slate-500 hover:text-slate-800"
                 }`}
               >
                 <LayoutGrid className="w-4 h-4" />
