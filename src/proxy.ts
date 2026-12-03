@@ -27,16 +27,7 @@ export async function proxy(request: NextRequest) {
     /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/i.test(pathname) ||
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))
   ) {
-    if (pathname === "/login") {
-      const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
-      if (token) {
-        const session = await verifySessionToken(token);
-        if (session) {
-          const target = session.role === "LEADER" ? "/leader" : "/my-work";
-          return NextResponse.redirect(new URL(target, request.url));
-        }
-      }
-    }
+    // Không tự redirect mù từ /login khi chỉ kiểm tra chữ ký JWT (tránh vòng lặp 307 nếu user đã bị xóa/đổi DB)
     return NextResponse.next();
   }
 

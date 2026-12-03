@@ -40,6 +40,10 @@ interface VideoScriptBriefEditorProps {
   onChangeEditScript: (next: EditScriptBrief) => void;
   showKindSwitcher?: boolean;
   compact?: boolean;
+  /** Nếu truyền vào, nút "Phóng to bảng" sẽ gọi callback của container (VD: Multi-sheet fullscreen) thay vì popup đơn */
+  onRequestFullscreen?: () => void;
+  /** Khi đang được render bên trong modal toàn màn hình của container */
+  isFullscreenView?: boolean;
 }
 
 const SECTION_OPTIONS: VideoScriptSection[] = ["HOOK", "BODY", "CTA"];
@@ -64,8 +68,18 @@ export function VideoScriptBriefEditor({
   onChangeEditScript,
   showKindSwitcher = true,
   compact = false,
+  onRequestFullscreen,
+  isFullscreenView = false,
 }: VideoScriptBriefEditorProps) {
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
+
+  function handleOpenFullscreen() {
+    if (onRequestFullscreen) {
+      onRequestFullscreen();
+      return;
+    }
+    setFullscreenOpen(true);
+  }
 
   const activeShoot: ShootScriptBrief =
     shootScript ?? createDefaultShootScript();
@@ -202,7 +216,8 @@ export function VideoScriptBriefEditor({
             {!isFullscreen && (
               <button
                 type="button"
-                onClick={() => setFullscreenOpen(true)}
+                data-testid="video-script-fullscreen-btn"
+                onClick={handleOpenFullscreen}
                 title="Mở rộng toàn màn hình để viết kịch bản 9 cột rộng rãi"
                 className="rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
               >
@@ -503,8 +518,13 @@ export function VideoScriptBriefEditor({
             </button>
           </div>
           <span className="text-slate-500 font-semibold">
-            Tổng: {activeShoot.rows.length} cảnh • Cuộn ngang hoặc bấm{" "}
-            <strong>Phóng to bảng</strong> để viết thoải mái
+            Tổng: {activeShoot.rows.length} cảnh
+            {!isFullscreen && (
+              <>
+                {" "}
+                • Cuộn ngang hoặc bấm <strong>Phóng to bảng</strong> để viết thoải mái
+              </>
+            )}
           </span>
         </div>
       </div>
@@ -535,7 +555,8 @@ export function VideoScriptBriefEditor({
             {!isFullscreen && (
               <button
                 type="button"
-                onClick={() => setFullscreenOpen(true)}
+                data-testid="video-script-fullscreen-btn"
+                onClick={handleOpenFullscreen}
                 title="Phóng to toàn màn hình để soạn kịch bản dựng"
                 className="rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
               >
@@ -808,11 +829,12 @@ export function VideoScriptBriefEditor({
       )}
 
       {videoKind === "SHOOT_AND_EDIT"
-        ? renderShootEditor(false)
-        : renderEditOnlyEditor(false)}
+        ? renderShootEditor(isFullscreenView)
+        : renderEditOnlyEditor(isFullscreenView)}
 
-      {/* Modal Phóng to toàn màn hình (Portal ra document.body để tràn full viewport kể cả khi đang mở trong Modal/Drawer) */}
-      {fullscreenOpen &&
+      {/* Modal Phóng to toàn màn hình (chỉ dùng khi container không tự quản lý fullscreen Multi-sheet) */}
+      {!onRequestFullscreen &&
+        fullscreenOpen &&
         typeof document !== "undefined" &&
         createPortal(
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">
