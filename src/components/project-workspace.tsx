@@ -531,11 +531,7 @@ export function ProjectWorkspace({
       }
     } else if (nextChannel === "GROUP_SEEDING") {
       if (viewMode === "TIKTOK_SERIES") setViewMode("MATRIX");
-      if (
-        viewMode === "TIKTOK_SCRIPTS" ||
-        viewMode === "CONTENT_CALENDAR" ||
-        viewMode === "GROUP_DIRECTORY"
-      ) {
+      if (viewMode === "TIKTOK_SCRIPTS" || viewMode === "GROUP_DIRECTORY") {
         setViewMode("GROUP_DISPATCH");
       }
     } else {
@@ -1253,12 +1249,24 @@ export function ProjectWorkspace({
                 </button>
                 <button
                   type="button"
+                  data-testid="project-tab-content-detail"
+                  onClick={() => setViewMode("CONTENT_CALENDAR")}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer transition ${
+                    viewMode === "CONTENT_CALENDAR"
+                      ? "clay-nav-active font-extrabold"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <TableProperties className="w-3.5 h-3.5" />
+                  Nội dung chi tiết ({contentPostsCount})
+                </button>
+                <button
+                  type="button"
                   data-testid="project-tab-group-matrix"
                   onClick={() => setViewMode("GROUP_DISPATCH")}
                   className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer transition ${
                     viewMode === "GROUP_DISPATCH" ||
-                    viewMode === "GROUP_DIRECTORY" ||
-                    viewMode === "CONTENT_CALENDAR"
+                    viewMode === "GROUP_DIRECTORY"
                       ? "clay-nav-active font-extrabold"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
@@ -1542,11 +1550,9 @@ export function ProjectWorkspace({
         />
       )}
 
-      {/* View Group & Seeding Tab 3 (Siêu gọn 1 màn hình): Bảng Đăng Group */}
+      {/* View Group & Seeding: Bảng Đăng Group */}
       {effectiveChannel === "GROUP_SEEDING" &&
-        (viewMode === "GROUP_DISPATCH" ||
-          viewMode === "GROUP_DIRECTORY" ||
-          viewMode === "CONTENT_CALENDAR") && (
+        (viewMode === "GROUP_DISPATCH" || viewMode === "GROUP_DIRECTORY") && (
           <GroupSeedingMatrixPanel
             projectId={project.id}
             groups={groupBundle.projectGroups}
@@ -1610,10 +1616,8 @@ export function ProjectWorkspace({
         />
       )}
 
-      {/* View 4B: Nội dung chi tiết (Facebook & các nền tảng khác — riêng Group & Seeding gộp thẳng vào Bảng Đăng Group) */}
-      {effectiveChannel !== "TIKTOK" &&
-        effectiveChannel !== "GROUP_SEEDING" &&
-        viewMode === "CONTENT_CALENDAR" && (
+      {/* View 4B: Nội dung chi tiết (Facebook, Group & Seeding và các nền tảng khác) */}
+      {effectiveChannel !== "TIKTOK" && viewMode === "CONTENT_CALENDAR" && (
         <ProjectContentCalendarPanel
           project={project}
           tasks={activeChannelTasksForCalendar}
