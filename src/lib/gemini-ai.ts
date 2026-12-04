@@ -15,6 +15,8 @@ import {
 } from "@/lib/gemini-shared";
 import type { UserRole } from "@/generated/prisma/client";
 import { formatTaskAssigneesLabel } from "@/lib/task-assignees";
+import { extractAssetIdFromPath, isInlineUploadedMedia } from "@/lib/inline-media";
+import { parseDataImageUri } from "@/lib/inline-media-server";
 import type { TaskItem } from "@/types/crm";
 
 export type {
@@ -340,13 +342,42 @@ async function fetchDeliverableImagesForGemini(
     if (!previewUrl) continue;
 
     if (previewUrl.startsWith("data:image/")) {
-      const m = previewUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
-      if (m?.[1] && m?.[2]) {
+      const parsed = parseDataImageUri(previewUrl);
+      if (parsed && !parsed.mimeType.includes("svg")) {
         parts.push({
           label: asset.label,
-          inlineData: { mimeType: m[1], data: m[2] },
+          inlineData: { mimeType: parsed.mimeType, data: parsed.base64Data },
         });
       }
+      continue;
+    }
+
+    // Ảnh tải lên nội bộ (/api/assets/<id>): đọc thẳng từ DB cột `inlineData` khi thực sự chạy AI Check
+    const internalAssetId = extractAssetIdFromPath(previewUrl);
+    if (internalAssetId) {
+      try {
+        const dbAsset = await prisma.assetLink.findUnique({
+          where: { id: internalAssetId },
+          select: { inlineData: true, url: true },
+        });
+        const parsed = parseDataImageUri(dbAsset?.inlineData || dbAsset?.url);
+        if (parsed && !parsed.mimeType.includes("svg")) {
+          parts.push({
+            label: asset.label,
+            inlineData: { mimeType: parsed.mimeType, data: parsed.base64Data },
+          });
+          continue;
+        }
+      } catch {
+        skippedLinks.push(asset.url);
+        continue;
+      }
+      skippedLinks.push(asset.url);
+      continue;
+    }
+
+    if (!/^https?:\/\//i.test(previewUrl)) {
+      skippedLinks.push(asset.url);
       continue;
     }
 
@@ -496,10 +527,17 @@ export async function runGeminiOutputQcCheck(
       : "  (Không có danh sách brief từng ảnh/video tách lẻ)";
 
   const extraNonDataLinks = (options?.extraImageUrls ?? []).filter(
-    (u) => Boolean(u.trim()) && !u.startsWith("data:image/") && !task.assets.some((a) => a.url === u)
+    (u) =>
+      Boolean(u.trim()) &&
+      !isInlineUploadedMedia(u) &&
+      !task.assets.some((a) => a.url === u)
   );
   const allAssetLines = [
-    ...task.assets.map((a) => `  * [${a.kind}] v${a.version} "${a.label}": ${a.url}`),
+    ...task.assets.map((a) =>
+      isInlineUploadedMedia(a.url)
+        ? `  * [${a.kind}] v${a.version} "${a.label}": (Ảnh tải lên trực tiếp)`
+        : `  * [${a.kind}] v${a.version} "${a.label}": ${a.url}`
+    ),
     ...extraNonDataLinks.map((url) => `  * [DEMO_DRAFT] "${url}"`),
   ];
 

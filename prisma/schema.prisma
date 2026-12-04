@@ -449,6 +449,7 @@ model AssetLink {
   kind        AssetKind @default(DEMO)
   label       String
   url         String
+  inlineData  String?   @db.Text
   version     Int       @default(1)
   sortOrder   Int?
   createdById String
@@ -462,16 +463,17 @@ model AssetLink {
 }
 
 model TaskComment {
-  id                 String   @id @default(cuid())
-  taskId             String
-  authorId           String
-  content            String
-  attachmentUrl      String?  @db.Text
-  qcFlagsJson        Json?
-  isExternal         Boolean  @default(false)
-  externalAuthorName String?
-  externalDepartment String?
-  createdAt          DateTime @default(now())
+  id                   String   @id @default(cuid())
+  taskId               String
+  authorId             String
+  content              String
+  attachmentUrl        String?  @db.Text
+  inlineAttachmentData String?  @db.Text
+  qcFlagsJson          Json?
+  isExternal           Boolean  @default(false)
+  externalAuthorName   String?
+  externalDepartment   String?
+  createdAt            DateTime @default(now())
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
@@ -604,18 +606,19 @@ model ChatParticipant {
 }
 
 model ChatMessage {
-  id             String   @id @default(cuid())
-  roomId         String
-  senderId       String
-  content        String
-  isAnonymous    Boolean  @default(false)
-  anonymousAlias String?
-  attachmentUrl  String?
-  replyToId      String?
-  forwardedFrom  String?
-  reminderJson   Json?
-  isDeleted      Boolean  @default(false)
-  createdAt      DateTime @default(now())
+  id                   String   @id @default(cuid())
+  roomId               String
+  senderId             String
+  content              String
+  isAnonymous          Boolean  @default(false)
+  anonymousAlias       String?
+  attachmentUrl        String?
+  inlineAttachmentData String?  @db.Text
+  replyToId            String?
+  forwardedFrom        String?
+  reminderJson         Json?
+  isDeleted            Boolean  @default(false)
+  createdAt            DateTime @default(now())
 
   room    ChatRoom      @relation(fields: [roomId], references: [id], onDelete: Cascade)
   sender  User          @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
@@ -647,13 +650,14 @@ model ChatReminder {
 }
 
 model ChatSticker {
-  id          String   @id @default(cuid())
-  name        String
-  packName    String   @default("Sticker Team")
-  imageUrl    String   @db.Text
-  isShared    Boolean  @default(true)
-  createdById String
-  createdAt   DateTime @default(now())
+  id              String   @id @default(cuid())
+  name            String
+  packName        String   @default("Sticker Team")
+  imageUrl        String   @db.Text
+  inlineImageData String?  @db.Text
+  isShared        Boolean  @default(true)
+  createdById     String
+  createdAt       DateTime @default(now())
 
   createdBy User @relation("UserChatStickers", fields: [createdById], references: [id], onDelete: Cascade)
 

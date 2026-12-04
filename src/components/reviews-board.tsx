@@ -19,6 +19,7 @@ import { TASK_TYPE_META } from "@/lib/constants";
 import { normalizeMediaBriefItems } from "@/lib/media-brief";
 import { getPlatformChannelMeta } from "@/lib/platform-meta";
 import { formatVnDateTime } from "@/lib/dates";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getTaskAssignees } from "@/lib/task-assignees";
 import type { TaskItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
@@ -263,7 +264,7 @@ export function ReviewsBoard({
                     onClick={(e) => e.stopPropagation()}
                   >
                     {latestAsset &&
-                      (latestAsset.url.startsWith("data:image/") ? (
+                      (isInlineUploadedMedia(latestAsset.url) ? (
                         <button
                           type="button"
                           onClick={() => setActiveTaskId(t.id)}

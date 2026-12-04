@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/toast-provider";
 import { parseSavedAiQcResult } from "@/lib/gemini-shared";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import type { LeaderLearningOverview } from "@/lib/knowledge-data";
 import { TaskCard } from "@/components/task-card";
 import { TaskStatusBadge } from "@/components/status-badge";
@@ -1023,7 +1024,7 @@ export function LeaderDashboard({
                               </button>
                             ))}
                           {latestAsset &&
-                            (latestAsset.url.startsWith("data:image/") ? (
+                            (isInlineUploadedMedia(latestAsset.url) ? (
                               <button
                                 type="button"
                                 onClick={() => setActiveTaskId(t.id)}

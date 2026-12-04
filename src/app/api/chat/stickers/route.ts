@@ -1,7 +1,23 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import {
+  buildChatStickerImagePath,
+  isDataImageUri,
+} from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
 import type { ChatStickerItem } from "@/types/crm";
+
+const CHAT_STICKER_LIGHT_SELECT = {
+  id: true,
+  name: true,
+  packName: true,
+  imageUrl: true,
+  isShared: true,
+  createdById: true,
+  createdAt: true,
+  createdBy: { select: { id: true, name: true } },
+} as const;
 
 function normalizeStickerImageUrl(
   raw: unknown
@@ -60,22 +76,23 @@ export async function GET() {
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
 
+  // Tuyệt đối KHÔNG kéo cột `inlineImageData` nặng qua mạng trong danh sách sticker
   const rows = await prisma.chatSticker.findMany({
     where: {
       OR: [{ isShared: true }, { createdById: user.id }],
     },
     orderBy: { createdAt: "desc" },
     take: 240,
-    include: {
-      createdBy: { select: { id: true, name: true } },
-    },
+    select: CHAT_STICKER_LIGHT_SELECT,
   });
 
   const stickers: ChatStickerItem[] = rows.map((r) => ({
     id: r.id,
     name: r.name,
     packName: r.packName,
-    imageUrl: r.imageUrl,
+    imageUrl: isDataImageUri(r.imageUrl)
+      ? buildChatStickerImagePath(r.id)
+      : r.imageUrl,
     isShared: r.isShared,
     isBuiltIn: false,
     createdById: r.createdById,
@@ -121,17 +138,22 @@ export async function POST(request: Request) {
       );
     }
 
+    const isInline = isDataImageUri(parsedUrl.url);
+    const inlineStickerId = isInline ? generateInlineMediaId("stk") : undefined;
+
     const created = await prisma.chatSticker.create({
       data: {
+        ...(inlineStickerId ? { id: inlineStickerId } : {}),
         name,
         packName,
-        imageUrl: parsedUrl.url,
+        imageUrl: inlineStickerId
+          ? buildChatStickerImagePath(inlineStickerId)
+          : parsedUrl.url,
+        ...(isInline ? { inlineImageData: parsedUrl.url } : {}),
         isShared,
         createdById: user.id,
       },
-      include: {
-        createdBy: { select: { id: true, name: true } },
-      },
+      select: CHAT_STICKER_LIGHT_SELECT,
     });
 
     const sticker: ChatStickerItem = {
@@ -168,7 +190,10 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Thiếu mã sticker." }, { status: 400 });
   }
 
-  const existing = await prisma.chatSticker.findUnique({ where: { id } });
+  const existing = await prisma.chatSticker.findUnique({
+    where: { id },
+    select: { id: true, createdById: true },
+  });
   if (!existing) {
     return NextResponse.json(
       { error: "Sticker không tồn tại hoặc đã bị xóa." },

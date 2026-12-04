@@ -231,23 +231,30 @@ export function TaskFeedbackChat({
     });
   }, []);
 
-  // Tải đầy đủ lịch sử feedback & đồng bộ tin mới dạng incremental với cơ chế giãn nhịp khi rảnh (3s -> 8s -> 15s)
+  // Tải đầy đủ lịch sử feedback & đồng bộ tin mới dạng incremental (giãn nhịp 4s -> 10s -> 20s, dừng hẳn khi rảnh >10 phút hoặc tab ẩn)
   useEffect(() => {
     let active = true;
     let inFlight = false;
     let lastActivityAt = Date.now();
+    let lastVisibleSyncAt = 0;
     let timerId: ReturnType<typeof setTimeout> | null = null;
+    const IDLE_STOP_MS = 10 * 60_000;
 
     const getPollDelay = () => {
       const idleMs = Date.now() - lastActivityAt;
-      if (idleMs < 30_000) return 3000;
-      if (idleMs < 90_000) return 8000;
-      return 15_000;
+      if (idleMs < 30_000) return 4000;
+      if (idleMs < 120_000) return 10_000;
+      return 20_000;
     };
 
     const scheduleNext = () => {
       if (!active) return;
-      if (timerId) clearTimeout(timerId);
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastActivityAt >= IDLE_STOP_MS) return;
       timerId = setTimeout(() => {
         void pollIncremental().finally(scheduleNext);
       }, getPollDelay());
@@ -324,10 +331,21 @@ export function TaskFeedbackChat({
     void loadInitial().finally(scheduleNext);
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        lastActivityAt = Date.now();
-        void pollIncremental().finally(scheduleNext);
+      if (document.visibilityState !== "visible") {
+        if (timerId) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        return;
       }
+      const now = Date.now();
+      lastActivityAt = now;
+      if (now - lastVisibleSyncAt < 1500) {
+        scheduleNext();
+        return;
+      }
+      lastVisibleSyncAt = now;
+      void pollIncremental().finally(scheduleNext);
     };
 
     window.addEventListener("focus", onVisible);

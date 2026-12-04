@@ -3,13 +3,19 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
   ANONYMOUS_ALIASES,
-  CHAT_MESSAGE_INCLUDE,
+  CHAT_MESSAGE_SELECT,
   findOrCreateAnonymousDirectRoom,
   serializeChatMessage,
   serializeChatRoomForViewer,
 } from "@/lib/chat";
 import { createNotification } from "@/lib/notifications";
 import { isBuiltInStickerUrl } from "@/lib/chat-stickers";
+import {
+  buildChatMessageAttachmentPath,
+  isCustomStickerImagePath,
+  isDataImageUri,
+} from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
 
 export async function GET(
   request: Request,
@@ -64,7 +70,7 @@ export async function GET(
         where: { roomId: id, createdAt: { gt: afterDate } },
         orderBy: { createdAt: "asc" },
         take: 60,
-        include: CHAT_MESSAGE_INCLUDE,
+        select: CHAT_MESSAGE_SELECT,
       }),
       prisma.chatMessage.findMany({
         where: { roomId: id, isDeleted: true },
@@ -96,7 +102,7 @@ export async function GET(
       where: { roomId: id },
       orderBy: { createdAt: "desc" },
       take: 80,
-      include: CHAT_MESSAGE_INCLUDE,
+      select: CHAT_MESSAGE_SELECT,
     }),
     markRead
       ? prisma.chatParticipant.update({
@@ -179,7 +185,8 @@ export async function POST(
         attachmentUrl
       );
       const isBuiltInSticker = isBuiltInStickerUrl(attachmentUrl);
-      if (!isHttpUrl && !isInlineImage && !isBuiltInSticker) {
+      const isCustomSticker = isCustomStickerImagePath(attachmentUrl);
+      if (!isHttpUrl && !isInlineImage && !isBuiltInSticker && !isCustomSticker) {
         return NextResponse.json(
           { error: "Đính kèm chỉ hỗ trợ link http(s), ảnh tải lên hoặc sticker." },
           { status: 400 }
@@ -220,14 +227,26 @@ export async function POST(
       : null;
 
     const now = new Date();
-    const isDataImage = Boolean(
-      attachmentUrl && /^data:image\//i.test(attachmentUrl)
-    );
+    const isDataImage = isDataImageUri(attachmentUrl);
     const finalContent =
       content ||
       (isDataImage
         ? "🖼️ Đã gửi 1 hình ảnh"
         : "📎 Đã gửi 1 liên kết tài liệu");
+
+    const buildInlineAttachmentFields = () => {
+      if (isDataImage && attachmentUrl) {
+        const inlineMsgId = generateInlineMediaId("msg");
+        return {
+          id: inlineMsgId,
+          attachmentUrl: buildChatMessageAttachmentPath(inlineMsgId),
+          inlineAttachmentData: attachmentUrl,
+        };
+      }
+      return {
+        attachmentUrl,
+      };
+    };
 
     // TRƯỜNG HỢP QUAN TRỌNG: Gửi ẩn danh trong phòng 1-1 có tên thật -> TỰ ĐỘNG TÁCH SANG PHÒNG ẨN DANH RIÊNG BIỆT!
     // Tuyệt đối KHÔNG ghi tin ẩn danh vào cuộc hội thoại có tên thật giữa 2 người.
@@ -248,14 +267,14 @@ export async function POST(
 
       const created = await prisma.chatMessage.create({
         data: {
+          ...buildInlineAttachmentFields(),
           roomId: secretRoom.id,
           senderId: user.id,
           content: finalContent,
           isAnonymous: true,
           anonymousAlias: resolvedAlias,
-          attachmentUrl,
         },
-        include: CHAT_MESSAGE_INCLUDE,
+        select: CHAT_MESSAGE_SELECT,
       });
 
       await Promise.all([
@@ -332,15 +351,15 @@ export async function POST(
     // Các trường hợp còn lại: Group chat, 1-1 công khai, hoặc đang chat trực tiếp trong phòng ẩn danh 1-1
     const created = await prisma.chatMessage.create({
       data: {
+        ...buildInlineAttachmentFields(),
         roomId: id,
         senderId: user.id,
         content: finalContent,
         isAnonymous: wantAnonymous,
         anonymousAlias: resolvedAlias,
-        attachmentUrl,
         replyToId: validReplyToId,
       },
-      include: CHAT_MESSAGE_INCLUDE,
+      select: CHAT_MESSAGE_SELECT,
     });
 
     await Promise.all([

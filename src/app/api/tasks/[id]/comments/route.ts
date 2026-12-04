@@ -4,14 +4,16 @@ import { getCurrentUser } from "@/lib/auth";
 import { canAccessTask } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
 import { isBuiltInStickerUrl } from "@/lib/chat-stickers";
-
-const COMMENT_AUTHOR_SELECT = {
-  id: true,
-  name: true,
-  role: true,
-  avatarColor: true,
-  pirateCharacter: true,
-} as const;
+import {
+  buildCommentAttachmentPath,
+  isCustomStickerImagePath,
+  isDataImageUri,
+} from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
+import {
+  TASK_COMMENT_LIGHT_SELECT,
+  rewriteInlineCommentAttachmentUrl,
+} from "@/lib/task-queries";
 
 export async function GET(
   request: Request,
@@ -38,14 +40,17 @@ export async function GET(
       ? new Date(afterParam)
       : null;
 
-  const comments = await prisma.taskComment.findMany({
+  const rawComments = await prisma.taskComment.findMany({
     where: afterDate ? { taskId, createdAt: { gt: afterDate } } : { taskId },
     orderBy: { createdAt: "asc" },
     take: afterDate ? 60 : 120,
-    include: {
-      author: { select: COMMENT_AUTHOR_SELECT },
-    },
+    select: TASK_COMMENT_LIGHT_SELECT,
   });
+
+  const comments = rawComments.map((c) => ({
+    ...c,
+    attachmentUrl: rewriteInlineCommentAttachmentUrl(c.id, c.attachmentUrl),
+  }));
 
   return NextResponse.json({
     incremental: Boolean(afterDate),
@@ -104,7 +109,8 @@ export async function POST(
       attachmentUrl
     );
     const isBuiltInSticker = isBuiltInStickerUrl(attachmentUrl);
-    if (!isHttpUrl && !isInlineImage && !isBuiltInSticker) {
+    const isCustomSticker = isCustomStickerImagePath(attachmentUrl);
+    if (!isHttpUrl && !isInlineImage && !isBuiltInSticker && !isCustomSticker) {
       return NextResponse.json(
         { error: "Đính kèm chỉ hỗ trợ link http(s), ảnh tải lên hoặc sticker." },
         { status: 400 }
@@ -119,26 +125,29 @@ export async function POST(
   }
 
   const qcFlags: string[] = Array.isArray(body.qcFlags) ? body.qcFlags : [];
-  const isDataImage = Boolean(
-    attachmentUrl && /^data:image\//i.test(attachmentUrl)
-  );
+  const isDataImage = isDataImageUri(attachmentUrl);
   const finalContent =
     content ||
     (isDataImage
       ? "🖼️ Đã gửi 1 ảnh minh họa feedback"
       : "📎 Đã gửi 1 liên kết tham khảo");
 
+  const inlineCommentId = isDataImage ? generateInlineMediaId("cmt") : undefined;
   const comment = await prisma.taskComment.create({
     data: {
+      ...(inlineCommentId ? { id: inlineCommentId } : {}),
       taskId,
       authorId: user.id,
       content: finalContent,
-      attachmentUrl,
+      attachmentUrl: inlineCommentId
+        ? buildCommentAttachmentPath(inlineCommentId)
+        : attachmentUrl,
+      ...(isDataImage && attachmentUrl
+        ? { inlineAttachmentData: attachmentUrl }
+        : {}),
       qcFlagsJson: qcFlags.length > 0 ? qcFlags : undefined,
     },
-    include: {
-      author: { select: COMMENT_AUTHOR_SELECT },
-    },
+    select: TASK_COMMENT_LIGHT_SELECT,
   });
 
   // Gửi thông báo & Web Push chạy nền sau khi đã trả HTTP 201 (phản hồi tức thì)

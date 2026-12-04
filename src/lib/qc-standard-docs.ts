@@ -123,28 +123,39 @@ export async function setIncludeDefaultQcSetting(enabled: boolean): Promise<bool
   return enabled;
 }
 
-/** Danh sách đầy đủ tài liệu tiêu chuẩn (CHỈ dùng cho Leader API/UI). */
+/** Danh sách đầy đủ tài liệu tiêu chuẩn (CHỈ dùng cho Leader API/UI).
+ * Tuyệt đối KHÔNG kéo `fileDataBase64` (hàng MB PDF/ảnh) qua băng thông Neon ở màn danh sách.
+ */
 export async function listAllQcStandardDocsForLeader(): Promise<QcStandardDocItem[]> {
-  const rows = await prisma.qcStandardDoc.findMany({
-    orderBy: [{ isActive: "desc" }, { projectId: "asc" }, { updatedAt: "desc" }],
-    select: {
-      id: true,
-      title: true,
-      category: true,
-      sourceType: true,
-      contentText: true,
-      sourceUrl: true,
-      fileName: true,
-      mimeType: true,
-      fileDataBase64: true,
-      isActive: true,
-      projectId: true,
-      createdAt: true,
-      updatedAt: true,
-      project: { select: { id: true, name: true, color: true } },
-      updatedBy: { select: { id: true, name: true } },
-    },
-  });
+  const [rows, binaryRows] = await Promise.all([
+    prisma.qcStandardDoc.findMany({
+      orderBy: [{ isActive: "desc" }, { projectId: "asc" }, { updatedAt: "desc" }],
+      select: {
+        id: true,
+        title: true,
+        category: true,
+        sourceType: true,
+        contentText: true,
+        sourceUrl: true,
+        fileName: true,
+        mimeType: true,
+        isActive: true,
+        projectId: true,
+        createdAt: true,
+        updatedAt: true,
+        project: { select: { id: true, name: true, color: true } },
+        updatedBy: { select: { id: true, name: true } },
+      },
+    }),
+    prisma.$queryRaw<Array<{ id: string }>>`
+      SELECT "id"
+      FROM "QcStandardDoc"
+      WHERE "fileDataBase64" IS NOT NULL
+        AND "fileDataBase64" <> ''
+    `,
+  ]);
+
+  const binaryIdSet = new Set(binaryRows.map((b) => b.id));
 
   return rows.map((r) => ({
     id: r.id,
@@ -155,7 +166,7 @@ export async function listAllQcStandardDocsForLeader(): Promise<QcStandardDocIte
     sourceUrl: r.sourceUrl,
     fileName: r.fileName,
     mimeType: r.mimeType,
-    hasBinaryFile: Boolean(r.fileDataBase64),
+    hasBinaryFile: binaryIdSet.has(r.id),
     isActive: r.isActive,
     projectId: r.projectId,
     project: r.project,

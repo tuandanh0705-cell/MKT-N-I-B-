@@ -17,6 +17,8 @@ import {
   sanitizeTasksAssets,
 } from "@/lib/task-queries";
 import { parseAssigneeIdsFromBody } from "@/lib/task-assignees";
+import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
 import type { AssetKind, Prisma, TaskPriority, TaskStatus, TaskType } from "@/generated/prisma/client";
 
 export async function GET(request: Request) {
@@ -181,9 +183,11 @@ export async function POST(request: Request) {
       : "BRIEF_REF";
 
     const initialAssetsToCreate: Array<{
+      id?: string;
       kind: AssetKind;
       label: string;
       url: string;
+      inlineData?: string;
       version: number;
       sortOrder: number;
       createdById: string;
@@ -199,7 +203,8 @@ export async function POST(request: Request) {
     ) => {
       const cleanedUrl = rawUrl.trim();
       if (!cleanedUrl || seenInitialUrls.has(cleanedUrl)) return;
-      if (cleanedUrl.startsWith("data:image/") && cleanedUrl.length > 650_000) {
+      const isInline = isDataImageUri(cleanedUrl);
+      if (isInline && cleanedUrl.length > 650_000) {
         return;
       }
       seenInitialUrls.add(cleanedUrl);
@@ -211,7 +216,9 @@ export async function POST(request: Request) {
         explicitSortOrder >= 0
           ? explicitSortOrder
           : initialAssetsToCreate.length;
+      const inlineId = isInline ? generateInlineMediaId("ast") : undefined;
       initialAssetsToCreate.push({
+        ...(inlineId ? { id: inlineId } : {}),
         kind,
         label:
           rawLabel?.trim() ||
@@ -222,7 +229,8 @@ export async function POST(request: Request) {
               : kind === "PUBLISHED_LINK"
                 ? "Link bài đã đăng"
                 : "Brief & Tư liệu đính kèm"),
-        url: cleanedUrl,
+        url: inlineId ? buildAssetImagePath(inlineId) : cleanedUrl,
+        ...(isInline ? { inlineData: cleanedUrl } : {}),
         version: nextVer,
         sortOrder,
         createdById: user.id,

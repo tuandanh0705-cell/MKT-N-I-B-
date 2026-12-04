@@ -17,6 +17,11 @@ import {
   getAssetDomainLabel,
   sortAssetsForDisplay,
 } from "@/lib/output-helpers";
+import {
+  buildPublicAssetImagePath,
+  isAssetImagePath,
+  isDataImageUri,
+} from "@/lib/inline-media";
 import type { VideoOrderKind } from "@/lib/media-brief";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
@@ -113,12 +118,13 @@ export async function GET(request: Request) {
       const demoAssets = orderedAssets
         .map((a) => {
           const trimmed = (a.url || "").trim();
-          const isInlineImage = /^data:image\//i.test(trimmed);
+          const isInlineImage =
+            isDataImageUri(trimmed) || isAssetImagePath(trimmed);
           const isHttpUrl = /^https?:\/\//i.test(trimmed);
           if (!isInlineImage && !isHttpUrl) return null;
 
           const publicUrl = isInlineImage
-            ? `/api/intake/public/assets/${a.id}?code=${encodeURIComponent(task.code)}`
+            ? buildPublicAssetImagePath(a.id, task.code)
             : trimmed;
           const previewUrl = isInlineImage
             ? publicUrl

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
+  CHAT_LAST_MESSAGE_SELECT,
   CHAT_USER_SELECT,
   findOrCreateAnonymousDirectRoom,
   getUserChatRoomsWithMeta,
@@ -89,7 +90,7 @@ export async function POST(request: Request) {
           messages: {
             orderBy: { createdAt: "desc" },
             take: 1,
-            include: { sender: { select: CHAT_USER_SELECT } },
+            select: CHAT_LAST_MESSAGE_SELECT,
           },
         },
       });
@@ -195,7 +196,7 @@ export async function POST(request: Request) {
         messages: {
           orderBy: { createdAt: "desc" },
           take: 1,
-          include: { sender: { select: CHAT_USER_SELECT } },
+          select: CHAT_LAST_MESSAGE_SELECT,
         },
       },
     });

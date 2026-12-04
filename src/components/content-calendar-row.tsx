@@ -30,6 +30,7 @@ import {
   replaceVnDatePreservingTime,
 } from "@/lib/dates";
 import { normalizePlatformSelectValue } from "@/lib/platform-meta";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
 import type { GeminiQcCheckResponse } from "@/lib/gemini-shared";
 import type { ProjectChannelSuggestions, SimpleUser, TaskItem } from "@/types/crm";
@@ -590,7 +591,7 @@ export function ContentCalendarRow({
                           : "🎨 Media đang làm"}
                   </button>
                   {finalAsset &&
-                    (finalAsset.url.startsWith("data:image/") ? (
+                    (isInlineUploadedMedia(finalAsset.url) ? (
                       <button
                         type="button"
                         onClick={() => onOpenMediaOrder?.(m.id)}

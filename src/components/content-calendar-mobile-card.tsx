@@ -20,6 +20,7 @@ import {
   getPostFormatMeta,
 } from "@/lib/content-plan";
 import { getVnDateString, getVnTimeString } from "@/lib/dates";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
 import type { SimpleUser, TaskItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
@@ -256,7 +257,7 @@ export function ContentCalendarMobileCard({
                   {meta.label} ({m.code})
                 </button>
                 {finalAsset &&
-                  (finalAsset.url.startsWith("data:image/") ? (
+                  (isInlineUploadedMedia(finalAsset.url) ? (
                     <button
                       type="button"
                       onClick={() => onOpenMediaOrder?.(m.id)}

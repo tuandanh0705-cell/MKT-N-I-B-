@@ -31,6 +31,7 @@ import { TaskStatusBadge } from "@/components/status-badge";
 import { TaskDrawer, type DrawerTab } from "@/components/task-drawer";
 import { useToast } from "@/components/toast-provider";
 import { useGeminiQcRunner } from "@/hooks/use-gemini-qc";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import {
   formatTaskAssigneesLabel,
   getTaskAssignees,
@@ -271,7 +272,7 @@ export function OutputsHubView({
         const assetMatch = (t.assets ?? []).some(
           (a) =>
             a.label.toLowerCase().includes(q) ||
-            (!a.url.startsWith("data:image/") &&
+            (!isInlineUploadedMedia(a.url) &&
               a.url.toLowerCase().includes(q))
         );
         const matched =
@@ -693,7 +694,7 @@ export function OutputsHubView({
       const a = analyzeTaskOutputs(t);
       const links = a.deliverableAssets
         .map((asset) => {
-          const displayUrl = asset.url.startsWith("data:image/")
+          const displayUrl = isInlineUploadedMedia(asset.url)
             ? `[Ảnh tải lên: ${asset.label}]`
             : asset.url;
           return `${ASSET_KIND_LABEL[asset.kind] || asset.kind}: ${displayUrl}`;

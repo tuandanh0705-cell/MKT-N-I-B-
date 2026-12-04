@@ -1,0 +1,113 @@
+/**
+ * Client- & server-safe helpers for inline uploaded media URLs.
+ *
+ * Ảnh upload dạng Base64 (`data:image/...`) được tách riêng sang các cột `inline*` trong PostgreSQL
+ * và thay thế bằng đường dẫn API ngắn có HTTP Cache-Control dài hạn (`immutable`).
+ * Nhờ đó mọi câu truy vấn danh sách (Task, Comment, Chat, Sticker) không bao giờ kéo hàng MB
+ * Base64 qua băng thông mạng Neon nữa.
+ */
+
+const ASSET_PATH_RE = /^\/api\/assets\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
+const PUBLIC_ASSET_PATH_RE =
+  /^\/api\/intake\/public\/assets\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
+const COMMENT_ATTACHMENT_PATH_RE =
+  /^\/api\/comments\/([a-zA-Z0-9_-]+)\/attachment(?:\?.*)?$/i;
+const PUBLIC_COMMENT_ATTACHMENT_PATH_RE =
+  /^\/api\/intake\/public\/comments\/([a-zA-Z0-9_-]+)\/attachment(?:\?.*)?$/i;
+const CHAT_MESSAGE_ATTACHMENT_PATH_RE =
+  /^\/api\/chat\/messages\/([a-zA-Z0-9_-]+)\/attachment(?:\?.*)?$/i;
+const CHAT_STICKER_IMAGE_PATH_RE =
+  /^\/api\/chat\/stickers\/([a-zA-Z0-9_-]+)\/image(?:\?.*)?$/i;
+
+export function isDataImageUri(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return /^data:image\//i.test(url.trim());
+}
+
+export function isAssetImagePath(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return ASSET_PATH_RE.test(trimmed) || PUBLIC_ASSET_PATH_RE.test(trimmed);
+}
+
+export function extractAssetIdFromPath(
+  url: string | null | undefined
+): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const m1 = trimmed.match(ASSET_PATH_RE);
+  if (m1?.[1]) return m1[1];
+  const m2 = trimmed.match(PUBLIC_ASSET_PATH_RE);
+  if (m2?.[1]) return m2[1];
+  return null;
+}
+
+export function isCommentAttachmentPath(
+  url: string | null | undefined
+): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  return (
+    COMMENT_ATTACHMENT_PATH_RE.test(trimmed) ||
+    PUBLIC_COMMENT_ATTACHMENT_PATH_RE.test(trimmed)
+  );
+}
+
+export function isChatMessageAttachmentPath(
+  url: string | null | undefined
+): boolean {
+  if (!url) return false;
+  return CHAT_MESSAGE_ATTACHMENT_PATH_RE.test(url.trim());
+}
+
+export function isCustomStickerImagePath(
+  url: string | null | undefined
+): boolean {
+  if (!url) return false;
+  return CHAT_STICKER_IMAGE_PATH_RE.test(url.trim());
+}
+
+export function isUploadedInlineImagePath(
+  url: string | null | undefined
+): boolean {
+  if (!url) return false;
+  return (
+    isAssetImagePath(url) ||
+    isCommentAttachmentPath(url) ||
+    isChatMessageAttachmentPath(url) ||
+    isCustomStickerImagePath(url)
+  );
+}
+
+export function isInlineUploadedMedia(url: string | null | undefined): boolean {
+  return isDataImageUri(url) || isUploadedInlineImagePath(url);
+}
+
+export function buildAssetImagePath(assetId: string): string {
+  return `/api/assets/${assetId}`;
+}
+
+export function buildPublicAssetImagePath(
+  assetId: string,
+  orderCode: string
+): string {
+  return `/api/intake/public/assets/${assetId}?code=${encodeURIComponent(orderCode)}`;
+}
+
+export function buildCommentAttachmentPath(
+  commentId: string,
+  publicOrderCode?: string | null
+): string {
+  if (publicOrderCode) {
+    return `/api/intake/public/comments/${commentId}/attachment?code=${encodeURIComponent(publicOrderCode)}`;
+  }
+  return `/api/comments/${commentId}/attachment`;
+}
+
+export function buildChatMessageAttachmentPath(messageId: string): string {
+  return `/api/chat/messages/${messageId}/attachment`;
+}
+
+export function buildChatStickerImagePath(stickerId: string): string {
+  return `/api/chat/stickers/${stickerId}/image`;
+}

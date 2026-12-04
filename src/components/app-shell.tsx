@@ -141,6 +141,12 @@ export function AppShell({
     let active = true;
     let hiddenSince: number | null = null;
     let backgroundPollCounter = 0;
+    let lastInteractionAt = Date.now();
+    let lastSyncAt = Date.now();
+    const ACTIVE_POLL_MS = 90_000; // 90s khi đang dùng (giảm 3x truy vấn Neon)
+    const IDLE_PAUSE_MS = 12 * 60_000; // Tạm ngưng sau 12 phút không thao tác để Neon auto-suspend
+    const HIDDEN_IDLE_CUTOFF_MS = 30 * 60_000; // Dừng hẳn poll nền sau 30 phút không dùng máy
+    const VISIBILITY_REFRESH_MS = 180_000; // Chỉ router.refresh() khi rời tab > 3 phút (tránh reload SSR liên tục)
 
     const handleIncomingAlerts = (
       nextNotifications: NotificationItem[] | undefined,
@@ -200,23 +206,34 @@ export function AppShell({
       }
     };
 
-    const syncUnread = (allowHiddenFallback = false) => {
+    const syncUnread = (allowHiddenFallback = false, force = false) => {
+      const now = Date.now();
+      const idleMs = now - lastInteractionAt;
+
       if (document.visibilityState !== "visible") {
-        // Khi thu nhỏ tab trên Windows/Mac (đặc biệt trên Cốc Cốc / Safari không có Push nền),
-        // vẫn kiểm tra nhẹ mỗi 60s nếu người dùng đã chủ động bật thông báo trình duyệt.
+        // Khi thu nhỏ tab: chỉ kiểm tra thưa (mỗi ~6 phút) nếu đã bật thông báo trình duyệt
+        // và người dùng chưa rời máy quá 30 phút.
         const canPollInBackground =
           allowHiddenFallback &&
+          idleMs < HIDDEN_IDLE_CUTOFF_MS &&
           isDesktopNotifyOptedIn() &&
           !isWebPushMarkedActive() &&
           typeof Notification !== "undefined" &&
           Notification.permission === "granted";
         if (!canPollInBackground) return;
         backgroundPollCounter += 1;
-        if (backgroundPollCounter % 2 !== 0) return;
+        if (backgroundPollCounter % 4 !== 0) return;
       } else {
         backgroundPollCounter = 0;
+        if (!force && idleMs >= IDLE_PAUSE_MS) {
+          return;
+        }
+        if (!force && now - lastSyncAt < 15_000) {
+          return;
+        }
       }
 
+      lastSyncAt = now;
       fetch("/api/notifications")
         .then((r) => (r.ok ? r.json() : null))
         .then((data) => {
@@ -245,7 +262,17 @@ export function AppShell({
         .catch(() => {});
     };
 
-    const timer = setInterval(() => syncUnread(true), 30_000);
+    const onUserActivity = () => {
+      const now = Date.now();
+      const wasIdle = now - lastInteractionAt >= IDLE_PAUSE_MS;
+      if (now - lastInteractionAt < 5_000) return;
+      lastInteractionAt = now;
+      if (wasIdle && document.visibilityState === "visible" && now - lastSyncAt > 60_000) {
+        syncUnread(false, true);
+      }
+    };
+
+    const timer = setInterval(() => syncUnread(true), ACTIVE_POLL_MS);
     const onChatSync = (ev: Event) => {
       const detail = (ev as CustomEvent<{ unreadCount?: number }>).detail;
       if (typeof detail?.unreadCount === "number") {
@@ -255,20 +282,22 @@ export function AppShell({
           value: detail.unreadCount,
         });
       } else {
-        syncUnread(false);
+        syncUnread(false, true);
       }
     };
     const onReviewsSync = () => {
-      syncUnread(false);
+      syncUnread(false, true);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         hiddenSince = Date.now();
         return;
       }
-      // Khi quay lại tab: đồng bộ thông báo/badge ngay; nếu đi vắng >20s và không đang nhập liệu -> tự refresh server data
-      syncUnread(false);
-      if (hiddenSince && Date.now() - hiddenSince > 20_000) {
+      lastInteractionAt = Date.now();
+      // Khi quay lại tab: đồng bộ nhẹ badge/thông báo (có throttle 15s);
+      // chỉ tự router.refresh() khi rời tab > 3 phút và không đang nhập liệu.
+      syncUnread(false, false);
+      if (hiddenSince && Date.now() - hiddenSince > VISIBILITY_REFRESH_MS) {
         const activeTag = document.activeElement?.tagName?.toLowerCase();
         const isEditing =
           activeTag === "input" ||
@@ -284,12 +313,16 @@ export function AppShell({
 
     window.addEventListener("chat-unread-updated", onChatSync);
     window.addEventListener("reviews-count-updated", onReviewsSync);
+    window.addEventListener("pointerdown", onUserActivity, { passive: true });
+    window.addEventListener("keydown", onUserActivity, { passive: true });
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       active = false;
       clearInterval(timer);
       window.removeEventListener("chat-unread-updated", onChatSync);
       window.removeEventListener("reviews-count-updated", onReviewsSync);
+      window.removeEventListener("pointerdown", onUserActivity);
+      window.removeEventListener("keydown", onUserActivity);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [

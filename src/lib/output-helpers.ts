@@ -4,6 +4,7 @@ import {
   type MediaBriefItem,
 } from "@/lib/media-brief";
 import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import type { AssetLinkItem, TaskItem } from "@/types/crm";
 import type { TaskType } from "@/generated/prisma/client";
 
@@ -74,11 +75,7 @@ export function extractAssetPreviewImageUrl(rawUrl: string): string | null {
   const url = (rawUrl || "").trim();
   if (!url) return null;
 
-  if (
-    /^data:image\//i.test(url) ||
-    /^blob:/i.test(url) ||
-    /^\/api\/assets\//i.test(url)
-  ) {
+  if (isInlineUploadedMedia(url) || /^blob:/i.test(url)) {
     return url;
   }
   if (/\.(png|jpe?g|webp|gif|avif)(\?.*)?$/i.test(url)) return url;
@@ -105,7 +102,7 @@ export function extractAssetPreviewImageUrl(rawUrl: string): string | null {
 export function getAssetDomainLabel(rawUrl: string): string {
   const url = (rawUrl || "").trim();
   if (!url) return "Link";
-  if (/^data:image\//i.test(url) || /^\/api\/assets\//i.test(url)) {
+  if (isInlineUploadedMedia(url)) {
     return "Ảnh tải lên";
   }
   try {
@@ -203,7 +200,7 @@ function isBriefAssetPostVisual(
 ): boolean {
   if (asset.kind !== "BRIEF_REF") return false;
   if (asset.label === "Ảnh / Thành phẩm bài viết") return true;
-  if (/^data:image\//i.test(asset.url) || /^\/api\/assets\//i.test(asset.url)) {
+  if (isInlineUploadedMedia(asset.url)) {
     return true;
   }
   if (category === "CONTENT" && !isMediaOrder) return true;

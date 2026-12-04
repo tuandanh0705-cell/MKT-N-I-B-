@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import {
+  IMMUTABLE_PUBLIC_IMAGE_CACHE,
+  buildInlineImageResponse,
+} from "@/lib/inline-media-server";
 
-const DATA_IMAGE_RE = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=\s]+)$/;
 const ALLOWED_PUBLIC_KINDS = new Set(["DEMO", "FINAL", "PUBLISHED_LINK"]);
 
 /**
@@ -30,6 +33,7 @@ export async function GET(
       id: true,
       kind: true,
       url: true,
+      inlineData: true,
       task: {
         select: {
           code: true,
@@ -54,34 +58,8 @@ export async function GET(
     );
   }
 
-  const trimmed = asset.url.trim();
-  const match = trimmed.match(DATA_IMAGE_RE);
-  if (match) {
-    const mimeType = match[1].toLowerCase();
-    if (mimeType.includes("svg")) {
-      return NextResponse.json(
-        { error: "Định dạng ảnh không được hỗ trợ." },
-        { status: 415 }
-      );
-    }
-    const buffer = Buffer.from(match[2].replace(/\s+/g, ""), "base64");
-    return new NextResponse(buffer, {
-      status: 200,
-      headers: {
-        "Content-Type": mimeType,
-        "Content-Length": String(buffer.byteLength),
-        "Cache-Control": "public, max-age=3600",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
-  }
-
-  if (/^https?:\/\//i.test(trimmed)) {
-    return NextResponse.redirect(trimmed, 302);
-  }
-
-  return NextResponse.json(
-    { error: "Đường dẫn tệp demo không hợp lệ." },
-    { status: 404 }
+  return buildInlineImageResponse(
+    asset.inlineData || asset.url,
+    IMMUTABLE_PUBLIC_IMAGE_CACHE
   );
 }

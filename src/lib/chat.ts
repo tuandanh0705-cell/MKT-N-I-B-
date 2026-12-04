@@ -1,7 +1,11 @@
 import { prisma } from "@/lib/prisma";
 import { createNotification } from "@/lib/notifications";
 import { formatVnDateTime } from "@/lib/dates";
-import type { ChatRoomType, DepartmentScope } from "@/generated/prisma/client";
+import {
+  buildChatMessageAttachmentPath,
+  isDataImageUri,
+} from "@/lib/inline-media";
+import type { ChatRoomType, DepartmentScope, Prisma } from "@/generated/prisma/client";
 import type {
   ChatMessageItem,
   ChatMessageReplyPreview,
@@ -39,6 +43,41 @@ export interface RawChatUser {
   pirateCharacter: string | null;
   departmentScope: DepartmentScope;
 }
+
+/**
+ * Select gọn cho `ChatMessage` (loại bỏ hoàn toàn cột `inlineAttachmentData` nặng khỏi mọi truy vấn danh sách/chat).
+ */
+export const CHAT_LAST_MESSAGE_SELECT = {
+  id: true,
+  roomId: true,
+  senderId: true,
+  content: true,
+  isAnonymous: true,
+  anonymousAlias: true,
+  attachmentUrl: true,
+  forwardedFrom: true,
+  reminderJson: true,
+  isDeleted: true,
+  createdAt: true,
+  sender: { select: CHAT_USER_SELECT },
+} satisfies Prisma.ChatMessageSelect;
+
+export const CHAT_MESSAGE_SELECT = {
+  ...CHAT_LAST_MESSAGE_SELECT,
+  replyToId: true,
+  replyTo: {
+    select: {
+      id: true,
+      senderId: true,
+      content: true,
+      isAnonymous: true,
+      anonymousAlias: true,
+      attachmentUrl: true,
+      isDeleted: true,
+      sender: { select: { name: true } },
+    },
+  },
+} satisfies Prisma.ChatMessageSelect;
 
 export const CHAT_MESSAGE_INCLUDE = {
   sender: { select: CHAT_USER_SELECT },
@@ -152,10 +191,20 @@ export function serializeChatMessage(
         ? r.anonymousAlias || options?.fallbackAlias || ANONYMOUS_ALIASES[0]
         : r.sender.name,
       isAnonymous: replyEffectiveAnon,
-      attachmentUrl: r.isDeleted ? null : r.attachmentUrl,
+      attachmentUrl: r.isDeleted
+        ? null
+        : isDataImageUri(r.attachmentUrl)
+          ? buildChatMessageAttachmentPath(r.id)
+          : r.attachmentUrl,
       isDeleted: r.isDeleted,
     };
   }
+
+  const safeAttachmentUrl = msg.isDeleted
+    ? null
+    : isDataImageUri(msg.attachmentUrl)
+      ? buildChatMessageAttachmentPath(msg.id)
+      : msg.attachmentUrl;
 
   return {
     id: msg.id,
@@ -165,7 +214,7 @@ export function serializeChatMessage(
     anonymousAlias: effectiveAnonymous
       ? msg.anonymousAlias || options?.fallbackAlias || ANONYMOUS_ALIASES[0]
       : null,
-    attachmentUrl: msg.isDeleted ? null : msg.attachmentUrl,
+    attachmentUrl: safeAttachmentUrl,
     replyToId: msg.isDeleted ? null : msg.replyToId ?? null,
     replyTo,
     forwardedFrom: msg.isDeleted ? null : msg.forwardedFrom ?? null,
@@ -290,7 +339,7 @@ export async function findOrCreateAnonymousDirectRoom(
       messages: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        include: { sender: { select: CHAT_USER_SELECT } },
+        select: CHAT_LAST_MESSAGE_SELECT,
       },
     },
   });
@@ -309,7 +358,7 @@ export async function findOrCreateAnonymousDirectRoom(
           messages: {
             orderBy: { createdAt: "desc" },
             take: 1,
-            include: { sender: { select: CHAT_USER_SELECT } },
+            select: CHAT_LAST_MESSAGE_SELECT,
           },
         },
       });
@@ -344,7 +393,7 @@ export async function findOrCreateAnonymousDirectRoom(
       messages: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        include: { sender: { select: CHAT_USER_SELECT } },
+        select: CHAT_LAST_MESSAGE_SELECT,
       },
     },
   });
@@ -370,9 +419,14 @@ export async function migrateLegacyDirectAnonymousMessagesOnce(): Promise<void> 
           },
         },
         orderBy: { createdAt: "asc" },
-        include: {
+        select: {
+          id: true,
+          roomId: true,
+          senderId: true,
+          anonymousAlias: true,
+          createdAt: true,
           room: {
-            include: {
+            select: {
               participants: { select: { userId: true } },
             },
           },
@@ -611,9 +665,7 @@ export async function getUserChatRoomsWithMeta(
         messages: {
           orderBy: { createdAt: "desc" },
           take: 1,
-          include: {
-            sender: { select: CHAT_USER_SELECT },
-          },
+          select: CHAT_LAST_MESSAGE_SELECT,
         },
       },
     }),

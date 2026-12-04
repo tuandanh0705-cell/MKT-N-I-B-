@@ -12,7 +12,10 @@ export async function DELETE(
   }
 
   const { id } = await context.params;
-  const msg = await prisma.chatMessage.findUnique({ where: { id } });
+  const msg = await prisma.chatMessage.findUnique({
+    where: { id },
+    select: { id: true, senderId: true },
+  });
 
   if (!msg) {
     return NextResponse.json(
@@ -34,7 +37,9 @@ export async function DELETE(
       isDeleted: true,
       content: "[Tin nhắn đã thu hồi]",
       attachmentUrl: null,
+      inlineAttachmentData: null,
     },
+    select: { id: true },
   });
 
   return NextResponse.json({ ok: true });

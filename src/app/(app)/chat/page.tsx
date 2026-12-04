@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import {
-  CHAT_MESSAGE_INCLUDE,
+  CHAT_MESSAGE_SELECT,
   CHAT_REMINDER_INCLUDE,
   CHAT_USER_SELECT,
   getUserChatRoomsWithMeta,
@@ -45,7 +45,7 @@ export default async function ChatPage({
         where: { roomId: initialRoomId },
         orderBy: { createdAt: "desc" },
         take: 80,
-        include: CHAT_MESSAGE_INCLUDE,
+        select: CHAT_MESSAGE_SELECT,
       }),
       prisma.chatRoom.findUnique({
         where: { id: initialRoomId },

@@ -236,23 +236,30 @@ export function PublicOrderTrackingPanel({
     });
   }, []);
 
-  // Tải lịch sử Chat & Feedback + tự động đồng bộ tin nhắn mới từ Team MKT
+  // Tải lịch sử Chat & Feedback + tự động đồng bộ tin nhắn mới từ Team MKT (dừng khi tab ẩn / rảnh >10 phút)
   useEffect(() => {
     let active = true;
     let inFlight = false;
     let lastActivityAt = Date.now();
+    let lastVisibleSyncAt = 0;
     let timerId: ReturnType<typeof setTimeout> | null = null;
+    const IDLE_STOP_MS = 10 * 60_000;
 
     const getPollDelay = () => {
       const idleMs = Date.now() - lastActivityAt;
-      if (idleMs < 30_000) return 4000;
-      if (idleMs < 90_000) return 8000;
-      return 15_000;
+      if (idleMs < 30_000) return 5000;
+      if (idleMs < 120_000) return 12_000;
+      return 25_000;
     };
 
     const scheduleNext = () => {
       if (!active) return;
-      if (timerId) clearTimeout(timerId);
+      if (timerId) {
+        clearTimeout(timerId);
+        timerId = null;
+      }
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastActivityAt >= IDLE_STOP_MS) return;
       timerId = setTimeout(() => {
         void pollIncremental().finally(scheduleNext);
       }, getPollDelay());
@@ -327,10 +334,21 @@ export function PublicOrderTrackingPanel({
     void loadInitial().finally(scheduleNext);
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") {
-        lastActivityAt = Date.now();
-        void pollIncremental().finally(scheduleNext);
+      if (document.visibilityState !== "visible") {
+        if (timerId) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        return;
       }
+      const now = Date.now();
+      lastActivityAt = now;
+      if (now - lastVisibleSyncAt < 1500) {
+        scheduleNext();
+        return;
+      }
+      lastVisibleSyncAt = now;
+      void pollIncremental().finally(scheduleNext);
     };
 
     window.addEventListener("focus", onVisible);

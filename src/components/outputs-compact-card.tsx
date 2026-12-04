@@ -16,6 +16,7 @@ import {
   getTaskPrimaryVideoKind,
 } from "@/lib/media-brief";
 import { analyzeTaskOutputs, getAssetDomainLabel } from "@/lib/output-helpers";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import type { TaskItem } from "@/types/crm";
 
 interface OutputsCompactCardProps {
@@ -116,7 +117,7 @@ export function OutputsCompactCard({
 
         {/* Hàng 4: Link thành phẩm gọn 1 dòng */}
         {primaryAsset ? (
-          primaryAsset.url.startsWith("data:image/") ? (
+          isInlineUploadedMedia(primaryAsset.url) ? (
             <button
               type="button"
               onClick={onInspect}

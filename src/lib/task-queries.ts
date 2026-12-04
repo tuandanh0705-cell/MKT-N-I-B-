@@ -1,8 +1,14 @@
 import type { Prisma } from "@/generated/prisma/client";
+import {
+  buildAssetImagePath,
+  buildCommentAttachmentPath,
+  isDataImageUri,
+} from "@/lib/inline-media";
 
 /**
  * Prisma include dùng chung cho danh sách & thẻ công việc (Projects, Outputs, Media Orders, AI Check).
- * Tránh lặp lại hàng chục dòng `include` ở nhiều server component và API route.
+ * Tuyệt đối KHÔNG select các cột `inlineData` / `inlineAttachmentData` chứa Base64 nặng
+ * để tránh kéo hàng MB dữ liệu ảnh qua băng thông Neon trong mọi truy vấn danh sách.
  */
 export const TASK_ASSIGNEE_USER_SELECT = {
   id: true,
@@ -12,6 +18,47 @@ export const TASK_ASSIGNEE_USER_SELECT = {
   pirateCharacter: true,
   departmentScope: true,
 } satisfies Prisma.UserSelect;
+
+export const ASSET_LINK_LIGHT_SELECT = {
+  id: true,
+  taskId: true,
+  kind: true,
+  label: true,
+  url: true,
+  version: true,
+  sortOrder: true,
+  createdById: true,
+  createdAt: true,
+} satisfies Prisma.AssetLinkSelect;
+
+export const ASSET_LINK_DETAIL_SELECT = {
+  ...ASSET_LINK_LIGHT_SELECT,
+  createdBy: { select: { id: true, name: true } },
+} satisfies Prisma.AssetLinkSelect;
+
+export const TASK_COMMENT_AUTHOR_SELECT = {
+  id: true,
+  name: true,
+  role: true,
+  avatarColor: true,
+  pirateCharacter: true,
+} satisfies Prisma.UserSelect;
+
+export const TASK_COMMENT_LIGHT_SELECT = {
+  id: true,
+  taskId: true,
+  authorId: true,
+  content: true,
+  attachmentUrl: true,
+  qcFlagsJson: true,
+  isExternal: true,
+  externalAuthorName: true,
+  externalDepartment: true,
+  createdAt: true,
+  author: {
+    select: TASK_COMMENT_AUTHOR_SELECT,
+  },
+} satisfies Prisma.TaskCommentSelect;
 
 export const TASK_CARD_INCLUDE = {
   project: {
@@ -39,6 +86,7 @@ export const TASK_CARD_INCLUDE = {
   reviewer: { select: { id: true, name: true } },
   assets: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
+    select: ASSET_LINK_LIGHT_SELECT,
   },
   _count: { select: { comments: true } },
 } satisfies Prisma.TaskInclude;
@@ -51,17 +99,7 @@ export const TASK_WITH_RECENT_COMMENTS_INCLUDE = {
   comments: {
     orderBy: { createdAt: "desc" },
     take: 5,
-    include: {
-      author: {
-        select: {
-          id: true,
-          name: true,
-          role: true,
-          avatarColor: true,
-          pirateCharacter: true,
-        },
-      },
-    },
+    select: TASK_COMMENT_LIGHT_SELECT,
   },
 } satisfies Prisma.TaskInclude;
 
@@ -85,21 +123,11 @@ export const TASK_DETAIL_INCLUDE = {
   },
   assets: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
-    include: { createdBy: { select: { id: true, name: true } } },
+    select: ASSET_LINK_DETAIL_SELECT,
   },
   comments: {
     orderBy: { createdAt: "asc" },
-    include: {
-      author: {
-        select: {
-          id: true,
-          name: true,
-          role: true,
-          avatarColor: true,
-          pirateCharacter: true,
-        },
-      },
-    },
+    select: TASK_COMMENT_LIGHT_SELECT,
   },
   activityLogs: {
     orderBy: { createdAt: "desc" },
@@ -118,34 +146,90 @@ export const TASK_DETAIL_INCLUDE = {
 } satisfies Prisma.TaskInclude;
 
 /**
- * Rút gọn các `AssetLink` đang lưu ảnh dạng Base64 (`data:image/...`) thành URL nhị phân có cache
- * `/api/assets/[id]` trước khi trả xuống trình duyệt, giúp giảm hàng trăm KB payload JSON/SSR mỗi trang.
+ * Fallback an toàn: rút gọn `AssetLink` / `TaskComment` nếu vẫn còn bản ghi cũ chưa kịp migrate
+ * dạng `data:image/...` thành đường dẫn API có HTTP cache dài hạn.
  */
 export function rewriteInlineAssetUrl(assetId: string, url: string): string {
-  if (url && url.startsWith("data:image/")) {
-    return `/api/assets/${assetId}`;
+  if (isDataImageUri(url)) {
+    return buildAssetImagePath(assetId);
   }
   return url;
 }
 
+export function rewriteInlineCommentAttachmentUrl(
+  commentId: string,
+  attachmentUrl: string | null | undefined,
+  publicOrderCode?: string | null
+): string | null {
+  if (!attachmentUrl) return null;
+  if (isDataImageUri(attachmentUrl)) {
+    return buildCommentAttachmentPath(commentId, publicOrderCode);
+  }
+  if (
+    publicOrderCode &&
+    attachmentUrl.startsWith("/api/comments/") &&
+    !attachmentUrl.includes("code=")
+  ) {
+    return buildCommentAttachmentPath(commentId, publicOrderCode);
+  }
+  return attachmentUrl;
+}
+
 export function sanitizeTaskAssets<
-  T extends { assets?: Array<{ id: string; url: string }> },
+  T extends {
+    assets?: Array<{ id: string; url: string }>;
+    comments?: Array<{ id: string; attachmentUrl?: string | null }>;
+  },
 >(task: T): T {
-  if (!task.assets || task.assets.length === 0) return task;
   let changed = false;
-  const nextAssets = task.assets.map((a) => {
-    const rewritten = rewriteInlineAssetUrl(a.id, a.url);
-    if (rewritten !== a.url) {
+  let nextAssets = task.assets;
+  if (task.assets && task.assets.length > 0) {
+    let assetsChanged = false;
+    const mapped = task.assets.map((a) => {
+      const rewritten = rewriteInlineAssetUrl(a.id, a.url);
+      if (rewritten !== a.url) {
+        assetsChanged = true;
+        return { ...a, url: rewritten };
+      }
+      return a;
+    });
+    if (assetsChanged) {
+      nextAssets = mapped;
       changed = true;
-      return { ...a, url: rewritten };
     }
-    return a;
-  });
-  return changed ? { ...task, assets: nextAssets } : task;
+  }
+
+  let nextComments = task.comments;
+  if (task.comments && task.comments.length > 0) {
+    let commentsChanged = false;
+    const mapped = task.comments.map((c) => {
+      if (!c.attachmentUrl) return c;
+      const rewritten = rewriteInlineCommentAttachmentUrl(c.id, c.attachmentUrl);
+      if (rewritten !== c.attachmentUrl) {
+        commentsChanged = true;
+        return { ...c, attachmentUrl: rewritten };
+      }
+      return c;
+    });
+    if (commentsChanged) {
+      nextComments = mapped;
+      changed = true;
+    }
+  }
+
+  if (!changed) return task;
+  return {
+    ...task,
+    ...(nextAssets !== task.assets ? { assets: nextAssets } : {}),
+    ...(nextComments !== task.comments ? { comments: nextComments } : {}),
+  };
 }
 
 export function sanitizeTasksAssets<
-  T extends { assets?: Array<{ id: string; url: string }> },
+  T extends {
+    assets?: Array<{ id: string; url: string }>;
+    comments?: Array<{ id: string; attachmentUrl?: string | null }>;
+  },
 >(tasks: T[]): T[] {
   return tasks.map((t) => sanitizeTaskAssets(t));
 }

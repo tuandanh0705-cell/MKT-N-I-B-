@@ -4,11 +4,16 @@ import { getCurrentUser } from "@/lib/auth";
 import { createNotification } from "@/lib/notifications";
 import {
   ANONYMOUS_ALIASES,
-  CHAT_MESSAGE_INCLUDE,
+  CHAT_MESSAGE_SELECT,
   CHAT_USER_SELECT,
   serializeChatMessage,
   serializeChatRoomForViewer,
 } from "@/lib/chat";
+import {
+  buildChatMessageAttachmentPath,
+  isDataImageUri,
+} from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ChatMessageItem, ChatRoomSummary } from "@/types/crm";
 
@@ -233,6 +238,10 @@ export async function POST(request: Request) {
         ? (sourceMsg.reminderJson as Prisma.InputJsonValue)
         : undefined;
 
+    const sourceInlineData =
+      sourceMsg.inlineAttachmentData ||
+      (isDataImageUri(sourceMsg.attachmentUrl) ? sourceMsg.attachmentUrl : null);
+
     for (const targetRoom of targetRoomMap.values()) {
       const isAnonSenderInTarget =
         targetRoom.isAnonymousThread && targetRoom.createdById === user.id;
@@ -240,18 +249,23 @@ export async function POST(request: Request) {
         ? targetRoom.anonymousAlias || ANONYMOUS_ALIASES[0]
         : null;
 
+      const fwdInlineId = sourceInlineData ? generateInlineMediaId("msg") : undefined;
       const fwdMsg = await prisma.chatMessage.create({
         data: {
+          ...(fwdInlineId ? { id: fwdInlineId } : {}),
           roomId: targetRoom.id,
           senderId: user.id,
           content: sourceMsg.content,
-          attachmentUrl: sourceMsg.attachmentUrl,
+          attachmentUrl: fwdInlineId
+            ? buildChatMessageAttachmentPath(fwdInlineId)
+            : sourceMsg.attachmentUrl,
+          ...(sourceInlineData ? { inlineAttachmentData: sourceInlineData } : {}),
           forwardedFrom,
           reminderJson: reminderJsonData,
           isAnonymous: isAnonSenderInTarget,
           anonymousAlias: anonAliasInTarget,
         },
-        include: CHAT_MESSAGE_INCLUDE,
+        select: CHAT_MESSAGE_SELECT,
       });
 
       const createdForRoom = [fwdMsg];
@@ -266,7 +280,7 @@ export async function POST(request: Request) {
             isAnonymous: isAnonSenderInTarget,
             anonymousAlias: anonAliasInTarget,
           },
-          include: CHAT_MESSAGE_INCLUDE,
+          select: CHAT_MESSAGE_SELECT,
         });
         createdForRoom.push(noteMsg);
         latestCreatedAt = noteMsg.createdAt;

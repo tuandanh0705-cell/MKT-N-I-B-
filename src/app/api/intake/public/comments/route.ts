@@ -1,6 +1,12 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { createNotification } from "@/lib/notifications";
+import {
+  buildCommentAttachmentPath,
+  isDataImageUri,
+} from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
+import { rewriteInlineCommentAttachmentUrl } from "@/lib/task-queries";
 
 const COMMENT_RATE_WINDOW_MS = 10 * 60 * 1000;
 const COMMENT_RATE_MAX = 30;
@@ -41,13 +47,18 @@ function serializePublicComment(
       avatarColor: string;
     };
   },
+  taskCode: string,
   fallbackSenderName: string | null,
   fallbackDepartment: string | null
 ) {
   return {
     id: c.id,
     content: c.content,
-    attachmentUrl: c.attachmentUrl,
+    attachmentUrl: rewriteInlineCommentAttachmentUrl(
+      c.id,
+      c.attachmentUrl,
+      taskCode
+    ),
     isExternal: c.isExternal,
     authorName: c.isExternal
       ? c.externalAuthorName || fallbackSenderName || "Phòng ban đặt đơn"
@@ -129,6 +140,7 @@ export async function GET(request: Request) {
       comments: rows.map((c) =>
         serializePublicComment(
           c,
+          task.code,
           task.externalSenderName,
           task.externalDepartment
         )
@@ -238,21 +250,26 @@ export async function POST(request: Request) {
     const effectiveSender =
       rawSender || task.externalSenderName || "Phòng ban đặt đơn";
     const effectiveDepartment = task.externalDepartment || "Phòng ban ngoài";
-    const isDataImage = Boolean(
-      attachmentUrl && /^data:image\//i.test(attachmentUrl)
-    );
+    const isDataImage = isDataImageUri(attachmentUrl);
     const finalContent =
       content ||
       (isDataImage
         ? "🖼️ Đã gửi 1 ảnh minh họa feedback"
         : "📎 Đã gửi 1 liên kết tham khảo");
 
+    const inlineCommentId = isDataImage ? generateInlineMediaId("cmt") : undefined;
     const created = await prisma.taskComment.create({
       data: {
+        ...(inlineCommentId ? { id: inlineCommentId } : {}),
         taskId: task.id,
         authorId: task.requesterId,
         content: finalContent,
-        attachmentUrl,
+        attachmentUrl: inlineCommentId
+          ? buildCommentAttachmentPath(inlineCommentId)
+          : attachmentUrl,
+        ...(isDataImage && attachmentUrl
+          ? { inlineAttachmentData: attachmentUrl }
+          : {}),
         isExternal: true,
         externalAuthorName: effectiveSender,
         externalDepartment: effectiveDepartment,
@@ -335,6 +352,7 @@ export async function POST(request: Request) {
       {
         comment: serializePublicComment(
           created,
+          task.code,
           task.externalSenderName,
           task.externalDepartment
         ),

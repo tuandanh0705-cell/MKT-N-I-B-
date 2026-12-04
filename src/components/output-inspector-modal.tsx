@@ -25,6 +25,7 @@ import { useToast } from "@/components/toast-provider";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
 import { formatTaskAssigneesLabel, getTaskAssignees } from "@/lib/task-assignees";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import {
   OUTPUT_CATEGORY_META,
   analyzeTaskOutputs,
@@ -689,7 +690,7 @@ function OutputInspectorInner({
                         {ASSET_KIND_LABEL[activePreview.asset.kind] || activePreview.asset.kind}:{" "}
                         {activePreview.asset.label} (v{activePreview.asset.version})
                       </div>
-                      {activePreview.asset.url.startsWith("data:image/") ? (
+                      {isInlineUploadedMedia(activePreview.asset.url) ? (
                         <button
                           type="button"
                           onClick={() => setMediaLightboxIdx(selectedPreviewIdx)}

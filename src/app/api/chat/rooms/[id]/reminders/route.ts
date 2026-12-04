@@ -5,7 +5,7 @@ import { createNotification } from "@/lib/notifications";
 import { formatVnDateTime } from "@/lib/dates";
 import {
   ANONYMOUS_ALIASES,
-  CHAT_MESSAGE_INCLUDE,
+  CHAT_MESSAGE_SELECT,
   CHAT_REMINDER_INCLUDE,
   dispatchDueChatReminders,
   serializeChatMessage,
@@ -141,7 +141,7 @@ export async function POST(
           repeatRule,
         },
       },
-      include: CHAT_MESSAGE_INCLUDE,
+      select: CHAT_MESSAGE_SELECT,
     });
 
     await Promise.all([

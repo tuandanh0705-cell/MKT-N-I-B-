@@ -10,6 +10,8 @@ import { normalizeMediaBriefItems } from "@/lib/media-brief";
 import { taskRequiresLeaderApproval } from "@/lib/constants";
 import { TASK_DETAIL_INCLUDE, sanitizeTaskAssets } from "@/lib/task-queries";
 import { parseAssigneeIdsFromBody } from "@/lib/task-assignees";
+import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
 import type {
   ActivityAction,
   AssetKind,
@@ -316,7 +318,8 @@ export async function PATCH(
           ) {
             continue;
           }
-          if (cleanedUrl.startsWith("data:image/") && cleanedUrl.length > 650_000) {
+          const isInline = isDataImageUri(cleanedUrl);
+          if (isInline && cleanedUrl.length > 650_000) {
             continue;
           }
           const kind: AssetKind =
@@ -335,7 +338,7 @@ export async function PATCH(
 
           const defaultLabel =
             kind === "DEMO"
-              ? cleanedUrl.startsWith("data:image/")
+              ? isInline
                 ? `Ảnh Demo v${version}`
                 : `Link Demo v${version}`
               : kind === "FINAL"
@@ -344,16 +347,20 @@ export async function PATCH(
                   ? "Link bài đã đăng"
                   : "Brief / Tư liệu";
 
+          const inlineId = isInline ? generateInlineMediaId("ast") : undefined;
           await prisma.assetLink.create({
             data: {
+              ...(inlineId ? { id: inlineId } : {}),
               taskId: id,
               kind,
               label: item.label?.trim() || defaultLabel,
-              url: cleanedUrl,
+              url: inlineId ? buildAssetImagePath(inlineId) : cleanedUrl,
+              ...(isInline ? { inlineData: cleanedUrl } : {}),
               version,
               sortOrder: resolvedSortOrder,
               createdById: user.id,
             },
+            select: { id: true },
           });
           addedAssetsCount += 1;
         }

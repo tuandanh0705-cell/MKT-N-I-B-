@@ -27,6 +27,7 @@ import {
   normalizeMediaBriefItems,
 } from "@/lib/media-brief";
 import { canUserDeleteTask } from "@/lib/task-delete";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import {
   getTaskAssigneeIds,
 } from "@/lib/task-assignees";
@@ -417,7 +418,7 @@ export function MediaBriefRow({
             );
           })}
           {briefAsset &&
-            (briefAsset.url.startsWith("data:image/") ? (
+            (isInlineUploadedMedia(briefAsset.url) ? (
               <button
                 type="button"
                 onClick={() => onSelectTask(t.id)}
@@ -439,7 +440,7 @@ export function MediaBriefRow({
               </a>
             ))}
           {outputAsset &&
-            (outputAsset.url.startsWith("data:image/") ? (
+            (isInlineUploadedMedia(outputAsset.url) ? (
               <button
                 type="button"
                 onClick={() => onSelectTask(t.id)}

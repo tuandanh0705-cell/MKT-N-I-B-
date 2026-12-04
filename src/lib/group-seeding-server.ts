@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { rewriteInlineAssetUrl } from "@/lib/task-queries";
 import type {
   CommunityGroupHealthValue,
   CommunityGroupItem,
@@ -200,25 +201,27 @@ export async function loadProjectGroupSeedingBundle(
       const seenUrls = new Set<string>();
       const deliverables: GroupDispatchDeliverable[] = [];
       for (const a of d.task.assets) {
-        if (!a.url || seenUrls.has(a.url)) continue;
-        seenUrls.add(a.url);
+        const safeUrl = rewriteInlineAssetUrl(a.id, a.url);
+        if (!safeUrl || seenUrls.has(safeUrl)) continue;
+        seenUrls.add(safeUrl);
         deliverables.push({
           id: a.id,
           kind: a.kind,
           label: a.label,
-          url: a.url,
+          url: safeUrl,
           source: "POST_ASSET",
         });
       }
       for (const child of d.task.childTasks) {
         for (const a of child.assets) {
-          if (!a.url || seenUrls.has(a.url)) continue;
-          seenUrls.add(a.url);
+          const safeUrl = rewriteInlineAssetUrl(a.id, a.url);
+          if (!safeUrl || seenUrls.has(safeUrl)) continue;
+          seenUrls.add(safeUrl);
           deliverables.push({
             id: a.id,
             kind: a.kind,
             label: a.label || child.title,
-            url: a.url,
+            url: safeUrl,
             source: "MEDIA_ORDER",
           });
         }

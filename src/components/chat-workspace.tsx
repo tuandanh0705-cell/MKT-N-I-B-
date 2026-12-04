@@ -703,13 +703,23 @@ export function ChatWorkspace({
     };
 
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let lastFocusSyncAt = 0;
+    const CHAT_IDLE_STOP_MS = 10 * 60_000; // Dừng hẳn poll sau 10 phút không thao tác để Neon tự ngủ
 
     const scheduleNext = () => {
       if (!active) return;
-      if (timeoutId) clearTimeout(timeoutId);
-      // Adaptive polling: 2s khi đang nhắn/có tin mới -> tự giãn lên 5s sau 25s nhàn rỗi (tiết kiệm ~65% Neon compute)
+      if (timeoutId) {
+        clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      // Khi tab ẩn hoặc nhàn rỗi >= 10 phút -> dừng hẳn hẹn giờ, sẽ tự đánh thức khi quay lại/gõ phím
+      if (document.visibilityState !== "visible") return;
       const idleMs = Date.now() - lastActivityAt;
-      const delay = idleMs < 25_000 ? 2000 : 5000;
+      if (idleMs >= CHAT_IDLE_STOP_MS) return;
+
+      // Adaptive polling: 2.5s khi đang nhắn -> 6s sau 20s -> 15s sau 2 phút
+      const delay =
+        idleMs < 20_000 ? 2500 : idleMs < 120_000 ? 6000 : 15_000;
       timeoutId = setTimeout(async () => {
         await poll(false);
         scheduleNext();
@@ -717,27 +727,46 @@ export function ChatWorkspace({
     };
 
     const onFocusOrVisible = () => {
-      if (document.visibilityState === "visible") {
-        lastActivityAt = Date.now();
-        void poll(true).finally(() => scheduleNext());
+      if (document.visibilityState !== "visible") {
+        if (timeoutId) {
+          clearTimeout(timeoutId);
+          timeoutId = null;
+        }
+        return;
       }
+      const now = Date.now();
+      lastActivityAt = now;
+      // Tránh bắn đúp khi cả focus và visibilitychange cùng kích hoạt liên tiếp
+      if (now - lastFocusSyncAt < 1500) {
+        scheduleNext();
+        return;
+      }
+      lastFocusSyncAt = now;
+      void poll(true).finally(() => scheduleNext());
     };
 
-    const onUserTypingOrSending = () => {
-      lastActivityAt = Date.now();
+    const onUserInteraction = () => {
+      const now = Date.now();
+      const wasPaused = timeoutId === null && document.visibilityState === "visible";
+      lastActivityAt = now;
+      if (wasPaused) {
+        void poll(false).finally(() => scheduleNext());
+      }
     };
 
     scheduleNext();
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
-    window.addEventListener("keydown", onUserTypingOrSending, { passive: true });
+    window.addEventListener("keydown", onUserInteraction, { passive: true });
+    window.addEventListener("pointerdown", onUserInteraction, { passive: true });
 
     return () => {
       active = false;
       if (timeoutId) clearTimeout(timeoutId);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
-      window.removeEventListener("keydown", onUserTypingOrSending);
+      window.removeEventListener("keydown", onUserInteraction);
+      window.removeEventListener("pointerdown", onUserInteraction);
     };
   }, [
     broadcastTotalUnread,

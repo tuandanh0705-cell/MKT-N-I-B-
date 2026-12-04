@@ -1,4 +1,5 @@
 import type { ChatStickerItem } from "@/types/crm";
+import { isUploadedInlineImagePath } from "@/lib/inline-media";
 
 export const STICKER_CONTENT_PREFIX = "🎭 [Sticker] ";
 
@@ -19,6 +20,7 @@ export function isImageOrStickerAttachment(
   const trimmed = url.trim();
   return (
     isBuiltInStickerUrl(trimmed) ||
+    isUploadedInlineImagePath(trimmed) ||
     /^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed) ||
     /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(trimmed)
   );
