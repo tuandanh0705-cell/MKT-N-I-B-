@@ -9,6 +9,7 @@ import type { TaskItem } from "@/types/crm";
 export type ProjectChannelKey =
   | "FACEBOOK"
   | "TIKTOK"
+  | "GROUP_SEEDING"
   | "YOUTUBE"
   | "INSTAGRAM"
   | "THREADS"
@@ -17,6 +18,7 @@ export type ProjectChannelKey =
 export const ALL_PROJECT_CHANNELS: ProjectChannelKey[] = [
   "FACEBOOK",
   "TIKTOK",
+  "GROUP_SEEDING",
   "YOUTUBE",
   "INSTAGRAM",
   "THREADS",
@@ -62,6 +64,17 @@ export const PROJECT_CHANNEL_META: Record<
     badgeClass: "bg-slate-900 text-white border-slate-800",
     accentDot: "#111827",
     description: "Series ngắn, Kế hoạch tập & Kịch bản quay dựng 9 cột",
+  },
+  GROUP_SEEDING: {
+    key: "GROUP_SEEDING",
+    label: "Group & Seeding",
+    shortLabel: "Group & Seeding",
+    defaultPlatform: "Group",
+    activeBgClass:
+      "bg-gradient-to-r from-[#0284C7] to-[#0D9488] text-white border-[#0284C7] shadow-xs",
+    badgeClass: "bg-teal-50 text-teal-800 border-teal-200",
+    accentDot: "#0d9488",
+    description: "FB Group Admin, FB Seeding, Group Zalo & theo dõi đăng bài / cmt",
   },
   YOUTUBE: {
     key: "YOUTUBE",
@@ -395,6 +408,15 @@ export function resolveTaskChannelKey(
   const enabledSet = new Set(enabledChannels);
 
   if (p.includes("tiktok") && enabledSet.has("TIKTOK")) return "TIKTOK";
+  if (
+    (p.includes("group") ||
+      p.includes("nhóm") ||
+      p.includes("seeding") ||
+      p.includes("zalo")) &&
+    enabledSet.has("GROUP_SEEDING")
+  ) {
+    return "GROUP_SEEDING";
+  }
   if ((p.includes("youtube") || p.includes("yt")) && enabledSet.has("YOUTUBE")) {
     return "YOUTUBE";
   }

@@ -85,6 +85,8 @@ interface ContentCalendarRowProps {
   onInspectAiScore: (taskId: string) => void;
   onRequestMediaOrder: (task: TaskItem) => void;
   onRequireCaptionBeforeSubmit: (task: TaskItem) => void;
+  groupDispatchSummary?: { total: number; published: number } | null;
+  onDistributeToGroups?: (task: TaskItem) => void;
 }
 
 export function ContentCalendarRow({
@@ -125,6 +127,8 @@ export function ContentCalendarRow({
   onInspectAiScore,
   onRequestMediaOrder,
   onRequireCaptionBeforeSubmit,
+  groupDispatchSummary = null,
+  onDistributeToGroups,
 }: ContentCalendarRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -711,6 +715,21 @@ export function ContentCalendarRow({
             >
               <Check className="w-3 h-3" />
               Duyệt
+            </button>
+          )}
+
+          {onDistributeToGroups && (
+            <button
+              type="button"
+              data-testid={`content-row-distribute-groups-${t.id}`}
+              onClick={() => onDistributeToGroups(t)}
+              title="Phân phối bài viết này lên các Group FB / Zalo"
+              className="rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Send className="w-3 h-3" />
+              {groupDispatchSummary && groupDispatchSummary.total > 0
+                ? `Group (${groupDispatchSummary.published}/${groupDispatchSummary.total})`
+                : "Rải Group"}
             </button>
           )}
 

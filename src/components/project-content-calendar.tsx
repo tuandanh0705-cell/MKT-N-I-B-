@@ -61,6 +61,8 @@ export function ProjectContentCalendarPanel({
   onRequestMediaOrder,
   onAddProjectOption,
   onOpenOptionsModal,
+  groupDispatchStatsByTaskId,
+  onDistributeToGroups,
 }: {
   project: SimpleProject;
   tasks: TaskItem[];
@@ -87,6 +89,11 @@ export function ProjectContentCalendarPanel({
     newValue: string
   ) => Promise<boolean>;
   onOpenOptionsModal?: (tab: ProjectContentOptionKind) => void;
+  groupDispatchStatsByTaskId?: Record<
+    string,
+    { total: number; published: number }
+  >;
+  onDistributeToGroups?: (task: TaskItem) => void;
 }) {
   const { showToast } = useToast();
   const todayStr = getVnDateString();
@@ -1146,6 +1153,10 @@ export function ProjectContentCalendarPanel({
                   onOpenMediaOrder={(id) => onOpenTaskDrawer?.(id)}
                   onInspectAiScore={(id) => setInspectTaskId(id)}
                   onRequestMediaOrder={onRequestMediaOrder}
+                  groupDispatchSummary={
+                    groupDispatchStatsByTaskId?.[t.id] ?? null
+                  }
+                  onDistributeToGroups={onDistributeToGroups}
                   onRequireCaptionBeforeSubmit={(target) => {
                     onOpenEditor(target);
                     showToast(

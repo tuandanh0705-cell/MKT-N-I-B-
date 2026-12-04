@@ -10,7 +10,9 @@ import {
 } from "@/lib/permissions";
 import { getAnonymizedTeamCapacity } from "@/lib/capacity";
 import { getGeminiConfigStatus } from "@/lib/gemini-ai";
+import { loadProjectGroupSeedingBundle } from "@/lib/group-seeding-server";
 import { buildProjectChannelSuggestions } from "@/lib/platform-meta";
+import { getProjectEnabledChannels } from "@/lib/tiktok-plan";
 import {
   SIMPLE_PROJECT_SELECT,
   TASK_CARD_INCLUDE,
@@ -72,7 +74,21 @@ export default async function ProjectDetailPage({
     );
   }
 
-  const [rawTasks, archivedCount, allAccessibleProjects, users, capacity, fanpages, resources, aiConfig] =
+  const hasGroupSeedingChannel = getProjectEnabledChannels(
+    project.overviewJson
+  ).includes("GROUP_SEEDING");
+
+  const [
+    rawTasks,
+    archivedCount,
+    allAccessibleProjects,
+    users,
+    capacity,
+    fanpages,
+    resources,
+    aiConfig,
+    initialGroupSeedingBundle,
+  ] =
     await Promise.all([
       prisma.task.findMany({
         where: {
@@ -130,6 +146,9 @@ export default async function ProjectDetailPage({
         take: 40,
       }),
       getGeminiConfigStatus(),
+      hasGroupSeedingChannel
+        ? loadProjectGroupSeedingBundle(project.id)
+        : Promise.resolve(null),
     ]);
 
   const tasks = sanitizeTasksAssets(rawTasks);
@@ -153,6 +172,7 @@ export default async function ProjectDetailPage({
       currentUserId={user.id}
       currentUserRole={user.role}
       initialAiConfig={aiConfig}
+      initialGroupSeedingBundle={initialGroupSeedingBundle}
       initialTab={tab}
       initialTaskId={taskId}
       initialOpenChat={openChat === "1"}

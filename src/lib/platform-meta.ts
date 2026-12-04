@@ -37,7 +37,13 @@ export function normalizePlatformKind(platform?: string | null): PlatformKind {
   ) {
     return "WEB";
   }
-  if (lower.includes("group") || lower.includes("nhóm")) return "GROUP";
+  if (
+    lower.includes("group") ||
+    lower.includes("nhóm") ||
+    lower.includes("seeding")
+  ) {
+    return "GROUP";
+  }
   if (lower.includes("insta") || lower === "ig") return "INSTAGRAM";
   if (lower.includes("youtube") || lower === "yt") return "YOUTUBE";
   if (lower.includes("threads")) return "THREADS";
@@ -87,13 +93,13 @@ export function getPlatformChannelMeta(
     case "GROUP":
       return {
         kind,
-        displayLabel: "Group Facebook",
-        channelFieldLabel: "Group Facebook đăng bài",
+        displayLabel: "Group & Seeding",
+        channelFieldLabel: "Group / Nhóm đăng bài",
         channelShortLabel: "Group",
-        channelPlaceholder: "VD: Cộng đồng Review Meta Ecom...",
+        channelPlaceholder: "VD: Cộng đồng Chủ Shop, Nhóm Zalo F&B...",
         emptyChannelLabel: "Chưa chọn Group",
         suggestionBucket: "fanpages",
-        badgeClass: "bg-blue-50 text-blue-800 border-blue-200",
+        badgeClass: "bg-teal-50 text-teal-800 border-teal-200",
       };
     case "INSTAGRAM":
       return {

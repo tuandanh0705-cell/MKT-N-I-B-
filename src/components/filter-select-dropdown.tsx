@@ -14,6 +14,8 @@ interface FilterSelectDropdownProps {
   onChange: (value: string) => void;
   ariaLabel?: string;
   leadingIcon?: React.ReactNode;
+  wrapperClassName?: string;
+  compact?: boolean;
   buttonClassName?: string;
   chevronClassName?: string;
 }
@@ -24,6 +26,8 @@ export function FilterSelectDropdown({
   onChange,
   ariaLabel,
   leadingIcon,
+  wrapperClassName = "w-full",
+  compact = false,
   buttonClassName = "border-slate-200 bg-white text-slate-700 hover:border-slate-300",
   chevronClassName = "text-slate-400",
 }: FilterSelectDropdownProps) {
@@ -85,7 +89,7 @@ export function FilterSelectDropdown({
   }, [open, options.length]);
 
   return (
-    <div ref={rootRef} className="relative w-full">
+    <div ref={rootRef} className={`relative ${wrapperClassName}`}>
       <button
         ref={btnRef}
         type="button"
@@ -100,9 +104,13 @@ export function FilterSelectDropdown({
             setOpen(true);
           }
         }}
-        className={`w-full h-9 rounded-2xl border px-3 text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer transition focus:outline-none focus:ring-2 focus:ring-blue-200 shadow-sm ${buttonClassName}`}
+        className={`${
+          compact
+            ? "inline-flex items-center justify-between gap-1.5"
+            : "w-full h-9 rounded-2xl px-3 flex items-center justify-between gap-1.5"
+        } border text-xs font-semibold cursor-pointer transition focus:outline-none focus:ring-2 focus:ring-blue-200 shadow-2xs ${buttonClassName}`}
       >
-        <span className="inline-flex items-center gap-1 min-w-0">
+        <span className="inline-flex items-center gap-1.5 min-w-0">
           {leadingIcon}
           <span className="truncate">{selected?.label ?? ""}</span>
         </span>
@@ -121,7 +129,7 @@ export function FilterSelectDropdown({
             left: menuPos.left,
             minWidth: menuPos.width,
           }}
-          className="fixed z-50 max-h-64 overflow-y-auto rounded-[20px] clay-popover p-1.5 space-y-0.5 text-xs"
+          className="fixed z-[200] max-h-64 overflow-y-auto rounded-[20px] clay-popover p-1.5 space-y-0.5 text-xs"
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;

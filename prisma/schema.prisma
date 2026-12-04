@@ -197,6 +197,33 @@ enum BudgetStatus {
   REJECTED
 }
 
+enum CommunityGroupType {
+  FB_ADMIN
+  FB_SEEDING
+  ZALO
+}
+
+enum CommunityGroupHealth {
+  HEALTHY
+  WATCH
+  RESTRICTED
+  PAUSED
+}
+
+enum CommunityGroupRule {
+  OPEN
+  APPROVAL_REQUIRED
+  COMMENT_ONLY
+  ADMIN_ONLY
+}
+
+enum GroupDispatchStatus {
+  PENDING
+  WAITING_APPROVAL
+  PUBLISHED
+  REJECTED
+}
+
 model User {
   id               String          @id @default(cuid())
   email            String          @unique
@@ -252,8 +279,11 @@ model User {
   organizedMeetings      TeamMeeting[]            @relation("MeetingOrganizer")
   meetingInvites         TeamMeetingParticipant[]
   qcStandardDocs         QcStandardDoc[]          @relation("QcStandardUpdater")
-  authoredCourses        KnowledgeCourse[]        @relation("KnowledgeCourseAuthor")
+  authoredCourses        KnowledgeCourse[]         @relation("KnowledgeCourseAuthor")
   lessonProgresses       KnowledgeLessonProgress[] @relation("KnowledgeProgressUser")
+  managedGroups          CommunityGroup[]          @relation("CommunityGroupPic")
+  groupDispatches        GroupPostDispatch[]       @relation("GroupDispatchPic")
+  groupCommentLogs       GroupSeedingCommentLog[]  @relation("GroupCommentLogPic")
 }
 
 model Project {
@@ -288,8 +318,11 @@ model Project {
   equipmentBookings EquipmentBooking[]
   fanpages          FanpageChannel[]
   meetings          TeamMeeting[]
-  qcStandardDocs    QcStandardDoc[]
-  knowledgeCourses  KnowledgeCourse[]
+  qcStandardDocs        QcStandardDoc[]
+  knowledgeCourses      KnowledgeCourse[]
+  communityGroupLinks   ProjectCommunityGroup[]
+  groupPostDispatches   GroupPostDispatch[]
+  groupCommentLogs      GroupSeedingCommentLog[]
 }
 
 model ProjectMember {
@@ -382,9 +415,11 @@ model Task {
 
   assets       AssetLink[]
   assignees    TaskAssignee[]
-  comments     TaskComment[]
-  checkins     DailyCheckin[]
-  activityLogs ActivityLog[]
+  comments            TaskComment[]
+  checkins            DailyCheckin[]
+  activityLogs        ActivityLog[]
+  groupDispatches     GroupPostDispatch[]
+  groupCommentLogs    GroupSeedingCommentLog[]
 
   @@index([projectId, status])
   @@index([projectId, sortOrder])
@@ -936,4 +971,96 @@ model KnowledgeLessonProgress {
   @@unique([lessonId, userId])
   @@index([userId, status])
   @@index([courseId, userId])
+}
+
+model CommunityGroup {
+  id            String               @id @default(cuid())
+  name          String
+  url           String?
+  groupType     CommunityGroupType   @default(FB_SEEDING)
+  category      String?
+  memberCount   Int                  @default(0)
+  postingRule   CommunityGroupRule   @default(OPEN)
+  healthStatus  CommunityGroupHealth @default(HEALTHY)
+  targetCadence String?
+  ruleNote      String?
+  zaloGroupId   String?
+  picId         String?
+  lastPostedAt  DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  pic          User?                    @relation("CommunityGroupPic", fields: [picId], references: [id], onDelete: SetNull)
+  projectLinks ProjectCommunityGroup[]
+  dispatches   GroupPostDispatch[]
+  commentLogs  GroupSeedingCommentLog[]
+
+  @@index([groupType, healthStatus])
+  @@index([picId])
+}
+
+model ProjectCommunityGroup {
+  id        String   @id @default(cuid())
+  projectId String
+  groupId   String
+  createdAt DateTime @default(now())
+
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  group   CommunityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, groupId])
+  @@index([projectId])
+  @@index([groupId])
+}
+
+model GroupPostDispatch {
+  id            String              @id @default(cuid())
+  projectId     String
+  groupId       String
+  taskId        String?
+  customTitle   String?
+  customContent String?
+  status        GroupDispatchStatus @default(PENDING)
+  publishedUrl  String?
+  proofImageUrl String?
+  accountUsed   String?
+  scheduledAt   DateTime?
+  publishedAt   DateTime?
+  picId         String?
+  note          String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  group   CommunityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  task    Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  pic     User?          @relation("GroupDispatchPic", fields: [picId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, status])
+  @@index([projectId, taskId])
+  @@index([groupId, status])
+  @@index([picId, status])
+}
+
+model GroupSeedingCommentLog {
+  id            String   @id @default(cuid())
+  projectId     String
+  groupId       String
+  taskId        String?
+  commentCount  Int      @default(1)
+  targetPostUrl String?
+  accountUsed   String?
+  note          String?
+  loggedDate    String
+  picId         String?
+  createdAt     DateTime @default(now())
+
+  project Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  group   CommunityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  task    Task?          @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  pic     User?          @relation("GroupCommentLogPic", fields: [picId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, loggedDate])
+  @@index([groupId, loggedDate])
+  @@index([picId, loggedDate])
 }

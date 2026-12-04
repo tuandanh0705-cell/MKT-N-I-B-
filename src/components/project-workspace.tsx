@@ -19,6 +19,7 @@ import {
   PenLine,
   Link2,
   ExternalLink,
+  Table2,
 } from "lucide-react";
 import { CreateTaskModal } from "@/components/create-task-modal";
 import {
@@ -47,7 +48,9 @@ import {
   TikTokEpisodeModal,
   type TikTokEpisodePrefill,
 } from "@/components/tiktok-episode-modal";
+import { GroupSeedingMatrixPanel } from "@/components/group-seeding-matrix-panel";
 import { useToast } from "@/components/toast-provider";
+import type { GroupSeedingBundle } from "@/lib/group-seeding";
 import {
   getProjectContentOptions,
   normalizeContentMatrix,
@@ -82,6 +85,8 @@ export type ProjectViewTab =
   | "CONTENT_CALENDAR"
   | "TIKTOK_SERIES"
   | "TIKTOK_SCRIPTS"
+  | "GROUP_DIRECTORY"
+  | "GROUP_DISPATCH"
   | "CALENDAR"
   | "MEDIA_BRIEF";
 
@@ -97,6 +102,7 @@ interface ProjectWorkspaceProps {
   currentUserId: string;
   currentUserRole: UserRole;
   initialAiConfig?: GeminiConfigInfo;
+  initialGroupSeedingBundle?: GroupSeedingBundle | null;
   initialTab?: string;
   initialTaskId?: string;
   initialOpenChat?: boolean;
@@ -108,9 +114,18 @@ const VALID_TABS: ProjectViewTab[] = [
   "CONTENT_CALENDAR",
   "TIKTOK_SERIES",
   "TIKTOK_SCRIPTS",
+  "GROUP_DIRECTORY",
+  "GROUP_DISPATCH",
   "CALENDAR",
   "MEDIA_BRIEF",
 ];
+
+const EMPTY_GROUP_BUNDLE: GroupSeedingBundle = {
+  projectGroups: [],
+  sharedGroups: [],
+  dispatches: [],
+  commentLogs: [],
+};
 
 export function ProjectWorkspace({
   project: initialProject,
@@ -129,6 +144,7 @@ export function ProjectWorkspace({
     maskedKey: null,
     model: "gemini-3.8-flash",
   },
+  initialGroupSeedingBundle = null,
   initialTab,
   initialTaskId,
   initialOpenChat = false,
@@ -183,6 +199,12 @@ export function ProjectWorkspace({
     if (normalizedTab === "TIKTOK_SERIES" || normalizedTab === "TIKTOK_SCRIPTS") {
       return "TIKTOK";
     }
+    if (
+      normalizedTab === "GROUP_DIRECTORY" ||
+      normalizedTab === "GROUP_DISPATCH"
+    ) {
+      return "GROUP_SEEDING";
+    }
     if (initialMatchedTask) {
       return resolveTaskChannelKey(
         initialMatchedTask.platform,
@@ -208,6 +230,46 @@ export function ProjectWorkspace({
   const [tiktokCreatePrefill, setTiktokCreatePrefill] =
     useState<TikTokEpisodePrefill | null>(null);
   const [openScriptSheetIds, setOpenScriptSheetIds] = useState<string[]>([]);
+
+  // Dữ liệu nền tảng Group & Seeding (Kho Group + Phân phối bài + Nhật ký cmt)
+  const [groupBundle, setGroupBundle] = useState<GroupSeedingBundle>(
+    initialGroupSeedingBundle ?? EMPTY_GROUP_BUNDLE
+  );
+  const [groupBundleLoaded, setGroupBundleLoaded] = useState<boolean>(
+    Boolean(initialGroupSeedingBundle)
+  );
+  const [groupRefreshTick, setGroupRefreshTick] = useState(0);
+
+  const hasGroupSeedingEnabled = enabledChannels.includes("GROUP_SEEDING");
+
+  useEffect(() => {
+    if (!hasGroupSeedingEnabled && effectiveChannel !== "GROUP_SEEDING") return;
+    if (groupBundleLoaded && groupRefreshTick === 0) return;
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch(`/api/projects/${project.id}/groups`);
+        if (!res.ok) return;
+        const data = (await res.json()) as GroupSeedingBundle;
+        if (active) {
+          setGroupBundle(data);
+          setGroupBundleLoaded(true);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [
+    project.id,
+    hasGroupSeedingEnabled,
+    effectiveChannel,
+    groupBundleLoaded,
+    groupRefreshTick,
+  ]);
 
   useEffect(() => {
     if (!channelMenuOpen && !moreMenuOpen) return;
@@ -365,6 +427,7 @@ export function ProjectWorkspace({
     const counts: Record<ProjectChannelKey, number> = {
       FACEBOOK: 0,
       TIKTOK: 0,
+      GROUP_SEEDING: 0,
       YOUTUBE: 0,
       INSTAGRAM: 0,
       THREADS: 0,
@@ -376,6 +439,47 @@ export function ProjectWorkspace({
     }
     return counts;
   }, [allContentTasks, enabledChannels]);
+
+  const groupSeedingContentTasks = useMemo(
+    () =>
+      allContentTasks.filter((t) =>
+        isTaskInChannel(t, "GROUP_SEEDING", enabledChannels)
+      ),
+    [allContentTasks, enabledChannels]
+  );
+
+  const groupSummary = useMemo(() => {
+    let fbAdminCount = 0;
+    let fbSeedingCount = 0;
+    let zaloCount = 0;
+    for (const g of groupBundle.projectGroups) {
+      if (g.groupType === "FB_ADMIN") fbAdminCount += 1;
+      else if (g.groupType === "FB_SEEDING") fbSeedingCount += 1;
+      else if (g.groupType === "ZALO") zaloCount += 1;
+    }
+    let publishedDispatches = 0;
+    let waitingDispatches = 0;
+    let pendingDispatches = 0;
+    for (const d of groupBundle.dispatches) {
+      if (d.status === "PUBLISHED") publishedDispatches += 1;
+      else if (d.status === "WAITING_APPROVAL") waitingDispatches += 1;
+      else if (d.status === "PENDING") pendingDispatches += 1;
+    }
+    const totalComments = groupBundle.commentLogs.reduce(
+      (acc, c) => acc + c.commentCount,
+      0
+    );
+    return {
+      totalGroups: groupBundle.projectGroups.length,
+      fbAdminCount,
+      fbSeedingCount,
+      zaloCount,
+      publishedDispatches,
+      waitingDispatches,
+      pendingDispatches,
+      totalComments,
+    };
+  }, [groupBundle]);
 
   const tiktokContentTasks = useMemo(
     () =>
@@ -418,10 +522,28 @@ export function ProjectWorkspace({
   function handleSwitchChannel(nextChannel: ProjectChannelKey) {
     setActiveChannel(nextChannel);
     if (nextChannel === "TIKTOK") {
-      if (viewMode === "MATRIX") setViewMode("TIKTOK_SERIES");
+      if (
+        viewMode === "MATRIX" ||
+        viewMode === "GROUP_DIRECTORY" ||
+        viewMode === "GROUP_DISPATCH"
+      ) {
+        setViewMode("TIKTOK_SERIES");
+      }
+    } else if (nextChannel === "GROUP_SEEDING") {
+      if (viewMode === "TIKTOK_SERIES") setViewMode("MATRIX");
+      if (
+        viewMode === "TIKTOK_SCRIPTS" ||
+        viewMode === "CONTENT_CALENDAR" ||
+        viewMode === "GROUP_DIRECTORY"
+      ) {
+        setViewMode("GROUP_DISPATCH");
+      }
     } else {
       if (viewMode === "TIKTOK_SERIES") setViewMode("MATRIX");
       if (viewMode === "TIKTOK_SCRIPTS") setViewMode("CONTENT_CALENDAR");
+      if (viewMode === "GROUP_DIRECTORY" || viewMode === "GROUP_DISPATCH") {
+        setViewMode("OVERVIEW");
+      }
     }
   }
 
@@ -487,6 +609,9 @@ export function ProjectWorkspace({
     setTasks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     if (updated.archivedAt) {
       setArchiveSyncTick((c) => c + 1);
+    }
+    if (hasGroupSeedingEnabled) {
+      setGroupRefreshTick((c) => c + 1);
     }
   }
 
@@ -1111,6 +1236,37 @@ export function ProjectWorkspace({
                   Kịch bản chi tiết
                 </button>
               </>
+            ) : effectiveChannel === "GROUP_SEEDING" ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="project-tab-matrix"
+                  onClick={() => setViewMode("MATRIX")}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer transition ${
+                    viewMode === "MATRIX"
+                      ? "clay-nav-active font-extrabold"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  Matrix Content
+                </button>
+                <button
+                  type="button"
+                  data-testid="project-tab-group-matrix"
+                  onClick={() => setViewMode("GROUP_DISPATCH")}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold shrink-0 whitespace-nowrap cursor-pointer transition ${
+                    viewMode === "GROUP_DISPATCH" ||
+                    viewMode === "GROUP_DIRECTORY" ||
+                    viewMode === "CONTENT_CALENDAR"
+                      ? "clay-nav-active font-extrabold"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Table2 className="w-3.5 h-3.5" />
+                  Bảng Đăng Group ({groupBundle.projectGroups.length})
+                </button>
+              </>
             ) : (
               <>
                 <button
@@ -1254,6 +1410,9 @@ export function ProjectWorkspace({
           activeChannel={effectiveChannel}
           enabledChannels={enabledChannels}
           tiktokSeriesCount={tiktokSeriesList.length}
+          groupSummary={
+            effectiveChannel === "GROUP_SEEDING" ? groupSummary : undefined
+          }
           onProjectUpdated={(updated) =>
             setProject((prev) => ({ ...prev, ...updated }))
           }
@@ -1383,6 +1542,47 @@ export function ProjectWorkspace({
         />
       )}
 
+      {/* View Group & Seeding Tab 3 (Siêu gọn 1 màn hình): Bảng Đăng Group */}
+      {effectiveChannel === "GROUP_SEEDING" &&
+        (viewMode === "GROUP_DISPATCH" ||
+          viewMode === "GROUP_DIRECTORY" ||
+          viewMode === "CONTENT_CALENDAR") && (
+          <GroupSeedingMatrixPanel
+            projectId={project.id}
+            groups={groupBundle.projectGroups}
+            sharedGroups={groupBundle.sharedGroups}
+            posts={groupSeedingContentTasks}
+            allProjectTasks={tasks}
+            dispatches={groupBundle.dispatches}
+            commentLogs={groupBundle.commentLogs}
+            users={users}
+            currentUserId={currentUserId}
+            loading={!groupBundleLoaded}
+            onBundleChange={(next) => {
+              setGroupBundle(next);
+              setGroupBundleLoaded(true);
+            }}
+            onOpenCreatePost={() => {
+              setContentEditorTask(null);
+              setContentEditorPrefill({
+                platform: PROJECT_CHANNEL_META.GROUP_SEEDING.defaultPlatform,
+              });
+              setContentEditorOpen(true);
+            }}
+            onOpenPostEditor={(tid) => {
+              const found = tasks.find((t) => t.id === tid);
+              if (found) {
+                setContentEditorTask(found);
+                setContentEditorPrefill(null);
+                setContentEditorOpen(true);
+              }
+            }}
+            onTaskCreated={(newTask) => {
+              setTasks((prev) => [newTask, ...prev]);
+            }}
+          />
+        )}
+
       {/* View 4: Matrix Content (Facebook & các nền tảng khác) */}
       {effectiveChannel !== "TIKTOK" && viewMode === "MATRIX" && (
         <ProjectContentMatrixPanel
@@ -1410,8 +1610,10 @@ export function ProjectWorkspace({
         />
       )}
 
-      {/* View 4B: Nội dung chi tiết (Facebook & các nền tảng khác) */}
-      {effectiveChannel !== "TIKTOK" && viewMode === "CONTENT_CALENDAR" && (
+      {/* View 4B: Nội dung chi tiết (Facebook & các nền tảng khác — riêng Group & Seeding gộp thẳng vào Bảng Đăng Group) */}
+      {effectiveChannel !== "TIKTOK" &&
+        effectiveChannel !== "GROUP_SEEDING" &&
+        viewMode === "CONTENT_CALENDAR" && (
         <ProjectContentCalendarPanel
           project={project}
           tasks={activeChannelTasksForCalendar}

@@ -39,6 +39,7 @@ export function ProjectContentOverviewPanel({
   activeChannel = "FACEBOOK",
   enabledChannels = DEFAULT_ENABLED_CHANNELS,
   tiktokSeriesCount = 0,
+  groupSummary,
   onProjectUpdated,
   onOpenOptionsModal,
 }: {
@@ -48,9 +49,25 @@ export function ProjectContentOverviewPanel({
   activeChannel?: ProjectChannelKey;
   enabledChannels?: ProjectChannelKey[];
   tiktokSeriesCount?: number;
+  groupSummary?: {
+    totalGroups: number;
+    fbAdminCount: number;
+    fbSeedingCount: number;
+    zaloCount: number;
+    publishedDispatches: number;
+    waitingDispatches: number;
+    pendingDispatches: number;
+    totalComments: number;
+  };
   onProjectUpdated: (updated: Partial<SimpleProject>) => void;
   onJumpTab?: (
-    tab: "MATRIX" | "CONTENT_CALENDAR" | "TIKTOK_SERIES" | "TIKTOK_SCRIPTS"
+    tab:
+      | "MATRIX"
+      | "CONTENT_CALENDAR"
+      | "TIKTOK_SERIES"
+      | "TIKTOK_SCRIPTS"
+      | "GROUP_DIRECTORY"
+      | "GROUP_DISPATCH"
   ) => void;
   onNewPost?: () => void;
   onOpenOptionsModal?: (tab: ProjectContentOptionKind) => void;
@@ -65,6 +82,7 @@ export function ProjectContentOverviewPanel({
   const channelMeta = PROJECT_CHANNEL_META[activeChannel];
   const isTikTok = activeChannel === "TIKTOK";
   const isFacebook = activeChannel === "FACEBOOK";
+  const isGroupSeeding = activeChannel === "GROUP_SEEDING";
 
   const [editingCore, setEditingCore] = useState(false);
   const [savingCore, setSavingCore] = useState(false);
@@ -231,32 +249,67 @@ export function ProjectContentOverviewPanel({
               Series:{" "}
               <strong className="text-violet-700 font-black">{tiktokSeriesCount}</strong>
             </span>
+          ) : isGroupSeeding && groupSummary ? (
+            <>
+              <span className="text-slate-500">
+                Kho Group:{" "}
+                <strong className="text-teal-700 font-black">
+                  {groupSummary.totalGroups}
+                </strong>
+                <span className="text-[11px] text-slate-400 ml-1">
+                  ({groupSummary.fbAdminCount} Admin · {groupSummary.fbSeedingCount}{" "}
+                  Seeding · {groupSummary.zaloCount} Zalo)
+                </span>
+              </span>
+              <span className="text-slate-500">
+                Lượt đã lên / Chờ duyệt:{" "}
+                <strong className="text-emerald-700 font-black">
+                  {groupSummary.publishedDispatches}
+                </strong>{" "}
+                /{" "}
+                <strong className="text-amber-700 font-black">
+                  {groupSummary.waitingDispatches}
+                </strong>
+              </span>
+              <span className="text-slate-500">
+                Cmt Seeding:{" "}
+                <strong className="text-violet-700 font-black">
+                  {groupSummary.totalComments}
+                </strong>
+              </span>
+            </>
           ) : (
             <span className="text-slate-500">
               Đang làm:{" "}
               <strong className="text-sky-700 font-black">{draftCount}</strong>
             </span>
           )}
-          <span className="text-slate-500">
-            Chờ duyệt:{" "}
-            <strong className="text-violet-700 font-black">{waitingCount}</strong>
-          </span>
-          <span className="text-slate-500">
-            Đã duyệt / Air:{" "}
-            <strong className="text-emerald-700 font-black">
-              {approvedCount} / {airedCount}
-            </strong>
-          </span>
+          {!isGroupSeeding && (
+            <>
+              <span className="text-slate-500">
+                Chờ duyệt:{" "}
+                <strong className="text-violet-700 font-black">{waitingCount}</strong>
+              </span>
+              <span className="text-slate-500">
+                Đã duyệt / Air:{" "}
+                <strong className="text-emerald-700 font-black">
+                  {approvedCount} / {airedCount}
+                </strong>
+              </span>
+            </>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold text-amber-900 bg-amber-50 border border-amber-200/80 rounded-lg px-2.5 py-1">
-          {isTikTok ? (
+          {isTikTok || isGroupSeeding ? (
             <>
               <span>
                 Mục tiêu:{" "}
                 <strong>
                   {savedChannelStrategy.weeklyTarget ||
-                    `${project.weeklyVideoTarget || 0} clip/tuần`}
+                    (isTikTok
+                      ? `${project.weeklyVideoTarget || 0} clip/tuần`
+                      : `${project.weeklySocialTarget || 0} lượt phủ group/tuần`)}
                 </strong>
               </span>
               {savedChannelStrategy.postingSchedule && (
@@ -361,7 +414,9 @@ export function ProjectContentOverviewPanel({
                   <label className="block font-bold text-slate-700 mb-1">
                     {isTikTok
                       ? "1. Định vị kênh TikTok & Mục tiêu tăng trưởng"
-                      : `1. Định vị kênh ${channelMeta.label}`}
+                      : isGroupSeeding
+                        ? "1. Mục tiêu phủ Group & Cộng đồng"
+                        : `1. Định vị kênh ${channelMeta.label}`}
                   </label>
                   <textarea
                     rows={3}
@@ -372,7 +427,11 @@ export function ProjectContentOverviewPanel({
                         channelPositioning: e.target.value,
                       }))
                     }
-                    placeholder="VD: Kênh chia sẻ thực chiến lên sàn cho chủ xưởng & mẹ bỉm, kéo inbox tư vấn và gắn giỏ..."
+                    placeholder={
+                      isGroupSeeding
+                        ? "VD: Nuôi nhóm Admin 28K TV giữ tương tác đều + phủ 40 group Seeding & 15 nhóm Zalo kéo inbox tư vấn..."
+                        : "VD: Kênh chia sẻ thực chiến lên sàn cho chủ xưởng & mẹ bỉm, kéo inbox tư vấn và gắn giỏ..."
+                    }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -380,7 +439,9 @@ export function ProjectContentOverviewPanel({
                   <label className="block font-bold text-slate-700 mb-1">
                     {isTikTok
                       ? "2. Hình tượng VJ / Host & Phong cách nói"
-                      : "2. Giọng điệu / Người dẫn nội dung"}
+                      : isGroupSeeding
+                        ? "2. Giọng văn Seeding & Vai nhập vai"
+                        : "2. Giọng điệu / Người dẫn nội dung"}
                   </label>
                   <textarea
                     rows={3}
@@ -391,7 +452,11 @@ export function ProjectContentOverviewPanel({
                         vjPersona: e.target.value,
                       }))
                     }
-                    placeholder="VD: VJ nữ 25–30 tuổi, giọng dứt khoát, gần gũi, mặc trang phục gọn gàng theo bối cảnh xưởng/nhà..."
+                    placeholder={
+                      isGroupSeeding
+                        ? "VD: Giọng chủ shop / người dùng thật chia sẻ trải nghiệm, không bán hàng lộ liễu; Zalo ngắn gọn vào thẳng lợi ích..."
+                        : "VD: VJ nữ 25–30 tuổi, giọng dứt khoát, gần gũi, mặc trang phục gọn gàng theo bối cảnh xưởng/nhà..."
+                    }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -399,7 +464,9 @@ export function ProjectContentOverviewPanel({
                   <label className="block font-bold text-slate-700 mb-1">
                     {isTikTok
                       ? "3. Nhịp dựng, Thời lượng & Style Video"
-                      : "3. Format & Quy cách hình ảnh / Video"}
+                      : isGroupSeeding
+                        ? "3. Quy cách bài đăng FB Group & Zalo"
+                        : "3. Format & Quy cách hình ảnh / Video"}
                   </label>
                   <textarea
                     rows={2}
@@ -410,13 +477,19 @@ export function ProjectContentOverviewPanel({
                         editingStyle: e.target.value,
                       }))
                     }
-                    placeholder="VD: 45–60s, Hook 3s cắt jump-cut nhanh, sub chữ to giữa khung an toàn, nhạc nền nhẹ..."
+                    placeholder={
+                      isGroupSeeding
+                        ? "VD: FB ưu tiên ảnh chụp thật / infographic ngắn + chèn link ở comment; Zalo 1 ảnh vuông + 4 dòng ngắn gọn..."
+                        : "VD: 45–60s, Hook 3s cắt jump-cut nhanh, sub chữ to giữa khung an toàn, nhạc nền nhẹ..."
+                    }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block font-bold text-slate-700 mb-1">
-                    4. Lưu ý kiểm chứng / Chính sách nền tảng
+                    {isGroupSeeding
+                      ? "4. Luật tránh spam & kiểm duyệt Group"
+                      : "4. Lưu ý kiểm chứng / Chính sách nền tảng"}
                   </label>
                   <textarea
                     rows={2}
@@ -424,7 +497,11 @@ export function ProjectContentOverviewPanel({
                     onChange={(e) =>
                       setChannelForm((p) => ({ ...p, notes: e.target.value }))
                     }
-                    placeholder="VD: Không nhắc từ cấm TikTok, che logo đối thủ, ghi rõ nguồn số liệu..."
+                    placeholder={
+                      isGroupSeeding
+                        ? "VD: Đổi câu mở bài mỗi 3–5 group FB, cách nhau 5 phút/lượt, không gắn link trực tiếp ở group kiểm duyệt gắt..."
+                        : "VD: Không nhắc từ cấm TikTok, che logo đối thủ, ghi rõ nguồn số liệu..."
+                    }
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 focus:border-blue-500 focus:outline-none"
                   />
                 </div>
@@ -525,22 +602,36 @@ export function ProjectContentOverviewPanel({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               {[
                 {
-                  title: isTikTok ? "🎬 Định vị kênh TikTok" : "🎯 Định vị kênh",
+                  title: isTikTok
+                    ? "🎬 Định vị kênh TikTok"
+                    : isGroupSeeding
+                      ? "🎯 Mục tiêu phủ Group"
+                      : "🎯 Định vị kênh",
                   value: savedChannelStrategy.channelPositioning,
                   accent: "bg-slate-50 border-slate-200",
                 },
                 {
-                  title: isTikTok ? "🎤 Hình tượng VJ / Host" : "🗣️ Giọng điệu",
+                  title: isTikTok
+                    ? "🎤 Hình tượng VJ / Host"
+                    : isGroupSeeding
+                      ? "🗣️ Giọng văn Seeding"
+                      : "🗣️ Giọng điệu",
                   value: savedChannelStrategy.vjPersona,
                   accent: "bg-violet-50/60 border-violet-200",
                 },
                 {
-                  title: isTikTok ? "✂️ Nhịp dựng & Thời lượng" : "📐 Quy cách",
+                  title: isTikTok
+                    ? "✂️ Nhịp dựng & Thời lượng"
+                    : isGroupSeeding
+                      ? "📐 Quy cách FB & Zalo"
+                      : "📐 Quy cách",
                   value: savedChannelStrategy.editingStyle,
                   accent: "bg-sky-50/60 border-sky-200",
                 },
                 {
-                  title: "✅ Lưu ý kiểm chứng / Chính sách",
+                  title: isGroupSeeding
+                    ? "🛡️ Luật tránh spam & kiểm duyệt"
+                    : "✅ Lưu ý kiểm chứng / Chính sách",
                   value: savedChannelStrategy.notes,
                   accent: "bg-emerald-50/60 border-emerald-200",
                 },
