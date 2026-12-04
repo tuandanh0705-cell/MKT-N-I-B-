@@ -443,7 +443,17 @@ export async function PATCH(request: Request) {
             : { ...idea, route: nextRoute, format: nextFormat };
         });
         if (matrixChanged) {
-          data.contentMatrixJson = { ...matrix, ideas: nextIdeas };
+          const existingRawObj =
+            existingProjMatrix.contentMatrixJson &&
+            typeof existingProjMatrix.contentMatrixJson === "object" &&
+            !Array.isArray(existingProjMatrix.contentMatrixJson)
+              ? (existingProjMatrix.contentMatrixJson as Record<string, unknown>)
+              : {};
+          data.contentMatrixJson = {
+            ...existingRawObj,
+            ...matrix,
+            ideas: nextIdeas,
+          };
         }
       }
     }

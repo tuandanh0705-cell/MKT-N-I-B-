@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowRightCircle,
   Check,
@@ -8,11 +8,13 @@ import {
   Layers,
   Plus,
   Settings2,
+  Sheet,
   Trash2,
   X,
 } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { CustomizableOptionSelect } from "@/components/customizable-option-select";
+import { MatrixSheetEditor } from "@/components/matrix-sheet-editor";
 import {
   getContentRouteMeta,
   getContentStatusDisplay,
@@ -25,6 +27,10 @@ import {
   type ContentMatrixIdea,
   type ProjectContentOptionKind,
 } from "@/lib/content-plan";
+import {
+  normalizeMatrixSheetWorkbook,
+  type MatrixSheetWorkbook,
+} from "@/lib/matrix-sheet";
 import { useToast } from "@/components/toast-provider";
 import {
   PROJECT_CHANNEL_META,
@@ -102,6 +108,90 @@ export function ProjectContentMatrixPanel({
     );
   }
   const [saving, setSaving] = useState(false);
+  const [matrixMode, setMatrixMode] = useState<"SHEET" | "CARDS">("SHEET");
+
+  const channelRawJson = useMemo(
+    () => extractChannelMatrixRaw(project.contentMatrixJson, activeChannel),
+    [project.contentMatrixJson, activeChannel]
+  );
+
+  const { workbook: sheetWorkbook } = useMemo(
+    () =>
+      normalizeMatrixSheetWorkbook(
+        channelRawJson,
+        activeChannel === "GROUP_SEEDING" ? "GROUP_SEEDING" : "BRAND_CONTENT"
+      ),
+    [channelRawJson, activeChannel]
+  );
+
+  async function persistSheetWorkbook(
+    nextWorkbook: MatrixSheetWorkbook,
+    toastMsg?: string
+  ): Promise<boolean> {
+    setSaving(true);
+    try {
+      let matrixPatch: Record<string, unknown>;
+      if (activeChannel === "FACEBOOK") {
+        matrixPatch = {
+          sheetWorkbook: nextWorkbook,
+        };
+      } else {
+        const existingObj =
+          project.contentMatrixJson &&
+          typeof project.contentMatrixJson === "object" &&
+          !Array.isArray(project.contentMatrixJson)
+            ? (project.contentMatrixJson as Record<string, unknown>)
+            : {};
+        const existingChannelMatrices =
+          existingObj.channelMatrices &&
+          typeof existingObj.channelMatrices === "object" &&
+          !Array.isArray(existingObj.channelMatrices)
+            ? (existingObj.channelMatrices as Record<string, unknown>)
+            : {};
+        const existingChannelData =
+          existingChannelMatrices[activeChannel] &&
+          typeof existingChannelMatrices[activeChannel] === "object" &&
+          !Array.isArray(existingChannelMatrices[activeChannel])
+            ? (existingChannelMatrices[activeChannel] as Record<string, unknown>)
+            : {};
+        matrixPatch = {
+          channelMatrices: {
+            ...existingChannelMatrices,
+            [activeChannel]: {
+              ...existingChannelData,
+              sheetWorkbook: nextWorkbook,
+            },
+          },
+        };
+      }
+
+      const res = await fetch("/api/projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: project.id,
+          contentMatrixJson: matrixPatch,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(
+          data.error ||
+            `Không lưu được bảng Matrix Content (${PROJECT_CHANNEL_META[activeChannel].shortLabel}).`,
+          "error"
+        );
+        return false;
+      }
+      onProjectUpdated({ contentMatrixJson: data.project.contentMatrixJson });
+      if (toastMsg) showToast(toastMsg);
+      return true;
+    } catch {
+      showToast("Lỗi mạng khi lưu bảng Matrix Content.", "error");
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  }
 
   // Thêm Topic mới
   const [addingTopic, setAddingTopic] = useState(false);
@@ -157,10 +247,19 @@ export function ProjectContentMatrixPanel({
           !Array.isArray(existingObj.channelMatrices)
             ? (existingObj.channelMatrices as Record<string, unknown>)
             : {};
+        const existingChannelData =
+          existingChannelMatrices[activeChannel] &&
+          typeof existingChannelMatrices[activeChannel] === "object" &&
+          !Array.isArray(existingChannelMatrices[activeChannel])
+            ? (existingChannelMatrices[activeChannel] as Record<string, unknown>)
+            : {};
         matrixPatch = {
           channelMatrices: {
             ...existingChannelMatrices,
-            [activeChannel]: nextMatrix,
+            [activeChannel]: {
+              ...existingChannelData,
+              ...nextMatrix,
+            },
           },
         };
       }
@@ -302,18 +401,48 @@ export function ProjectContentMatrixPanel({
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Header Matrix Content */}
-      <div className="bg-white rounded-2xl border-2 border-emerald-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-emerald-700" />
-          <h2 className="text-base font-extrabold text-slate-900">
-            Matrix Content ({matrix.ideas.length} idea • {matrix.topics.length} Topic)
-          </h2>
+      <div className="bg-white rounded-2xl border-2 border-emerald-200/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <Sheet className="w-4 h-4 text-emerald-700" />
+            <h2 className="text-base font-extrabold text-slate-900">
+              Matrix Content
+            </h2>
+          </div>
+
+          {/* Chuyển đổi nhanh chế độ Bảng Sheet (mặc định) ↔ Thẻ Idea 7 tầng */}
+          <div className="inline-flex items-center rounded-xl bg-slate-100 p-0.5 border border-slate-200 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setMatrixMode("SHEET")}
+              className={`rounded-lg px-2.5 py-1 inline-flex items-center gap-1 transition cursor-pointer ${
+                matrixMode === "SHEET"
+                  ? "bg-white text-emerald-800 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Sheet className="w-3 h-3" />
+              Bảng Sheet tùy chỉnh
+            </button>
+            <button
+              type="button"
+              onClick={() => setMatrixMode("CARDS")}
+              className={`rounded-lg px-2.5 py-1 inline-flex items-center gap-1 transition cursor-pointer ${
+                matrixMode === "CARDS"
+                  ? "bg-white text-emerald-800 shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Layers className="w-3 h-3" />
+              Thẻ Idea mẫu{matrix.ideas.length > 0 ? ` (${matrix.ideas.length})` : ""}
+            </button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {addingTopic ? (
+          {matrixMode === "CARDS" && addingTopic ? (
             <form onSubmit={handleAddTopic} className="flex items-center gap-1.5">
               <input
                 type="text"
@@ -344,25 +473,46 @@ export function ProjectContentMatrixPanel({
                 <button
                   type="button"
                   onClick={() => onOpenOptionsModal("ROUTES")}
-                  className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 px-3 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Settings2 className="w-3.5 h-3.5" />
                   Tùy chỉnh Option
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => setAddingTopic(true)}
-                className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                Thêm Topic
-              </button>
+              {matrixMode === "CARDS" && (
+                <button
+                  type="button"
+                  onClick={() => setAddingTopic(true)}
+                  className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-3.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Thêm Topic
+                </button>
+              )}
             </div>
           )}
         </div>
       </div>
 
+      {matrixMode === "SHEET" ? (
+        <MatrixSheetEditor
+          key={matrixSourceKey}
+          workbook={sheetWorkbook}
+          saving={saving}
+          tasks={tasks}
+          onSaveWorkbook={persistSheetWorkbook}
+          onCreatePostFromCell={(prefill) =>
+            onCreatePostFromIdea({
+              title: prefill.title,
+              topic: prefill.topic,
+              format: projectOptions.formats[0] || "Ảnh",
+              matrixIdeaId: prefill.matrixIdeaId,
+            })
+          }
+          onOpenExistingPost={onOpenExistingPost}
+        />
+      ) : (
+      <>
       {/* Bảng Matrix Brand Content (7 Tầng Độ Sâu x Nhiều Topic) */}
       <div className="bg-white rounded-2xl border-2 border-emerald-700/30 overflow-x-auto shadow-sm">
         <table className="w-full border-collapse text-xs min-w-[920px]">
@@ -760,6 +910,8 @@ export function ProjectContentMatrixPanel({
           }
         }}
       />
+      </>
+      )}
     </div>
   );
 }
