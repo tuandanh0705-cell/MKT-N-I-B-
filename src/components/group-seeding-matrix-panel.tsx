@@ -1535,7 +1535,7 @@ export function GroupSeedingMatrixPanel({
                                         title={d.customContent}
                                         className="rounded-md bg-violet-50 text-violet-700 border border-violet-200 px-1 py-0.5 text-[9.5px] font-extrabold cursor-pointer"
                                       >
-                                        ✏️ Mở bài
+                                        ✏️ Customize
                                       </button>
                                     )}
 
@@ -1661,7 +1661,7 @@ export function GroupSeedingMatrixPanel({
                     data-testid="quick-cmt-note-input"
                     value={quickCmtNote}
                     onChange={(e) => setQuickCmtNote(e.target.value)}
-                    placeholder="Ghi chú / link (tùy chọn)..."
+                    placeholder="Nhập nội dung comment..."
                     className="flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 focus:border-violet-500 focus:outline-none"
                   />
                   <button
