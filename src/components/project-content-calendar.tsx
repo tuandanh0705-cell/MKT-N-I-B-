@@ -63,6 +63,8 @@ export function ProjectContentCalendarPanel({
   onOpenOptionsModal,
   groupDispatchStatsByTaskId,
   onDistributeToGroups,
+  onForwardToGroup,
+  onOpenPullFromProjects,
 }: {
   project: SimpleProject;
   tasks: TaskItem[];
@@ -94,6 +96,8 @@ export function ProjectContentCalendarPanel({
     { total: number; published: number }
   >;
   onDistributeToGroups?: (task: TaskItem) => void;
+  onForwardToGroup?: (task: TaskItem) => void;
+  onOpenPullFromProjects?: () => void;
 }) {
   const { showToast } = useToast();
   const todayStr = getVnDateString();
@@ -687,6 +691,7 @@ export function ProjectContentCalendarPanel({
         onToggleQuickAdd={() => setQuickOpen((v) => !v)}
         onOpenNewEditor={() => onOpenEditor(null)}
         onOpenOptionsModal={onOpenOptionsModal}
+        onOpenPullFromProjects={onOpenPullFromProjects}
       />
 
       {/* Chế độ xem Thẻ gọn trên Mobile (không phải vuốt ngang 11 cột) */}
@@ -1157,6 +1162,7 @@ export function ProjectContentCalendarPanel({
                     groupDispatchStatsByTaskId?.[t.id] ?? null
                   }
                   onDistributeToGroups={onDistributeToGroups}
+                  onForwardToGroup={onForwardToGroup}
                   onRequireCaptionBeforeSubmit={(target) => {
                     onOpenEditor(target);
                     showToast(

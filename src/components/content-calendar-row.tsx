@@ -8,6 +8,7 @@ import {
   Clock,
   ExternalLink,
   EyeOff,
+  Forward,
   GripVertical,
   PenLine,
   Send,
@@ -88,6 +89,7 @@ interface ContentCalendarRowProps {
   onRequireCaptionBeforeSubmit: (task: TaskItem) => void;
   groupDispatchSummary?: { total: number; published: number } | null;
   onDistributeToGroups?: (task: TaskItem) => void;
+  onForwardToGroup?: (task: TaskItem) => void;
 }
 
 export function ContentCalendarRow({
@@ -130,6 +132,7 @@ export function ContentCalendarRow({
   onRequireCaptionBeforeSubmit,
   groupDispatchSummary = null,
   onDistributeToGroups,
+  onForwardToGroup,
 }: ContentCalendarRowProps) {
   const rowRef = useRef<HTMLTableRowElement | null>(null);
 
@@ -379,6 +382,14 @@ export function ContentCalendarRow({
         </div>
         <div className="mt-1 flex flex-wrap items-center gap-1">
           <span className="font-mono text-[10px] text-slate-400">{t.code}</span>
+          {t.sourceTask && (
+            <span
+              title={`Chuyển tiếp từ ${t.sourceTask.project?.name || "dự án gốc"} (${t.sourceTask.code}): ${t.sourceTask.title}`}
+              className="rounded bg-teal-50 border border-teal-200 text-teal-800 px-1.5 py-0.5 text-[10px] font-bold truncate max-w-[165px]"
+            >
+              ↪ {t.sourceTask.project?.name || t.sourceTask.code}
+            </span>
+          )}
           {t.contentPillar && (
             <span className="rounded bg-emerald-50 border border-emerald-200 text-emerald-800 px-1.5 py-0.5 text-[10px] truncate max-w-[130px]">
               {t.contentPillar}
@@ -731,6 +742,19 @@ export function ContentCalendarRow({
               {groupDispatchSummary && groupDispatchSummary.total > 0
                 ? `Group (${groupDispatchSummary.published}/${groupDispatchSummary.total})`
                 : "Rải Group"}
+            </button>
+          )}
+
+          {onForwardToGroup && (
+            <button
+              type="button"
+              data-testid={`content-row-forward-group-${t.id}`}
+              onClick={() => onForwardToGroup(t)}
+              title="Chuyển tiếp bài này sang Group & Seeding của dự án này hoặc dự án khác"
+              className="rounded-lg border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Forward className="w-3 h-3" />
+              Sang Group
             </button>
           )}
 

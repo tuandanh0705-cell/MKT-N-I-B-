@@ -113,3 +113,19 @@ export async function canAccessTask(
 
   return Boolean(found);
 }
+
+/**
+ * Trả về danh sách projectId user được quyền thấy.
+ * Trả về `null` nếu là LEADER (được thấy toàn bộ dự án đang hoạt động).
+ */
+export async function getAccessibleProjectIds(
+  user: Pick<AuthUser, "id" | "role">
+): Promise<string[] | null> {
+  if (user.role === "LEADER") return null;
+
+  const rows = await prisma.project.findMany({
+    where: buildProjectVisibilityWhere(user),
+    select: { id: true },
+  });
+  return rows.map((r) => r.id);
+}

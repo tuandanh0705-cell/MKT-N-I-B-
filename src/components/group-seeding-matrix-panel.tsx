@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ClipboardPaste,
   Copy,
+  Download,
   ExternalLink,
   FolderPlus,
   Image as ImageIcon,
@@ -70,6 +71,7 @@ interface GroupSeedingMatrixPanelProps {
   onOpenCreatePost: () => void;
   onOpenPostEditor: (taskId: string) => void;
   onTaskCreated: (task: TaskItem) => void;
+  onOpenPullFromProjects?: () => void;
 }
 
 export function GroupSeedingMatrixPanel({
@@ -87,6 +89,7 @@ export function GroupSeedingMatrixPanel({
   onOpenCreatePost,
   onOpenPostEditor,
   onTaskCreated,
+  onOpenPullFromProjects,
 }: GroupSeedingMatrixPanelProps) {
   const { showToast } = useToast();
 
@@ -240,6 +243,9 @@ export function GroupSeedingMatrixPanel({
             ? p.createdAt
             : p.createdAt.toISOString(),
         deliverables,
+        sourceLabel: p.sourceTask
+          ? p.sourceTask.project?.name || p.sourceTask.code
+          : null,
       });
     }
 
@@ -842,6 +848,19 @@ export function GroupSeedingMatrixPanel({
               )}
             </div>
 
+            {onOpenPullFromProjects && (
+              <button
+                type="button"
+                data-testid="matrix-pull-posts-btn"
+                onClick={onOpenPullFromProjects}
+                title="Lấy bài viết từ dự án khác (hoặc Fanpage cùng dự án) vào Group & Seeding"
+                className="clay-pill rounded-2xl px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-50 border border-teal-200 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-teal-600" />
+                Lấy bài
+              </button>
+            )}
+
             <button
               type="button"
               data-testid="matrix-new-post-btn"
@@ -1090,6 +1109,16 @@ export function GroupSeedingMatrixPanel({
                               {pubCount}/{filteredGroups.length}
                             </span>
                           </div>
+
+                          {col.sourceLabel && (
+                            <div
+                              className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 px-2 py-0.5 text-[10px] font-bold max-w-full truncate"
+                              title={`Chuyển tiếp từ: ${col.sourceLabel}`}
+                            >
+                              <span className="shrink-0">↪</span>
+                              <span className="truncate">{col.sourceLabel}</span>
+                            </div>
+                          )}
 
                           <div className="flex items-center justify-between gap-1.5 text-[10.5px]">
                             <div className="flex items-center gap-1">

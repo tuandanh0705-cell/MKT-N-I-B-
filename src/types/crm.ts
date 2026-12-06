@@ -166,6 +166,14 @@ export interface TaskItem {
     status: TaskStatus;
     project?: { slug: string };
   } | null;
+  sourceTaskId?: string | null;
+  sourceTask?: {
+    id: string;
+    code: string;
+    title: string;
+    platform?: string;
+    project?: { id: string; slug: string; name: string; color: string };
+  } | null;
   lastAiQcJson?: unknown;
   lastAiQcAt?: string | Date | null;
   deletedAt?: string | Date | null;

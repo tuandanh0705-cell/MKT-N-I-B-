@@ -7,6 +7,7 @@ import {
   Check,
   ChevronDown,
   ClipboardPaste,
+  Download,
   EyeOff,
   ListChecks,
   PenLine,
@@ -64,6 +65,7 @@ interface ContentCalendarToolbarProps {
   onToggleQuickAdd: () => void;
   onOpenNewEditor: () => void;
   onOpenOptionsModal?: (tab: ProjectContentOptionKind) => void;
+  onOpenPullFromProjects?: () => void;
 }
 
 export function ContentCalendarToolbar({
@@ -108,6 +110,7 @@ export function ContentCalendarToolbar({
   onToggleQuickAdd,
   onOpenNewEditor,
   onOpenOptionsModal,
+  onOpenPullFromProjects,
 }: ContentCalendarToolbarProps) {
   const [modeMenuOpen, setModeMenuOpen] = useState(false);
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(
@@ -192,6 +195,18 @@ export function ContentCalendarToolbar({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {onOpenPullFromProjects && (
+            <button
+              type="button"
+              data-testid="content-toolbar-pull-group-btn"
+              onClick={onOpenPullFromProjects}
+              title="Lấy bài viết từ dự án khác hoặc Fanpage sang Group & Seeding"
+              className="rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-800 px-3 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Lấy bài dự án khác
+            </button>
+          )}
           {onOpenOptionsModal && (
             <button
               type="button"

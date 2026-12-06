@@ -46,6 +46,7 @@ export interface MatrixPostColumn {
   scheduledPublishAt: string | null;
   createdAt: string;
   deliverables: GroupDispatchDeliverable[];
+  sourceLabel?: string | null;
 }
 
 interface GroupMatrixCellDrawerProps {
@@ -375,6 +376,14 @@ export function GroupMatrixCellDrawer({
                     </span>
                   )}
                   <span className="truncate max-w-[260px]">{column.title}</span>
+                  {column.sourceLabel && (
+                    <span
+                      className="rounded-full bg-teal-50 border border-teal-200 text-teal-800 px-2 py-0.5 text-[10px] font-bold shrink-0"
+                      title={`Chuyển tiếp từ: ${column.sourceLabel}`}
+                    >
+                      ↪ {column.sourceLabel}
+                    </span>
+                  )}
                   {column.taskId && onOpenPostEditor && (
                     <button
                       type="button"

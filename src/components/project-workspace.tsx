@@ -49,6 +49,10 @@ import {
   type TikTokEpisodePrefill,
 } from "@/components/tiktok-episode-modal";
 import { GroupSeedingMatrixPanel } from "@/components/group-seeding-matrix-panel";
+import {
+  PushPostToGroupModal,
+  PullPostsToGroupModal,
+} from "@/components/forward-to-group-modal";
 import { useToast } from "@/components/toast-provider";
 import type { GroupSeedingBundle } from "@/lib/group-seeding";
 import {
@@ -239,6 +243,8 @@ export function ProjectWorkspace({
     Boolean(initialGroupSeedingBundle)
   );
   const [groupRefreshTick, setGroupRefreshTick] = useState(0);
+  const [pushToGroupTask, setPushToGroupTask] = useState<TaskItem | null>(null);
+  const [pullToGroupOpen, setPullToGroupOpen] = useState(false);
 
   const hasGroupSeedingEnabled = enabledChannels.includes("GROUP_SEEDING");
 
@@ -1586,6 +1592,7 @@ export function ProjectWorkspace({
             onTaskCreated={(newTask) => {
               setTasks((prev) => [newTask, ...prev]);
             }}
+            onOpenPullFromProjects={() => setPullToGroupOpen(true)}
           />
         )}
 
@@ -1675,6 +1682,12 @@ export function ProjectWorkspace({
           }}
           onAddProjectOption={handleAppendProjectOption}
           onOpenOptionsModal={(tab) => setOptionsModalTab(tab)}
+          onForwardToGroup={(targetTask) => setPushToGroupTask(targetTask)}
+          onOpenPullFromProjects={
+            effectiveChannel === "GROUP_SEEDING"
+              ? () => setPullToGroupOpen(true)
+              : undefined
+          }
         />
       )}
 
@@ -1754,6 +1767,7 @@ export function ProjectWorkspace({
         onAddProjectOption={handleAppendProjectOption}
         onOpenOptionsModal={(tab) => setOptionsModalTab(tab)}
         optionRenameBatch={optionRenameBatch}
+        onForwardToGroup={(targetTask) => setPushToGroupTask(targetTask)}
         onSaved={handleContentPostSaved}
       />
 
@@ -1844,6 +1858,71 @@ export function ProjectWorkspace({
         onDuplicated={(dup) => {
           if (dup.project.id === project.id) {
             setTasks((prev) => [dup, ...prev]);
+          }
+        }}
+      />
+
+      <PushPostToGroupModal
+        open={Boolean(pushToGroupTask)}
+        onClose={() => setPushToGroupTask(null)}
+        sourceTask={pushToGroupTask}
+        currentProjectId={project.id}
+        projects={allAccessibleProjects}
+        onForwarded={({ createdTasks, enabledGroupChannelProjectIds }) => {
+          const localCreated = createdTasks.filter(
+            (c) => c.project.id === project.id
+          );
+          if (localCreated.length > 0) {
+            setTasks((prev) => {
+              const existing = new Set(prev.map((t) => t.id));
+              const fresh = localCreated.filter((c) => !existing.has(c.id));
+              return fresh.length > 0 ? [...fresh, ...prev] : prev;
+            });
+            setGroupRefreshTick((n) => n + 1);
+          }
+          if (enabledGroupChannelProjectIds.includes(project.id)) {
+            setProject((prev) => {
+              const prevObj =
+                prev.overviewJson &&
+                typeof prev.overviewJson === "object" &&
+                !Array.isArray(prev.overviewJson)
+                  ? (prev.overviewJson as Record<string, unknown>)
+                  : {};
+              const nextChannels = Array.from(
+                new Set([
+                  ...getProjectEnabledChannels(prev.overviewJson),
+                  "GROUP_SEEDING",
+                ])
+              );
+              return {
+                ...prev,
+                overviewJson: {
+                  ...prevObj,
+                  enabledChannels: nextChannels,
+                },
+              };
+            });
+          }
+        }}
+      />
+
+      <PullPostsToGroupModal
+        open={pullToGroupOpen}
+        onClose={() => setPullToGroupOpen(false)}
+        targetProject={{
+          id: project.id,
+          name: project.name,
+          color: project.color,
+        }}
+        projects={allAccessibleProjects}
+        onImported={(createdTasks) => {
+          if (createdTasks.length > 0) {
+            setTasks((prev) => {
+              const existing = new Set(prev.map((t) => t.id));
+              const fresh = createdTasks.filter((c) => !existing.has(c.id));
+              return fresh.length > 0 ? [...fresh, ...prev] : prev;
+            });
+            setGroupRefreshTick((n) => n + 1);
           }
         }}
       />

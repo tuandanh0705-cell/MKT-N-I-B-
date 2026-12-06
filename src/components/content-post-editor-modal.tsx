@@ -7,6 +7,7 @@ import {
   Copy,
   ExternalLink,
   Eye,
+  Forward,
   Hash,
   Link2,
   MessageSquare,
@@ -100,6 +101,7 @@ interface ContentPostEditorModalProps {
   ) => Promise<boolean>;
   onOpenOptionsModal?: (tab: ProjectContentOptionKind) => void;
   optionRenameBatch?: { id: number; renames: AppliedOptionRename[] } | null;
+  onForwardToGroup?: (task: TaskItem) => void;
   onSaved: (task: TaskItem, matrixIdeaId?: string | null) => void;
 }
 
@@ -128,6 +130,7 @@ function ContentPostEditorInner({
   onAddProjectOption,
   onOpenOptionsModal,
   optionRenameBatch,
+  onForwardToGroup,
   onSaved,
 }: ContentPostEditorModalProps) {
   const { showToast } = useToast();
@@ -732,14 +735,37 @@ function ContentPostEditorInner({
                 Matrix: {topic}
               </span>
             )}
+            {task?.sourceTask && (
+              <span
+                className="rounded-full bg-teal-50 border border-teal-200 text-teal-800 px-2.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1"
+                title={`Chuyển tiếp từ bài gốc ${task.sourceTask.code} — ${task.sourceTask.title}`}
+              >
+                <Forward className="w-3 h-3 text-teal-600" />
+                Từ {task.sourceTask.project?.name || "dự án khác"} ({task.sourceTask.code})
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 rounded-full bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900 shadow-sm cursor-pointer transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            {task && onForwardToGroup && (
+              <button
+                type="button"
+                data-testid="editor-forward-group-btn"
+                onClick={() => onForwardToGroup(task)}
+                title="Chuyển tiếp bài viết này sang Group & Seeding của dự án khác (hoặc cùng dự án)"
+                className="rounded-full bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition"
+              >
+                <Forward className="w-3.5 h-3.5 text-teal-600" />
+                Sang Group
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-2 rounded-full bg-white/80 hover:bg-white text-slate-600 hover:text-slate-900 shadow-sm cursor-pointer transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
         </div>
 
         {/* Thân Studio 2 Cột */}

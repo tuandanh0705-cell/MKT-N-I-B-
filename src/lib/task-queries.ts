@@ -84,6 +84,15 @@ export const TASK_CARD_INCLUDE = {
     },
   },
   reviewer: { select: { id: true, name: true } },
+  sourceTask: {
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      platform: true,
+      project: { select: { id: true, slug: true, name: true, color: true } },
+    },
+  },
   assets: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
     select: ASSET_LINK_LIGHT_SELECT,
@@ -121,6 +130,7 @@ export const TASK_DETAIL_INCLUDE = {
       project: { select: { slug: true } },
     },
   },
+  sourceTask: TASK_CARD_INCLUDE.sourceTask,
   assets: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
     select: ASSET_LINK_DETAIL_SELECT,
