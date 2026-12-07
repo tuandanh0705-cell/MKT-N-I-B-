@@ -115,6 +115,27 @@ export async function canAccessTask(
 }
 
 /**
+ * Kiểm tra quyền đọc tệp đính kèm (`AssetLink`) gắn trên `taskId`.
+ * Ngoài quyền xem trực tiếp task đó, nhân sự được giao đơn con (vd: đơn Order Media)
+ * cũng được phép xem ảnh demo / tư liệu tham khảo đính trên bài viết gốc (`parentTask`).
+ */
+export async function canReadTaskAsset(
+  user: AuthUser,
+  taskId: string
+): Promise<boolean> {
+  if (await canAccessTask(user, taskId)) return true;
+
+  const childAllowed = await prisma.task.findFirst({
+    where: {
+      AND: [{ parentTaskId: taskId }, buildTaskVisibilityWhere(user)],
+    },
+    select: { id: true },
+  });
+
+  return Boolean(childAllowed);
+}
+
+/**
  * Trả về danh sách projectId user được quyền thấy.
  * Trả về `null` nếu là LEADER (được thấy toàn bộ dự án đang hoạt động).
  */

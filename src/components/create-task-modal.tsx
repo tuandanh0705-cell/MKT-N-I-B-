@@ -66,6 +66,7 @@ interface CreateTaskModalProps {
   defaultOutsideDepartment?: boolean;
   defaultParentTaskId?: string;
   defaultParentLabel?: string;
+  defaultParentAssetsCount?: number;
   defaultMediaBriefItems?: MediaBriefItem[];
   onCreated: (task: TaskItem) => void;
 }
@@ -125,6 +126,7 @@ export function CreateTaskModal({
   defaultOutsideDepartment = false,
   defaultParentTaskId,
   defaultParentLabel,
+  defaultParentAssetsCount = 0,
   defaultMediaBriefItems,
   onCreated,
 }: CreateTaskModalProps) {
@@ -440,12 +442,14 @@ export function CreateTaskModal({
           initialAssets:
             draftDemoItems.length > 0
               ? draftDemoItems.map((item, idx) => ({
-                  kind: "DEMO",
+                  kind: isMediaOrder ? "BRIEF_REF" : "DEMO",
                   label:
                     item.label?.trim() ||
-                    (item.url.startsWith("data:image/")
-                      ? `Ảnh demo bài viết #${idx + 1}`
-                      : "Ảnh / Thành phẩm bài viết"),
+                    (isMediaOrder
+                      ? `Ảnh mẫu / Demo người order #${idx + 1}`
+                      : item.url.startsWith("data:image/")
+                        ? `Ảnh demo bài viết #${idx + 1}`
+                        : "Ảnh / Thành phẩm bài viết"),
                   url: item.url,
                   sortOrder: idx,
                 }))
@@ -525,11 +529,18 @@ export function CreateTaskModal({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-3.5">
           {defaultParentLabel && (
-            <div className="clay-kpi-sky rounded-2xl px-3.5 py-2.5 text-xs text-blue-950 font-semibold flex items-center gap-2">
-              <span>🔗</span>
-              <span className="truncate">
-                Liên kết 2 chiều với bài viết: <strong>{defaultParentLabel}</strong> (khi Media nộp/duyệt Final sẽ tự báo cho bài viết gốc)
-              </span>
+            <div className="clay-kpi-sky rounded-2xl px-3.5 py-2.5 text-xs text-blue-950 font-semibold space-y-1">
+              <div className="flex items-center gap-2">
+                <span>🔗</span>
+                <span className="truncate">
+                  Liên kết 2 chiều với bài viết: <strong>{defaultParentLabel}</strong> (khi Media nộp/duyệt Final sẽ tự báo cho bài viết gốc)
+                </span>
+              </div>
+              {defaultParentAssetsCount > 0 && (
+                <div className="text-[11px] text-emerald-800 font-bold pl-6">
+                  🖼️ Bài viết gốc đã có sẵn {defaultParentAssetsCount} ảnh demo / tư liệu — nhân sự Media sẽ tự động nhìn thấy ngay khi mở đơn này!
+                </div>
+              )}
             </div>
           )}
 
@@ -819,6 +830,8 @@ export function CreateTaskModal({
               onChangeBriefLinkUrl={setBriefLinkUrl}
               description={description}
               onChangeDescription={setDescription}
+              draftDemoItems={draftDemoItems}
+              onDraftDemoItemsChange={setDraftDemoItems}
             />
           ) : (
             <>

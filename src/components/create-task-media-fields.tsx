@@ -8,9 +8,12 @@ import {
   Clapperboard,
   Film,
   Image as ImageIcon,
+  ImagePlus,
   Scissors,
   Smile,
+  X,
 } from "lucide-react";
+import { compressImageFileForUpload } from "@/components/asset-preview-gallery";
 import {
   ContentIconPicker,
   insertTextAtTextareaCursor,
@@ -302,6 +305,8 @@ interface CreateTaskMediaSpecsBlockProps {
   onChangeBriefLinkUrl: (v: string) => void;
   description: string;
   onChangeDescription: (v: string) => void;
+  draftDemoItems?: DraftDemoImageItem[];
+  onDraftDemoItemsChange?: (items: DraftDemoImageItem[]) => void;
 }
 
 export function CreateTaskMediaSpecsBlock({
@@ -313,7 +318,37 @@ export function CreateTaskMediaSpecsBlock({
   onChangeBriefLinkUrl,
   description,
   onChangeDescription,
+  draftDemoItems = [],
+  onDraftDemoItemsChange,
 }: CreateTaskMediaSpecsBlockProps) {
+  const [uploadingRef, setUploadingRef] = useState(false);
+
+  async function appendRefFiles(files: FileList | File[] | null) {
+    if (!files || !onDraftDemoItemsChange) return;
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (list.length === 0) return;
+    setUploadingRef(true);
+    try {
+      const remaining = Math.max(0, 8 - draftDemoItems.length);
+      const added: DraftDemoImageItem[] = [];
+      for (const file of list.slice(0, remaining)) {
+        const dataUrl = await compressImageFileForUpload(file);
+        added.push({
+          key: `order-ref-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          url: dataUrl,
+          label:
+            file.name.replace(/\.[^.]+$/, "").slice(0, 80) ||
+            "Ảnh Demo / Mẫu tham khảo",
+        });
+      }
+      if (added.length > 0) {
+        onDraftDemoItemsChange([...draftDemoItems, ...added]);
+      }
+    } finally {
+      setUploadingRef(false);
+    }
+  }
+
   return (
     <>
       <MediaBriefItemsEditor
@@ -324,6 +359,94 @@ export function CreateTaskMediaSpecsBlock({
         showItemVideoKindSwitcher={false}
         compact={false}
       />
+
+      {/* Ảnh Demo / Mẫu tham khảo trực tiếp từ người order */}
+      {onDraftDemoItemsChange && (
+        <div
+          data-testid="create-media-order-demo-box"
+          onPaste={(e) => {
+            const pastedFiles = Array.from(e.clipboardData?.items || [])
+              .filter((it) => it.type.startsWith("image/"))
+              .map((it) => it.getAsFile())
+              .filter((f): f is File => Boolean(f));
+            if (pastedFiles.length > 0) {
+              e.preventDefault();
+              void appendRefFiles(pastedFiles);
+            }
+          }}
+          tabIndex={0}
+          className="rounded-xl border border-amber-200/90 bg-amber-50/45 p-3 space-y-2.5 focus:outline-none focus:border-amber-400"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-amber-950">
+                🖼️ Ảnh Demo / Mẫu tham khảo gửi cho Media ({draftDemoItems.length})
+              </div>
+              <div className="text-[11px] text-amber-800/85">
+                Tải ảnh trực tiếp hoặc bấm vào khung này rồi nhấn Ctrl+V để dán ảnh — nhân sự Media sẽ thấy ngay khi mở đơn.
+              </div>
+            </div>
+            <label
+              data-testid="create-media-upload-demo-label"
+              className={`rounded-xl border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
+                uploadingRef || draftDemoItems.length >= 8
+                  ? "opacity-60 pointer-events-none"
+                  : ""
+              }`}
+            >
+              <ImagePlus className="w-3.5 h-3.5 text-amber-700" />
+              {uploadingRef ? "Đang tải..." : "+ Tải ảnh Demo / Mẫu"}
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                data-testid="create-media-upload-demo-input"
+                className="hidden"
+                disabled={uploadingRef || draftDemoItems.length >= 8}
+                onChange={(e) => {
+                  void appendRefFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
+
+          {draftDemoItems.length > 0 && (
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+              {draftDemoItems.map((item, idx) => (
+                <div
+                  key={item.key}
+                  className="group relative rounded-xl border border-amber-200 bg-white overflow-hidden"
+                >
+                  <div className="aspect-[4/3] bg-slate-100 overflow-hidden">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={item.url}
+                      alt={item.label || `Ảnh mẫu #${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="px-1.5 py-1 text-[10px] font-semibold text-slate-700 truncate">
+                    {item.label || `Ảnh mẫu #${idx + 1}`}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onDraftDemoItemsChange(
+                        draftDemoItems.filter((x) => x.key !== item.key)
+                      )
+                    }
+                    title="Gỡ ảnh mẫu này"
+                    className="absolute top-1 right-1 p-1 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white cursor-pointer transition"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>

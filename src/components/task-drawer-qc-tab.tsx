@@ -1,7 +1,12 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Copy, ExternalLink, ImagePlus, Link2, Smile, Trash2 } from "lucide-react";
+import { Copy, ImagePlus, Link2, Smile } from "lucide-react";
+import {
+  AssetPreviewGallery,
+  compressImageFileForUpload,
+  type GalleryAssetItem,
+} from "@/components/asset-preview-gallery";
 import {
   ContentIconPicker,
   insertTextAtTextareaCursor,
@@ -9,10 +14,10 @@ import {
 import { FacebookPostPreview } from "@/components/facebook-post-preview";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { useToast } from "@/components/toast-provider";
-import { ASSET_KIND_LABEL } from "@/lib/constants";
 import {
   getTaskPreviewAssets,
   getTaskPreviewMediaUrls,
+  splitMediaOrderAssets,
 } from "@/lib/output-helpers";
 import type {
   GeminiConfigInfo,
@@ -70,38 +75,6 @@ export function TaskDrawerQcTab({
     setFbLayoutDraft(task.fbPostLayout || "SINGLE_SQUARE");
   }
 
-  function compressDemoImageFile(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onerror = () => reject(new Error("read failed"));
-      reader.onload = () => {
-        const img = document.createElement("img");
-        img.onerror = () => reject(new Error("invalid image"));
-        img.onload = () => {
-          const maxDim = 1400;
-          const scale = Math.min(
-            1,
-            maxDim / Math.max(img.width || 1, img.height || 1)
-          );
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement("canvas");
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) {
-            resolve(String(reader.result || ""));
-            return;
-          }
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL("image/jpeg", 0.84));
-        };
-        img.src = String(reader.result || "");
-      };
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function handleUploadDemoImages(files: FileList | null) {
     if (!files || files.length === 0) return;
     setUploadingDemoImg(true);
@@ -110,13 +83,13 @@ export function TaskDrawerQcTab({
       const encoded: Array<{ kind: AssetKind; label: string; url: string }> = [];
       for (const file of selected) {
         if (!file.type.startsWith("image/")) continue;
-        const dataUrl = await compressDemoImageFile(file);
+        const dataUrl = await compressImageFileForUpload(file);
         encoded.push({
-          kind: assetKind === "FINAL" ? "FINAL" : "DEMO",
+          kind: assetKind === "FINAL" ? "FINAL" : assetKind === "BRIEF_REF" ? "BRIEF_REF" : "DEMO",
           label:
             assetLabel.trim() ||
             file.name.replace(/\.[^.]+$/, "").slice(0, 80) ||
-            "Ảnh Demo",
+            (assetKind === "BRIEF_REF" ? "Ảnh mẫu / Demo người order" : "Ảnh Demo"),
           url: dataUrl,
         });
       }
@@ -126,7 +99,13 @@ export function TaskDrawerQcTab({
       }
       await onRunPatch(
         { newAssets: encoded },
-        `Đã tải lên ${encoded.length} ảnh ${assetKind === "FINAL" ? "Final" : "Demo"}!`
+        `Đã tải lên ${encoded.length} ảnh ${
+          assetKind === "FINAL"
+            ? "Final"
+            : assetKind === "BRIEF_REF"
+              ? "mẫu / Demo người order"
+              : "Demo"
+        }!`
       );
       setAssetLabel("");
     } catch {
@@ -384,96 +363,114 @@ export function TaskDrawerQcTab({
           </div>
         )}
 
-        {task.assets.length === 0 ? (
-          <p className="text-xs text-slate-400 italic">
-            Chưa có link file nào được gắn vào thẻ này.
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {task.assets.map((asset) => {
-              const isDataImg =
-                /^data:image\//i.test(asset.url) ||
-                /^\/api\/assets\//i.test(asset.url);
-              return (
-                <div
-                  key={asset.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5"
-                >
-                  {isDataImg ? (
-                    <div className="min-w-0 flex-1 flex items-center gap-2.5">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={asset.url}
-                        alt={asset.label}
-                        className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded bg-amber-100 text-amber-800 px-1.5 py-0.5 text-[10px] font-bold">
-                            {ASSET_KIND_LABEL[asset.kind] || asset.kind}
-                          </span>
-                          <span className="text-xs font-semibold text-slate-800 truncate">
-                            {asset.label}
-                          </span>
-                        </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          Ảnh demo đã tải lên &amp; đồng bộ Preview
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <a
-                      href={asset.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-w-0 flex-1 hover:text-blue-700"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="rounded bg-blue-100 text-blue-800 px-1.5 py-0.5 text-[10px] font-bold">
-                          {ASSET_KIND_LABEL[asset.kind] || asset.kind}
-                        </span>
-                        <span className="text-xs font-semibold text-slate-800 truncate">
-                          {asset.label}
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate mt-0.5">
-                        {asset.url}
-                      </div>
-                    </a>
-                  )}
+        {(() => {
+          const isMediaOrderTask =
+            task.isMediaOrder ||
+            task.taskType === "MEDIA_IMAGE" ||
+            task.taskType === "MEDIA_VIDEO";
 
-                  <div className="flex items-center gap-1 shrink-0">
-                    {!isDataImg && (
-                      <a
-                        href={asset.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50"
-                        title="Mở link"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </a>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() =>
+          if (isMediaOrderTask) {
+            const split = splitMediaOrderAssets(task);
+            const deliverableGallery: GalleryAssetItem[] =
+              split.mediaDeliverableAssets.map((a) => ({
+                id: a.id,
+                kind: a.kind,
+                label: a.label,
+                url: a.url,
+                uploaderName: a.createdBy?.name,
+                removable: true,
+              }));
+            const orderRefGallery: GalleryAssetItem[] = [
+              ...split.orderReferenceAssets.map((a) => ({
+                id: a.id,
+                kind: a.kind,
+                label: a.label,
+                url: a.url,
+                sourceTag:
+                  a.kind === "DEMO" ? "Demo người order" : "Người order gửi",
+                uploaderName: a.createdBy?.name,
+                removable: true,
+              })),
+              ...split.parentReferenceAssets.map((a) => ({
+                id: `parent-${a.id}`,
+                kind: a.kind,
+                label: a.label,
+                url: a.url,
+                sourceTag: task.parentTask
+                  ? `Bài gốc [${task.parentTask.code}]`
+                  : "Từ bài gốc",
+                uploaderName: a.createdBy?.name,
+                removable: false,
+              })),
+            ];
+
+            return (
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                    Thành phẩm Media đã nộp ({deliverableGallery.length})
+                  </div>
+                  <AssetPreviewGallery
+                    items={deliverableGallery}
+                    emptyText="Chưa có thành phẩm (Ảnh Demo / Link Final) nào được Media nộp lên."
+                    removing={saving}
+                    onRemove={(assetId) =>
+                      void onRunPatch(
+                        { deleteAssetId: assetId },
+                        "Đã gỡ tệp đính kèm."
+                      )
+                    }
+                    testIdPrefix="qc-media-deliverables"
+                  />
+                </div>
+
+                {orderRefGallery.length > 0 && (
+                  <div className="rounded-xl border border-amber-200/90 bg-amber-50/45 p-3 space-y-2">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-amber-900">
+                      Bản Demo &amp; Tư liệu từ người Order ({orderRefGallery.length})
+                    </div>
+                    <AssetPreviewGallery
+                      items={orderRefGallery}
+                      compact
+                      removing={saving}
+                      onRemove={(assetId) =>
                         void onRunPatch(
-                          { deleteAssetId: asset.id },
-                          "Đã gỡ link đính kèm."
+                          { deleteAssetId: assetId },
+                          "Đã gỡ tệp tư liệu."
                         )
                       }
-                      disabled={saving}
-                      title="Gỡ link này"
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                      testIdPrefix="qc-order-ref-gallery"
+                    />
                   </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                )}
+              </div>
+            );
+          }
+
+          const allGallery: GalleryAssetItem[] = task.assets.map((a) => ({
+            id: a.id,
+            kind: a.kind,
+            label: a.label,
+            url: a.url,
+            uploaderName: a.createdBy?.name,
+            removable: true,
+          }));
+
+          return (
+            <AssetPreviewGallery
+              items={allGallery}
+              emptyText="Chưa có ảnh demo hoặc link file nào được gắn vào thẻ này."
+              removing={saving}
+              onRemove={(assetId) =>
+                void onRunPatch(
+                  { deleteAssetId: assetId },
+                  "Đã gỡ tệp đính kèm."
+                )
+              }
+              testIdPrefix="qc-all-assets"
+            />
+          );
+        })()}
 
         <form
           onSubmit={handleAddAsset}

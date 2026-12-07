@@ -28,6 +28,7 @@ import {
 } from "@/lib/media-brief";
 import { canUserDeleteTask } from "@/lib/task-delete";
 import { isInlineUploadedMedia } from "@/lib/inline-media";
+import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import {
   getTaskAssigneeIds,
 } from "@/lib/task-assignees";
@@ -121,10 +122,12 @@ export function MediaBriefRow({
     currentUserRole === "LEADER" &&
     (t.status === "BRIEF_REVIEW" ||
       (t.isOutsideDepartment && assigneeIds.length === 0));
-  const briefAsset = t.assets.find((a) => a.kind === "BRIEF_REF");
+  const mediaSplit = splitMediaOrderAssets(t);
+  const briefAsset = mediaSplit.orderReferenceAssets[0];
   const outputAsset =
-    t.assets.find((a) => a.kind === "FINAL") ||
-    t.assets.find((a) => a.kind === "DEMO");
+    mediaSplit.mediaDeliverableAssets.find((a) => a.kind === "FINAL") ||
+    mediaSplit.mediaDeliverableAssets.find((a) => a.kind === "DEMO") ||
+    mediaSplit.mediaDeliverableAssets[0];
   const briefItems = normalizeMediaBriefItems(t.mediaBriefItemsJson);
   const isVideoRow = t.taskType === "MEDIA_VIDEO";
   const rowUnitLabel = isOutsideTab

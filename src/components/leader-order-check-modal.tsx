@@ -9,8 +9,6 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Copy,
-  ExternalLink,
-  Link2,
   MessageSquareText,
   Phone,
   Send,
@@ -30,7 +28,12 @@ import {
   buildPublicOrderTrackPath,
 } from "@/lib/external-order";
 import { normalizeMediaBriefItems } from "@/lib/media-brief";
+import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
+import {
+  AssetPreviewGallery,
+  type GalleryAssetItem,
+} from "@/components/asset-preview-gallery";
 import { ImageBriefItemViewer } from "@/components/image-brief-item-viewer";
 import { VideoScriptBriefViewer } from "@/components/video-script-brief-viewer";
 import { PirateAvatar } from "@/components/pirate-art";
@@ -116,7 +119,29 @@ export function LeaderOrderCheckModal({
 
   const currentTask = task;
   const briefItems = normalizeMediaBriefItems(currentTask.mediaBriefItemsJson);
-  const briefRefAssets = currentTask.assets.filter((a) => a.kind === "BRIEF_REF");
+  const mediaAssetSplit = splitMediaOrderAssets(currentTask);
+  const briefRefGallery: GalleryAssetItem[] = [
+    ...mediaAssetSplit.orderReferenceAssets.map((a) => ({
+      id: a.id,
+      kind: a.kind,
+      label: a.label,
+      url: a.url,
+      sourceTag: a.kind === "DEMO" ? "Demo người order" : "Người order gửi",
+      uploaderName: a.createdBy?.name,
+      removable: false,
+    })),
+    ...mediaAssetSplit.parentReferenceAssets.map((a) => ({
+      id: `parent-${a.id}`,
+      kind: a.kind,
+      label: a.label,
+      url: a.url,
+      sourceTag: currentTask.parentTask
+        ? `Bài gốc [${currentTask.parentTask.code}]`
+        : "Từ bài gốc",
+      uploaderName: a.createdBy?.name,
+      removable: false,
+    })),
+  ];
   const isVideo = currentTask.taskType === "MEDIA_VIDEO";
   const stMeta = TASK_STATUS_META[currentTask.status] ?? TASK_STATUS_META.DRAFT;
   const selectedSet = new Set(selectedIds);
@@ -492,27 +517,17 @@ export function LeaderOrderCheckModal({
               </div>
             )}
 
-            {/* Tài liệu tham khảo đính kèm */}
-            {briefRefAssets.length > 0 && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-1.5 text-xs">
+            {/* Bản Demo & Tài liệu tham khảo đính kèm */}
+            {briefRefGallery.length > 0 && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 space-y-2 text-xs">
                 <div className="text-[11px] font-extrabold text-amber-900">
-                  Tài liệu đính kèm ({briefRefAssets.length})
+                  🖼️ Bản Demo &amp; Tài liệu tham khảo ({briefRefGallery.length})
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {briefRefAssets.map((a) => (
-                    <a
-                      key={a.id}
-                      href={a.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-white border border-amber-200 px-2.5 py-1 font-semibold text-blue-700 hover:underline"
-                    >
-                      <Link2 className="w-3 h-3" />
-                      {a.label}
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  ))}
-                </div>
+                <AssetPreviewGallery
+                  items={briefRefGallery}
+                  compact
+                  testIdPrefix="leader-check-order-demo"
+                />
               </div>
             )}
           </div>

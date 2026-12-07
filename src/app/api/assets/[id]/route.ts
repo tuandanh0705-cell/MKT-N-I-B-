@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { canAccessTask } from "@/lib/permissions";
+import { canReadTaskAsset } from "@/lib/permissions";
 import {
   IMMUTABLE_PRIVATE_IMAGE_CACHE,
   buildInlineImageResponse,
@@ -30,7 +30,7 @@ export async function GET(
     return NextResponse.json({ error: "Không tìm thấy tệp ảnh." }, { status: 404 });
   }
 
-  const allowed = await canAccessTask(user, asset.taskId);
+  const allowed = await canReadTaskAsset(user, asset.taskId);
   if (!allowed) {
     return NextResponse.json(
       { error: "Bạn không có quyền truy cập tệp này." },

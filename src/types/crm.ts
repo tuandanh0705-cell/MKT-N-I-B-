@@ -72,6 +72,7 @@ export interface AssetLinkItem {
   url: string;
   version: number;
   sortOrder?: number | null;
+  createdById?: string;
   createdAt: string | Date;
   createdBy?: { id: string; name: string };
 }
@@ -164,7 +165,12 @@ export interface TaskItem {
     code: string;
     title: string;
     status: TaskStatus;
+    caption?: string | null;
+    platform?: string;
+    postFormat?: string | null;
+    fbPostLayout?: string;
     project?: { slug: string };
+    assets?: AssetLinkItem[];
   } | null;
   sourceTaskId?: string | null;
   sourceTask?: {

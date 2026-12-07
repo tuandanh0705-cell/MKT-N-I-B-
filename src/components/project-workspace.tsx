@@ -321,6 +321,7 @@ export function ProjectWorkspace({
     outsideDepartment?: boolean;
     parentTaskId?: string;
     parentLabel?: string;
+    parentAssetsCount?: number;
     mediaBriefItems?: MediaBriefItem[];
   }>({});
   const isTikTokContentTask = (t: TaskItem | null | undefined): boolean => {
@@ -1677,6 +1678,7 @@ export function ProjectWorkspace({
               pillar: sourceTask.contentPillar || undefined,
               parentTaskId: sourceTask.id,
               parentLabel: `${sourceTask.code} — ${sourceTask.title}`,
+              parentAssetsCount: sourceTask.assets?.length || 0,
             });
             setCreateOpen(true);
           }}
@@ -1716,6 +1718,7 @@ export function ProjectWorkspace({
         defaultOutsideDepartment={matrixDefaults.outsideDepartment}
         defaultParentTaskId={matrixDefaults.parentTaskId}
         defaultParentLabel={matrixDefaults.parentLabel}
+        defaultParentAssetsCount={matrixDefaults.parentAssetsCount}
         defaultMediaBriefItems={matrixDefaults.mediaBriefItems}
         onCreated={(newTask) => {
           if (newTask.project.id === project.id) {

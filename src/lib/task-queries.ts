@@ -127,7 +127,15 @@ export const TASK_DETAIL_INCLUDE = {
       code: true,
       title: true,
       status: true,
+      caption: true,
+      platform: true,
+      postFormat: true,
+      fbPostLayout: true,
       project: { select: { slug: true } },
+      assets: {
+        orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
+        select: ASSET_LINK_DETAIL_SELECT,
+      },
     },
   },
   sourceTask: TASK_CARD_INCLUDE.sourceTask,
@@ -189,6 +197,9 @@ export function sanitizeTaskAssets<
   T extends {
     assets?: Array<{ id: string; url: string }>;
     comments?: Array<{ id: string; attachmentUrl?: string | null }>;
+    parentTask?: {
+      assets?: Array<{ id: string; url: string }>;
+    } | null;
   },
 >(task: T): T {
   let changed = false;
@@ -205,6 +216,23 @@ export function sanitizeTaskAssets<
     });
     if (assetsChanged) {
       nextAssets = mapped;
+      changed = true;
+    }
+  }
+
+  let nextParentTask = task.parentTask;
+  if (task.parentTask?.assets && task.parentTask.assets.length > 0) {
+    let parentAssetsChanged = false;
+    const mapped = task.parentTask.assets.map((a) => {
+      const rewritten = rewriteInlineAssetUrl(a.id, a.url);
+      if (rewritten !== a.url) {
+        parentAssetsChanged = true;
+        return { ...a, url: rewritten };
+      }
+      return a;
+    });
+    if (parentAssetsChanged) {
+      nextParentTask = { ...task.parentTask, assets: mapped };
       changed = true;
     }
   }
@@ -231,6 +259,7 @@ export function sanitizeTaskAssets<
   return {
     ...task,
     ...(nextAssets !== task.assets ? { assets: nextAssets } : {}),
+    ...(nextParentTask !== task.parentTask ? { parentTask: nextParentTask } : {}),
     ...(nextComments !== task.comments ? { comments: nextComments } : {}),
   };
 }
@@ -239,6 +268,9 @@ export function sanitizeTasksAssets<
   T extends {
     assets?: Array<{ id: string; url: string }>;
     comments?: Array<{ id: string; attachmentUrl?: string | null }>;
+    parentTask?: {
+      assets?: Array<{ id: string; url: string }>;
+    } | null;
   },
 >(tasks: T[]): T[] {
   return tasks.map((t) => sanitizeTaskAssets(t));

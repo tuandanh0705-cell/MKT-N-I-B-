@@ -359,6 +359,81 @@ export function analyzeTaskOutputs(task: TaskItem): AnalyzedTaskOutput {
   };
 }
 
+export interface MediaOrderAssetSplit {
+  /** Bản demo / ảnh mẫu / link tư liệu do người order đính kèm trên đơn Media */
+  orderReferenceAssets: AssetLinkItem[];
+  /** Bản demo / ảnh đính kèm trên bài viết gốc (nếu đơn Media tạo từ bài viết) */
+  parentReferenceAssets: AssetLinkItem[];
+  /** Thành phẩm (Demo / Final / Link đăng) do Media sản xuất và nộp lên */
+  mediaDeliverableAssets: AssetLinkItem[];
+}
+
+/**
+ * Tách rõ 3 nhóm tệp đính kèm trên một đơn Order Media (tương thích cả đơn cũ lẫn đơn mới):
+ * 1) `orderReferenceAssets`: mọi `BRIEF_REF`, cộng thêm `DEMO` do người order (khác PIC Media)
+ *    tải lên hoặc gắn ngay thời điểm tạo đơn (cứu dữ liệu đơn cũ tạo qua mục Nâng cao).
+ * 2) `parentReferenceAssets`: ảnh demo / tư liệu từ bài viết gốc (`task.parentTask.assets`).
+ * 3) `mediaDeliverableAssets`: thành phẩm Media thực sự nộp lên (`FINAL`, `PUBLISHED_LINK`, và `DEMO` của Media).
+ */
+export function splitMediaOrderAssets(
+  task: Pick<
+    TaskItem,
+    "assets" | "requester" | "assignee" | "assignees" | "createdAt" | "parentTask"
+  >
+): MediaOrderAssetSplit {
+  const requesterId = task.requester?.id || "";
+  const assigneeIdSet = new Set<string>();
+  if (task.assignee?.id) assigneeIdSet.add(task.assignee.id);
+  if (Array.isArray(task.assignees)) {
+    for (const entry of task.assignees) {
+      const uid = entry.user?.id || entry.userId;
+      if (uid) assigneeIdSet.add(uid);
+    }
+  }
+  const requesterIsAssignee = Boolean(requesterId && assigneeIdSet.has(requesterId));
+  const taskCreatedMs = new Date(task.createdAt).getTime();
+
+  const orderReferenceAssets: AssetLinkItem[] = [];
+  const mediaDeliverableAssets: AssetLinkItem[] = [];
+  const seenOrderUrls = new Set<string>();
+
+  for (const asset of sortAssetsForDisplay(task.assets ?? [])) {
+    const uploaderId = asset.createdBy?.id || asset.createdById || "";
+    const assetCreatedMs = new Date(asset.createdAt).getTime();
+    const attachedAtCreation =
+      !Number.isNaN(taskCreatedMs) &&
+      !Number.isNaN(assetCreatedMs) &&
+      Math.abs(assetCreatedMs - taskCreatedMs) <= 15_000;
+
+    const isRequesterDemoRef =
+      asset.kind === "DEMO" &&
+      ((Boolean(uploaderId) && uploaderId === requesterId && !requesterIsAssignee) ||
+        attachedAtCreation);
+
+    if (asset.kind === "BRIEF_REF" || isRequesterDemoRef) {
+      orderReferenceAssets.push(asset);
+      if (asset.url?.trim()) seenOrderUrls.add(asset.url.trim());
+    } else {
+      mediaDeliverableAssets.push(asset);
+    }
+  }
+
+  const parentReferenceAssets: AssetLinkItem[] = [];
+  const parentRaw = task.parentTask?.assets ?? [];
+  for (const asset of sortAssetsForDisplay(parentRaw)) {
+    const cleaned = (asset.url || "").trim();
+    if (!cleaned || seenOrderUrls.has(cleaned)) continue;
+    seenOrderUrls.add(cleaned);
+    parentReferenceAssets.push(asset);
+  }
+
+  return {
+    orderReferenceAssets,
+    parentReferenceAssets,
+    mediaDeliverableAssets,
+  };
+}
+
 /** Sắp xếp ưu tiên đầu việc chờ duyệt và đầu việc đã nộp output lên đầu để Leader check nhanh. */
 export function sortTasksForOutputCheck(tasks: TaskItem[]): TaskItem[] {
   const getPriorityScore = (t: TaskItem): number => {

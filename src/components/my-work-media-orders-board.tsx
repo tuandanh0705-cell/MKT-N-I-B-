@@ -37,6 +37,10 @@ import {
   normalizeMediaBriefItems,
   type VideoOrderKind,
 } from "@/lib/media-brief";
+import {
+  extractAssetPreviewImageUrl,
+  splitMediaOrderAssets,
+} from "@/lib/output-helpers";
 import type { TaskItem } from "@/types/crm";
 
 type OrderStatusFilter =
@@ -100,13 +104,11 @@ function getShortRatioBadge(ratio: string): string {
 }
 
 function getDeliverableAssets(task: TaskItem) {
-  return (task.assets ?? []).filter(
-    (a) => a.kind === "DEMO" || a.kind === "FINAL" || a.kind === "PUBLISHED_LINK"
-  );
+  return splitMediaOrderAssets(task).mediaDeliverableAssets;
 }
 
-function getBriefRefAsset(task: TaskItem) {
-  return (task.assets ?? []).find((a) => a.kind === "BRIEF_REF") ?? null;
+function getOrderReferenceAssets(task: TaskItem) {
+  return splitMediaOrderAssets(task).orderReferenceAssets;
 }
 
 export function MyWorkMediaOrdersBoard({
@@ -791,7 +793,13 @@ export function MyWorkMediaOrdersBoard({
               briefItems[0]?.shootScript?.scriptTitle ||
               briefItems[0]?.editScript?.thumbnailTitle ||
               "";
-            const briefRefAsset = getBriefRefAsset(t);
+            const orderRefAssets = getOrderReferenceAssets(t);
+            const orderRefImages = orderRefAssets.filter((a) =>
+              Boolean(extractAssetPreviewImageUrl(a.url))
+            );
+            const briefLinkAsset =
+              orderRefAssets.find((a) => !extractAssetPreviewImageUrl(a.url)) ??
+              null;
             const deliverableAssets = getDeliverableAssets(t);
             const latestDeliverable =
               deliverableAssets[deliverableAssets.length - 1] ?? null;
@@ -937,10 +945,23 @@ export function MyWorkMediaOrdersBoard({
                       </span>
                     )}
 
+                    {/* Ảnh Demo / Mẫu người order gửi */}
+                    {orderRefImages.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTask(t.id, false, "OVERVIEW")}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 px-2 py-0.5 text-[11px] font-extrabold text-amber-900 transition cursor-pointer"
+                        title="Xem ảnh demo / mẫu tham khảo người order đã gửi"
+                      >
+                        <ImageIcon className="w-3 h-3 text-amber-700" />
+                        {orderRefImages.length} ảnh Demo / Mẫu
+                      </button>
+                    )}
+
                     {/* Link Brief nhanh */}
-                    {briefRefAsset && (
+                    {briefLinkAsset && (
                       <a
-                        href={briefRefAsset.url}
+                        href={briefLinkAsset.url}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 px-2 py-0.5 text-[11px] font-bold text-sky-800 transition"
@@ -951,17 +972,27 @@ export function MyWorkMediaOrdersBoard({
                     )}
 
                     {/* Thành phẩm đã nộp */}
-                    {latestDeliverable && (
-                      <a
-                        href={latestDeliverable.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800 transition"
-                      >
-                        <CheckCircle2 className="w-3 h-3" />
-                        Đã nộp {deliverableAssets.length} file
-                      </a>
-                    )}
+                    {latestDeliverable &&
+                      (extractAssetPreviewImageUrl(latestDeliverable.url) ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenTask(t.id, false, "OUTPUT_QC")}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800 transition cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          Đã nộp {deliverableAssets.length} file
+                        </button>
+                      ) : (
+                        <a
+                          href={latestDeliverable.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 px-2 py-0.5 text-[11px] font-bold text-emerald-800 transition"
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          Đã nộp {deliverableAssets.length} file
+                        </a>
+                      ))}
                   </div>
 
                   {/* Dòng tóm tắt kịch bản hoặc mô tả ngắn */}

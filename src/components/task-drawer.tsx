@@ -10,6 +10,7 @@ import {
   CopyPlus,
   ExternalLink,
   History,
+  ImagePlus,
   Info,
   Link2,
   MessageSquare,
@@ -22,6 +23,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import {
+  AssetPreviewGallery,
+  compressImageFileForUpload,
+  type GalleryAssetItem,
+} from "@/components/asset-preview-gallery";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { ImageBriefItemViewer } from "@/components/image-brief-item-viewer";
 import { MediaBriefItemsEditor } from "@/components/media-brief-items-editor";
@@ -55,6 +61,7 @@ import {
   type MediaBriefItem,
 } from "@/lib/media-brief";
 import { getPlatformChannelMeta } from "@/lib/platform-meta";
+import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
@@ -116,6 +123,7 @@ function TaskDrawerInner({
 
   const [mediaBriefDraft, setMediaBriefDraft] = useState<MediaBriefItem[]>([]);
   const [editingMediaBrief, setEditingMediaBrief] = useState(false);
+  const [uploadingRefImg, setUploadingRefImg] = useState(false);
 
   const [showRevisionPanel, setShowRevisionPanel] = useState(false);
   const [showQcReference, setShowQcReference] = useState(false);
@@ -311,6 +319,42 @@ function TaskDrawerInner({
     }
   }
 
+  async function handleUploadOrderRefImages(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploadingRefImg(true);
+    try {
+      const selected = Array.from(files).slice(0, 6);
+      const encoded: Array<{
+        kind: "BRIEF_REF";
+        label: string;
+        url: string;
+      }> = [];
+      for (const file of selected) {
+        if (!file.type.startsWith("image/")) continue;
+        const dataUrl = await compressImageFileForUpload(file);
+        encoded.push({
+          kind: "BRIEF_REF",
+          label:
+            file.name.replace(/\.[^.]+$/, "").slice(0, 80) ||
+            "Ảnh mẫu / Demo người order",
+          url: dataUrl,
+        });
+      }
+      if (encoded.length === 0) {
+        showToast("Vui lòng chọn tệp ảnh hợp lệ (PNG/JPG/WEBP).", "error");
+        return;
+      }
+      await runPatch(
+        { newAssets: encoded },
+        `Đã đính kèm ${encoded.length} ảnh mẫu / Demo vào Brief!`
+      );
+    } catch {
+      showToast("Không tải được ảnh lên. Vui lòng thử ảnh khác.", "error");
+    } finally {
+      setUploadingRefImg(false);
+    }
+  }
+
   function toggleQcFlag(code: string) {
     setSelectedQcFlags((prev) =>
       prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]
@@ -336,6 +380,39 @@ function TaskDrawerInner({
   );
   const linkOnlyOutput =
     isMediaProduction || (currentUserRole !== "LEADER" && isMediaBriefTask);
+
+  const mediaAssetSplit = task ? splitMediaOrderAssets(task) : null;
+  const orderReferenceGallery: GalleryAssetItem[] =
+    task && mediaAssetSplit
+      ? [
+          ...mediaAssetSplit.orderReferenceAssets.map((a) => ({
+            id: a.id,
+            kind: a.kind,
+            label: a.label,
+            url: a.url,
+            sourceTag:
+              a.kind === "DEMO" ? "Demo người order" : "Người order gửi",
+            uploaderName: a.createdBy?.name,
+            removable: true,
+          })),
+          ...mediaAssetSplit.parentReferenceAssets.map((a) => ({
+            id: `parent-${a.id}`,
+            kind: a.kind,
+            label: a.label,
+            url: a.url,
+            sourceTag: task.parentTask
+              ? `Từ bài gốc [${task.parentTask.code}]`
+              : "Từ bài gốc",
+            uploaderName: a.createdBy?.name,
+            removable: false,
+          })),
+        ]
+      : [];
+  const outputTabCount = task
+    ? isMediaBriefTask && mediaAssetSplit
+      ? mediaAssetSplit.mediaDeliverableAssets.length
+      : task.assets.length
+    : 0;
 
   return (
     <div
@@ -497,12 +574,12 @@ function TaskDrawerInner({
               {linkOnlyOutput ? (
                 <>
                   <Link2 className="w-3.5 h-3.5" />
-                  Link Output ({task.assets.length})
+                  Link Output ({outputTabCount})
                 </>
               ) : (
                 <>
                   <Sparkles className="w-3.5 h-3.5" />
-                  Output &amp; AI Check ({task.assets.length})
+                  Output &amp; AI Check ({outputTabCount})
                   {savedAiResult && (
                     <span className="inline-flex items-center gap-0.5 rounded-full bg-blue-600 text-white px-1.5 py-0.5 text-[10px]">
                       <Bot className="w-2.5 h-2.5" />
@@ -967,6 +1044,75 @@ function TaskDrawerInner({
                       </div>
                     </div>
                   </div>
+
+                  {(isMediaBriefTask || orderReferenceGallery.length > 0) && (
+                    <div
+                      data-testid="drawer-order-demo-section"
+                      className={`rounded-2xl border p-3.5 space-y-2.5 ${
+                        orderReferenceGallery.length > 0
+                          ? "border-amber-300/90 bg-amber-50/45"
+                          : "border-slate-200 bg-slate-50/60"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-amber-950">
+                            🖼️ Bản Demo &amp; Tư liệu từ người Order (
+                            {orderReferenceGallery.length})
+                          </span>
+                        </div>
+                        <label
+                          data-testid="drawer-upload-order-ref-label"
+                          className={`rounded-xl border border-amber-300 bg-white hover:bg-amber-50 text-amber-900 px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                            saving || uploadingRefImg
+                              ? "opacity-60 pointer-events-none"
+                              : ""
+                          }`}
+                        >
+                          <ImagePlus className="w-3.5 h-3.5 text-amber-700" />
+                          {uploadingRefImg
+                            ? "Đang tải ảnh..."
+                            : "+ Tải ảnh Demo / Mẫu"}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            multiple
+                            data-testid="drawer-upload-order-ref-input"
+                            className="hidden"
+                            disabled={saving || uploadingRefImg}
+                            onChange={(e) => {
+                              void handleUploadOrderRefImages(e.target.files);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      <AssetPreviewGallery
+                        items={orderReferenceGallery}
+                        emptyText="Người order chưa đính kèm ảnh demo hay link tư liệu nào — có thể bấm '+ Tải ảnh Demo / Mẫu' để bổ sung trực tiếp."
+                        removing={saving}
+                        onRemove={(assetId) =>
+                          void runPatch(
+                            { deleteAssetId: assetId },
+                            "Đã gỡ tệp tư liệu."
+                          )
+                        }
+                        testIdPrefix="drawer-order-demo-gallery"
+                      />
+
+                      {task.parentTask?.caption?.trim() && (
+                        <div className="rounded-xl border border-indigo-200/80 bg-white/90 px-3 py-2 text-xs space-y-1">
+                          <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-indigo-700">
+                            📝 Caption bài viết gốc ({task.parentTask.code})
+                          </div>
+                          <p className="text-slate-700 whitespace-pre-line leading-relaxed max-h-36 overflow-y-auto">
+                            {task.parentTask.caption}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {Boolean(task.tiktokMetaJson) &&
                     (() => {

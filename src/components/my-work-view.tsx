@@ -49,6 +49,7 @@ import {
   isUserAssignedToTask,
 } from "@/lib/task-assignees";
 import { softDeleteTasksByIds } from "@/lib/task-delete";
+import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import type { PendingMandatoryCourseSummary } from "@/lib/knowledge-data";
 import type {
@@ -591,9 +592,14 @@ export function MyWorkView({
       task.isMediaOrder ||
       task.taskType === "MEDIA_IMAGE" ||
       task.taskType === "MEDIA_VIDEO";
-    const hasDeliverableAsset = (task.assets ?? []).some(
-      (a) => a.kind === "DEMO" || a.kind === "FINAL" || a.kind === "PUBLISHED_LINK"
-    );
+    const hasDeliverableAsset = isMediaTask
+      ? splitMediaOrderAssets(task).mediaDeliverableAssets.length > 0
+      : (task.assets ?? []).some(
+          (a) =>
+            a.kind === "DEMO" ||
+            a.kind === "FINAL" ||
+            a.kind === "PUBLISHED_LINK"
+        );
     const hasOutput = isMediaTask
       ? hasDeliverableAsset
       : Boolean((task.caption || "").trim()) || (task.assets?.length ?? 0) > 0;
