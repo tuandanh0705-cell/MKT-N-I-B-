@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import {
   Bot,
   Camera,
@@ -19,6 +19,7 @@ import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import { PlatformLogo } from "@/components/platform-logo";
 import {
   deriveDefaultFormat,
+  getAllowedContentStatusesForRole,
   getContentRouteMeta,
   getContentStatusDisplay,
   getPostFormatMeta,
@@ -35,7 +36,149 @@ import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
 import type { GeminiQcCheckResponse } from "@/lib/gemini-shared";
 import type { ProjectChannelSuggestions, SimpleUser, TaskItem } from "@/types/crm";
-import type { UserRole } from "@/generated/prisma/client";
+import type { TaskStatus, UserRole } from "@/generated/prisma/client";
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_24H_RE = /^\d{2}:\d{2}$/;
+
+/**
+ * Ô nhập ngày / giờ inline an toàn: giữ nháp cục bộ khi đang gõ, không khóa input giữa chừng
+ * và chỉ gửi PATCH khi chọn xong ngày hợp lệ (hoặc xóa hẳn rồi rời ô), tránh lỗi mất ngày/giờ.
+ */
+function InlineSafeDateInput({
+  value,
+  ariaLabel,
+  disabled,
+  className,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  disabled?: boolean;
+  className?: string;
+  onCommit: (nextDate: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [lastCommitted, setLastCommitted] = useState(value);
+  const [prevProp, setPrevProp] = useState(value);
+  if (!focused && prevProp !== value) {
+    setPrevProp(value);
+    setDraft(value);
+    setLastCommitted(value);
+  }
+
+  function commitIfChanged(candidate: string) {
+    const cleaned = candidate.trim();
+    if (cleaned !== "" && !ISO_DATE_RE.test(cleaned)) return;
+    if (cleaned === lastCommitted) return;
+    setLastCommitted(cleaned);
+    onCommit(cleaned);
+  }
+
+  return (
+    <input
+      type="date"
+      aria-label={ariaLabel}
+      value={focused ? draft : value}
+      disabled={disabled && !focused}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(value);
+        setLastCommitted(value);
+      }}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        // Lưu ngay khi chọn ngày hoàn chỉnh từ lịch popup; bỏ qua chuỗi rỗng tạm khi đang gõ bàn phím
+        if (ISO_DATE_RE.test(next)) {
+          commitIfChanged(next);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commitIfChanged(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          setDraft(value);
+          setFocused(false);
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+}
+
+function InlineSafeTimeInput({
+  value,
+  ariaLabel,
+  disabled,
+  className,
+  onCommit,
+}: {
+  value: string;
+  ariaLabel: string;
+  disabled?: boolean;
+  className?: string;
+  onCommit: (nextTime: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const [lastCommitted, setLastCommitted] = useState(value);
+  const [prevProp, setPrevProp] = useState(value);
+  if (!focused && prevProp !== value) {
+    setPrevProp(value);
+    setDraft(value);
+    setLastCommitted(value);
+  }
+
+  function commitIfChanged(candidate: string) {
+    const cleaned = candidate.trim();
+    if (!TIME_24H_RE.test(cleaned)) return;
+    if (cleaned === lastCommitted) return;
+    setLastCommitted(cleaned);
+    onCommit(cleaned);
+  }
+
+  return (
+    <input
+      type="time"
+      aria-label={ariaLabel}
+      value={focused ? draft : value}
+      disabled={disabled && !focused}
+      onFocus={() => {
+        setFocused(true);
+        setDraft(value);
+        setLastCommitted(value);
+      }}
+      onChange={(e) => {
+        const next = e.target.value;
+        setDraft(next);
+        if (TIME_24H_RE.test(next)) {
+          commitIfChanged(next);
+        }
+      }}
+      onBlur={() => {
+        setFocused(false);
+        commitIfChanged(draft);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          setDraft(value);
+          setFocused(false);
+          e.currentTarget.blur();
+        }
+      }}
+      className={className}
+    />
+  );
+}
 
 interface ContentCalendarRowProps {
   task: TaskItem;
@@ -298,13 +441,11 @@ export function ContentCalendarRow({
       {/* 1. Ngày đăng + Giờ đăng bên dưới */}
       <td className="py-2.5 px-2 whitespace-nowrap">
         <div className="space-y-1">
-          <input
-            type="date"
-            aria-label={`Ngày đăng ${t.code}`}
+          <InlineSafeDateInput
+            ariaLabel={`Ngày đăng ${t.code}`}
             value={pubDateVal}
             disabled={rowBusy}
-            onChange={(e) => {
-              const nextDate = e.target.value;
+            onCommit={(nextDate) => {
               const keepTime = pubTimeVal || "09:00";
               onPatchTaskInline(
                 t.id,
@@ -324,13 +465,11 @@ export function ContentCalendarRow({
           />
           <div className="flex items-center gap-1">
             <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-            <input
-              type="time"
-              aria-label={`Giờ đăng ${t.code}`}
+            <InlineSafeTimeInput
+              ariaLabel={`Giờ đăng ${t.code}`}
               value={pubTimeVal}
               disabled={rowBusy}
-              onChange={(e) => {
-                const nextTime = e.target.value;
+              onCommit={(nextTime) => {
                 if (!nextTime) return;
                 const targetDate = pubDateVal || todayStr;
                 onPatchTaskInline(
@@ -373,29 +512,33 @@ export function ContentCalendarRow({
       </td>
 
       {/* 3. Nội dung / Brief */}
-      <td
-        onClick={() => onOpenEditor(t)}
-        className="py-2.5 px-2 cursor-pointer group max-w-[200px]"
-      >
-        <div className="font-bold text-slate-900 group-hover:text-blue-700 line-clamp-3 leading-snug">
-          {t.title}
-        </div>
-        <div className="mt-1 flex flex-wrap items-center gap-1">
-          <span className="font-mono text-[10px] text-slate-400">{t.code}</span>
-          {t.sourceTask && (
-            <span
-              title={`Chuyển tiếp từ ${t.sourceTask.project?.name || "dự án gốc"} (${t.sourceTask.code}): ${t.sourceTask.title}`}
-              className="rounded bg-teal-50 border border-teal-200 text-teal-800 px-1.5 py-0.5 text-[10px] font-bold truncate max-w-[165px]"
-            >
-              ↪ {t.sourceTask.project?.name || t.sourceTask.code}
-            </span>
-          )}
-          {t.contentPillar && (
-            <span className="rounded bg-emerald-50 border border-emerald-200 text-emerald-800 px-1.5 py-0.5 text-[10px] truncate max-w-[130px]">
-              {t.contentPillar}
-            </span>
-          )}
-        </div>
+      <td className="py-2.5 px-2 max-w-[200px]">
+        <button
+          type="button"
+          data-testid={`content-row-title-btn-${t.id}`}
+          onClick={() => onOpenEditor(t)}
+          className="w-full text-left cursor-pointer group"
+        >
+          <div className="font-bold text-slate-900 group-hover:text-blue-700 line-clamp-3 leading-snug">
+            {t.title}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center gap-1">
+            <span className="font-mono text-[10px] text-slate-400">{t.code}</span>
+            {t.sourceTask && (
+              <span
+                title={`Chuyển tiếp từ ${t.sourceTask.project?.name || "dự án gốc"} (${t.sourceTask.code}): ${t.sourceTask.title}`}
+                className="rounded bg-teal-50 border border-teal-200 text-teal-800 px-1.5 py-0.5 text-[10px] font-bold truncate max-w-[165px]"
+              >
+                ↪ {t.sourceTask.project?.name || t.sourceTask.code}
+              </span>
+            )}
+            {t.contentPillar && (
+              <span className="rounded bg-emerald-50 border border-emerald-200 text-emerald-800 px-1.5 py-0.5 text-[10px] truncate max-w-[130px]">
+                {t.contentPillar}
+              </span>
+            )}
+          </div>
+        </button>
       </td>
 
       {/* 4. Nền tảng */}
@@ -436,14 +579,31 @@ export function ContentCalendarRow({
       >
         {t.caption && t.caption.trim() ? (
           <div className="rounded-xl border border-slate-200 hover:border-blue-400 bg-slate-50/70 hover:bg-blue-50/30 p-2 space-y-1 transition">
-            <p className="text-slate-800 line-clamp-3 whitespace-pre-line leading-snug">
-              {t.caption}
-            </p>
+            <button
+              type="button"
+              data-testid={`content-row-caption-btn-${t.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenEditor(t);
+              }}
+              className="w-full text-left cursor-pointer"
+            >
+              <p className="text-slate-800 line-clamp-3 whitespace-pre-line leading-snug">
+                {t.caption}
+              </p>
+            </button>
             <div className="flex items-center justify-between gap-2 text-[10px]">
-              <span className="font-semibold text-blue-600 inline-flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenEditor(t);
+                }}
+                className="font-semibold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1 cursor-pointer"
+              >
                 <PenLine className="w-3 h-3" />
                 Sửa ({t.caption.length})
-              </span>
+              </button>
               {savedAiResult && (
                 <button
                   type="button"
@@ -468,10 +628,18 @@ export function ContentCalendarRow({
           </div>
         ) : (
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="rounded-xl border border-dashed border-blue-300 hover:border-blue-500 hover:bg-blue-50/60 px-2.5 py-2 text-[11px] font-bold text-blue-700 inline-flex items-center gap-1.5 transition">
+            <button
+              type="button"
+              data-testid={`content-row-caption-btn-${t.id}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenEditor(t);
+              }}
+              className="rounded-xl border border-dashed border-blue-300 hover:border-blue-500 hover:bg-blue-50/60 px-2.5 py-2 text-[11px] font-bold text-blue-700 inline-flex items-center gap-1.5 transition cursor-pointer"
+            >
               <PenLine className="w-3.5 h-3.5" />
               Viết bài
-            </span>
+            </button>
             {savedAiResult && (
               <button
                 type="button"
@@ -507,13 +675,75 @@ export function ContentCalendarRow({
         />
       </td>
 
-      {/* 7. Tình trạng (Sau Format, trước Deadline) */}
+      {/* 7. Tình trạng (Sau Format, trước Deadline — Leader đổi trực tiếp mọi trạng thái, đồng bộ TikTok) */}
       <td className="py-2.5 px-2 whitespace-nowrap">
-        <span
-          className={`inline-block rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusMeta.badgeClass}`}
+        <select
+          data-testid={`content-row-status-${t.id}`}
+          aria-label={`Tình trạng ${t.code}`}
+          value={t.status}
+          disabled={rowBusy}
+          onChange={(e) => {
+            const nextStatus = e.target.value as TaskStatus;
+            if (nextStatus === t.status) return;
+            if (nextStatus === "WAITING_APPROVAL") {
+              if (!t.caption?.trim()) {
+                onRequireCaptionBeforeSubmit(t);
+                return;
+              }
+              onPatchTaskInline(
+                t.id,
+                {
+                  action: "SUBMIT_FOR_REVIEW",
+                  notifyUrl: `/projects/${projectSlug}?tab=CONTENT_CALENDAR&taskId=${t.id}`,
+                },
+                `Đã gửi bài ${t.code} & thông báo cho Leader duyệt!`
+              );
+              return;
+            }
+            if (nextStatus === "APPROVED_FINAL" && currentUserRole === "LEADER") {
+              onPatchTaskInline(
+                t.id,
+                { action: "APPROVE" },
+                `Đã duyệt Final bài ${t.code}!`
+              );
+              return;
+            }
+            if (nextStatus === "PUBLISHED") {
+              onPatchTaskInline(
+                t.id,
+                { action: "MARK_PUBLISHED", isAired: true },
+                `Đã đánh dấu Đã Air / Đăng bài ${t.code}!`
+              );
+              return;
+            }
+            if (nextStatus === "DONE") {
+              onPatchTaskInline(
+                t.id,
+                { action: "MARK_DONE" },
+                `Đã hoàn tất bài ${t.code}!`
+              );
+              return;
+            }
+            onPatchTaskInline(
+              t.id,
+              { status: nextStatus, isAired: false },
+              "Đã cập nhật tình trạng bài viết."
+            );
+          }}
+          className={`rounded-full border px-2 py-1 text-[11px] font-bold cursor-pointer max-w-[140px] ${statusMeta.badgeClass}`}
         >
-          {statusMeta.label}
-        </span>
+          {getAllowedContentStatusesForRole(currentUserRole, t.status).map(
+            (opt) => (
+              <option
+                key={opt.value}
+                value={opt.value}
+                disabled={opt.disabled}
+              >
+                {opt.label}
+              </option>
+            )
+          )}
+        </select>
       </td>
 
       {/* 8. Deadline gộp (Dòng trên: Content, Dòng dưới: Ấn phẩm) */}
@@ -523,15 +753,14 @@ export function ContentCalendarRow({
             <span className="w-14 shrink-0 text-[10px] font-bold text-emerald-700">
               Content
             </span>
-            <input
-              type="date"
-              aria-label={`Deadline Content ${t.code}`}
+            <InlineSafeDateInput
+              ariaLabel={`Deadline Content ${t.code}`}
               value={contentDueVal}
               disabled={rowBusy}
-              onChange={(e) =>
+              onCommit={(nextDate) =>
                 onPatchTaskInline(t.id, {
                   dueAt: replaceVnDatePreservingTime(
-                    e.target.value,
+                    nextDate,
                     t.dueAt,
                     "17:00"
                   ),
@@ -544,15 +773,14 @@ export function ContentCalendarRow({
             <span className="w-14 shrink-0 text-[10px] font-bold text-amber-700">
               Ấn phẩm
             </span>
-            <input
-              type="date"
-              aria-label={`Deadline Ấn phẩm ${t.code}`}
+            <InlineSafeDateInput
+              ariaLabel={`Deadline Ấn phẩm ${t.code}`}
               value={mediaDueVal}
               disabled={rowBusy}
-              onChange={(e) =>
+              onCommit={(nextDate) =>
                 onPatchTaskInline(t.id, {
                   mediaDueAt: replaceVnDatePreservingTime(
-                    e.target.value,
+                    nextDate,
                     t.mediaDueAt,
                     "17:00"
                   ),

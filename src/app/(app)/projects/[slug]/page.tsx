@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isMediaProductionUser } from "@/lib/constants";
+import { isMediaProductionUser, isNoProjectSlug } from "@/lib/constants";
 import {
   buildProjectVisibilityWhere,
   buildTaskVisibilityWhere,
@@ -34,7 +34,7 @@ export default async function ProjectDetailPage({
     params,
     searchParams,
   ]);
-  if (isMediaProductionUser(user.role, user.departmentScope)) {
+  if (isMediaProductionUser(user.role, user.departmentScope) || isNoProjectSlug(slug)) {
     if (taskId) {
       redirect(
         `/my-work?taskId=${encodeURIComponent(taskId)}${

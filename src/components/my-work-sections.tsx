@@ -188,6 +188,7 @@ export function MyWorkInlineCreateForm({
             onChange={(e) => onChangeProjectId(e.target.value)}
             className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700"
           >
+            <option value="">— Không thuộc dự án —</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

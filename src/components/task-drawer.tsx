@@ -50,6 +50,7 @@ import { useToast } from "@/components/toast-provider";
 import { useGeminiQcRunner } from "@/hooks/use-gemini-qc";
 import {
   isMediaProductionUser,
+  isNoProjectSlug,
   isTaskOverdue,
   taskRequiresLeaderApproval,
 } from "@/lib/constants";
@@ -65,7 +66,7 @@ import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
-import type { SimpleUser, TaskItem } from "@/types/crm";
+import type { SimpleProject, SimpleUser, TaskItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
 export type DrawerTab = "OVERVIEW" | "CHAT" | "OUTPUT_QC" | "SUBTASKS_LOG";
@@ -109,6 +110,7 @@ function TaskDrawerInner({
 
   const [task, setTask] = useState<TaskItem | null>(null);
   const [users, setUsers] = useState<SimpleUser[]>([]);
+  const [projects, setProjects] = useState<SimpleProject[]>([]);
   const [aiConfig, setAiConfig] = useState<GeminiConfigInfo | undefined>(
     undefined
   );
@@ -176,15 +178,19 @@ function TaskDrawerInner({
       fetch("/api/users")
         .then((r) => (r.ok ? r.json() : { users: [] }))
         .catch(() => ({ users: [] })),
+      fetch("/api/projects?light=1")
+        .then((r) => (r.ok ? r.json() : { projects: [] }))
+        .catch(() => ({ projects: [] })),
       fetch("/api/outputs/ai-settings")
         .then((r) => (r.ok ? r.json() : undefined))
         .catch(() => undefined),
     ])
-      .then(([loadedTask, usersData, loadedAi]) => {
+      .then(([loadedTask, usersData, projectsData, loadedAi]) => {
         if (!active) return;
         setTask(loadedTask);
         syncDrafts(loadedTask);
         setUsers(usersData.users || []);
+        setProjects(projectsData.projects || []);
         if (loadedAi) setAiConfig(loadedAi as GeminiConfigInfo);
       })
       .catch((err) => {
@@ -265,7 +271,7 @@ function TaskDrawerInner({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId: task.project.id,
+          projectId: isNoProjectSlug(task.project.slug) ? null : task.project.id,
           title: `${task.title} (Bản sao)`,
           taskType: task.taskType,
           platform: task.platform,
@@ -901,6 +907,7 @@ function TaskDrawerInner({
                     <TaskDrawerEditForm
                       task={task}
                       users={users}
+                      projects={projects}
                       saving={saving}
                       onCancel={() => setEditMode(false)}
                       onSave={runPatch}

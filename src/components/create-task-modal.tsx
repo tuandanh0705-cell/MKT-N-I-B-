@@ -143,9 +143,7 @@ export function CreateTaskModal({
   const [orderMode, setOrderMode] = useState<"MEDIA" | "TASK">(
     initialIsMedia ? "MEDIA" : "TASK"
   );
-  const [projectId, setProjectId] = useState(
-    defaultProjectId || projects[0]?.id || ""
-  );
+  const [projectId, setProjectId] = useState(defaultProjectId ?? "");
   const [title, setTitle] = useState(defaultTitle || "");
   const [taskType, setTaskType] = useState<TaskType>(
     defaultTaskType || (initialIsMedia ? "MEDIA_IMAGE" : "CONTENT_SOCIAL")
@@ -219,8 +217,10 @@ export function CreateTaskModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const activeProjectId = projectId || defaultProjectId || projects[0]?.id || "";
-  const activeProject = projects.find((p) => p.id === activeProjectId);
+  const activeProjectId = projectId;
+  const activeProject = activeProjectId
+    ? projects.find((p) => p.id === activeProjectId)
+    : undefined;
   const projectPillars = Array.isArray(activeProject?.contentPillarsJson)
     ? (activeProject?.contentPillarsJson as string[])
     : DEFAULT_CONTENT_PILLARS;
@@ -409,7 +409,7 @@ export function CreateTaskModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId: activeProjectId,
+          projectId: activeProjectId || null,
           title: effectiveTitle,
           taskType,
           platform: effectivePlatform,
@@ -592,14 +592,15 @@ export function CreateTaskModal({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Dự án *
+                  Dự án <span className="text-slate-400 font-normal">(tùy chọn)</span>
                 </label>
                 <select
-                  required
+                  data-testid="create-task-project-select"
                   value={activeProjectId}
                   onChange={(e) => setProjectId(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
                 >
+                  <option value="">— Không thuộc dự án nào —</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}

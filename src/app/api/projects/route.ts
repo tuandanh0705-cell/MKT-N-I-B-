@@ -43,10 +43,20 @@ function normalizeMasterLinkUrl(
   }
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  if (searchParams.get("light") === "1") {
+    const projects = await prisma.project.findMany({
+      where: buildProjectVisibilityWhere(user),
+      orderBy: { createdAt: "asc" },
+      select: { id: true, slug: true, name: true, color: true },
+    });
+    return NextResponse.json({ projects });
   }
 
   const projects = await prisma.project.findMany({

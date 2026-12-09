@@ -37,6 +37,7 @@ import type { AppliedOptionRename } from "@/components/project-content-options-m
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
 import {
   deriveDefaultFormat,
+  getAllowedContentStatusesForRole,
   getContentStatusDisplay,
   getProjectContentOptions,
   normalizeProjectOverview,
@@ -66,7 +67,7 @@ import type {
   SimpleUser,
   TaskItem,
 } from "@/types/crm";
-import type { UserRole } from "@/generated/prisma/client";
+import type { TaskStatus, UserRole } from "@/generated/prisma/client";
 
 export interface ContentPostPrefill {
   title?: string;
@@ -225,6 +226,7 @@ function ContentPostEditorInner({
     task?.dueAt ? getVnDateString(new Date(task.dueAt)) : ""
   );
   const [productLink, setProductLink] = useState(task?.productLink || "");
+  const [status, setStatus] = useState<TaskStatus>(task?.status || "DRAFT");
   const [isAired, setIsAired] = useState(Boolean(task?.isAired));
   const [newAssetUrl, setNewAssetUrl] = useState("");
 
@@ -260,11 +262,12 @@ function ContentPostEditorInner({
   );
 
   const statusMeta = task
-    ? getContentStatusDisplay(task.status, isAired)
+    ? getContentStatusDisplay(status, isAired)
     : {
         label: "Bài mới",
         badgeClass: "bg-slate-100 text-slate-700 border-slate-300",
       };
+  const isLeader = currentUserRole === "LEADER";
 
   const savedPreviewAssets = getTaskPreviewAssets({
     assets: savedAssets,
@@ -450,7 +453,117 @@ function ContentPostEditorInner({
     );
   }
 
-  async function savePost(mode: "DRAFT" | "SUBMIT_REVIEW") {
+  function buildEditorSavePayload(cleanedTitle: string) {
+    const scheduledPublishAt = publishDate
+      ? `${publishDate}T${publishTime || "09:00"}:00+07:00`
+      : null;
+    const mediaDueAt = replaceVnDatePreservingTime(
+      mediaDueDate,
+      task?.mediaDueAt,
+      "17:00"
+    );
+    const dueAt = replaceVnDatePreservingTime(
+      contentDueDate,
+      task?.dueAt,
+      "17:00"
+    );
+
+    // Xây dựng thứ tự hợp nhất cuối cùng (#1 -> #N) giữa ảnh đã lưu và ảnh nháp mới
+    type SaveOrderedEntry =
+      | { kind: "SAVED"; assetId: string; url: string }
+      | { kind: "DRAFT"; url: string; label: string };
+
+    const entryByKey = new Map<string, SaveOrderedEntry>();
+    const defaultOrderedKeys: string[] = [];
+    for (const a of savedPreviewAssets) {
+      const key = `saved:${a.id}`;
+      entryByKey.set(key, { kind: "SAVED", assetId: a.id, url: a.url });
+      defaultOrderedKeys.push(key);
+    }
+    for (const d of editorDraftItems) {
+      const key = `draft:${d.key}`;
+      entryByKey.set(key, {
+        kind: "DRAFT",
+        url: d.url.trim(),
+        label: d.label,
+      });
+      defaultOrderedKeys.push(key);
+    }
+
+    const finalKeySequence: string[] = [];
+    const seenKeys = new Set<string>();
+    for (const k of [...mediaOrderKeys, ...defaultOrderedKeys]) {
+      if (entryByKey.has(k) && !seenKeys.has(k)) {
+        finalKeySequence.push(k);
+        seenKeys.add(k);
+      }
+    }
+
+    const orderedEntries: SaveOrderedEntry[] = finalKeySequence
+      .map((k) => entryByKey.get(k)!)
+      .filter(Boolean);
+
+    if (newAssetUrl.trim()) {
+      orderedEntries.push({
+        kind: "DRAFT",
+        url: newAssetUrl.trim(),
+        label: "Ảnh / Thành phẩm bài viết",
+      });
+    }
+
+    const pendingAssetsPayload: Array<{
+      kind: "DEMO";
+      label: string;
+      url: string;
+      sortOrder: number;
+    }> = [];
+    const assetSortOrdersPayload: Array<{ id: string; sortOrder: number }> = [];
+    const seenPendingUrls = new Set<string>();
+
+    orderedEntries.forEach((entry, idx) => {
+      if (entry.kind === "SAVED") {
+        assetSortOrdersPayload.push({ id: entry.assetId, sortOrder: idx });
+      } else if (entry.url && !seenPendingUrls.has(entry.url)) {
+        seenPendingUrls.add(entry.url);
+        pendingAssetsPayload.push({
+          kind: "DEMO",
+          label:
+            entry.label?.trim() ||
+            (entry.url.startsWith("data:image/")
+              ? `Ảnh demo bài viết #${idx + 1}`
+              : "Ảnh / Thành phẩm bài viết"),
+          url: entry.url,
+          sortOrder: idx,
+        });
+      }
+    });
+
+    return {
+      coreFields: {
+        title: cleanedTitle,
+        caption,
+        platform,
+        publishChannel: publishChannel.trim() || null,
+        assigneeIds,
+        assigneeId: assigneeIds[0] || null,
+        contentAngle: route || null,
+        contentPillar: topic || null,
+        postFormat: format,
+        fbPostLayout: fbLayout,
+        scheduledPublishAt,
+        mediaDueAt,
+        dueAt,
+        productLink: productLink.trim() || null,
+        isAired,
+      },
+      pendingAssetsPayload,
+      assetSortOrdersPayload,
+    };
+  }
+
+  async function savePost(
+    mode: "DRAFT" | "SAVE_AND_CLOSE" | "SUBMIT_REVIEW" | "APPROVE_FINAL"
+  ) {
     const cleanedTitle = title.trim();
     if (!cleanedTitle) {
       showToast("Vui lòng nhập Nội dung / Ý tưởng ngắn cho bài viết.", "error");
@@ -466,124 +579,33 @@ function ContentPostEditorInner({
 
     setSaving(true);
     try {
-      const scheduledPublishAt = publishDate
-        ? `${publishDate}T${publishTime || "09:00"}:00+07:00`
-        : null;
-      const mediaDueAt = replaceVnDatePreservingTime(
-        mediaDueDate,
-        task?.mediaDueAt,
-        "17:00"
-      );
-      const dueAt = replaceVnDatePreservingTime(
-        contentDueDate,
-        task?.dueAt,
-        "17:00"
-      );
-
-      // Xây dựng thứ tự hợp nhất cuối cùng (#1 -> #N) giữa ảnh đã lưu và ảnh nháp mới
-      type SaveOrderedEntry =
-        | { kind: "SAVED"; assetId: string; url: string }
-        | { kind: "DRAFT"; url: string; label: string };
-
-      const entryByKey = new Map<string, SaveOrderedEntry>();
-      const defaultOrderedKeys: string[] = [];
-      for (const a of savedPreviewAssets) {
-        const key = `saved:${a.id}`;
-        entryByKey.set(key, { kind: "SAVED", assetId: a.id, url: a.url });
-        defaultOrderedKeys.push(key);
-      }
-      for (const d of editorDraftItems) {
-        const key = `draft:${d.key}`;
-        entryByKey.set(key, {
-          kind: "DRAFT",
-          url: d.url.trim(),
-          label: d.label,
-        });
-        defaultOrderedKeys.push(key);
-      }
-
-      const finalKeySequence: string[] = [];
-      const seenKeys = new Set<string>();
-      for (const k of [...mediaOrderKeys, ...defaultOrderedKeys]) {
-        if (entryByKey.has(k) && !seenKeys.has(k)) {
-          finalKeySequence.push(k);
-          seenKeys.add(k);
-        }
-      }
-
-      const orderedEntries: SaveOrderedEntry[] = finalKeySequence
-        .map((k) => entryByKey.get(k)!)
-        .filter(Boolean);
-
-      if (newAssetUrl.trim()) {
-        orderedEntries.push({
-          kind: "DRAFT",
-          url: newAssetUrl.trim(),
-          label: "Ảnh / Thành phẩm bài viết",
-        });
-      }
-
-      const pendingAssetsPayload: Array<{
-        kind: "DEMO";
-        label: string;
-        url: string;
-        sortOrder: number;
-      }> = [];
-      const assetSortOrdersPayload: Array<{ id: string; sortOrder: number }> =
-        [];
-      const seenPendingUrls = new Set<string>();
-
-      orderedEntries.forEach((entry, idx) => {
-        if (entry.kind === "SAVED") {
-          assetSortOrdersPayload.push({ id: entry.assetId, sortOrder: idx });
-        } else if (entry.url && !seenPendingUrls.has(entry.url)) {
-          seenPendingUrls.add(entry.url);
-          pendingAssetsPayload.push({
-            kind: "DEMO",
-            label:
-              entry.label?.trim() ||
-              (entry.url.startsWith("data:image/")
-                ? `Ảnh demo bài viết #${idx + 1}`
-                : "Ảnh / Thành phẩm bài viết"),
-            url: entry.url,
-            sortOrder: idx,
-          });
-        }
-      });
+      const { coreFields, pendingAssetsPayload, assetSortOrdersPayload } =
+        buildEditorSavePayload(cleanedTitle);
 
       if (!task) {
+        const createdStatus: TaskStatus =
+          mode === "APPROVE_FINAL" && isLeader
+            ? "APPROVED_FINAL"
+            : mode === "SUBMIT_REVIEW"
+              ? "WAITING_APPROVAL"
+              : caption.trim()
+                ? "IN_PROGRESS"
+                : "DRAFT";
         const res = await fetch("/api/tasks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             projectId: project.id,
-            title: cleanedTitle,
-            caption,
-            platform,
-            publishChannel: publishChannel.trim() || null,
+            ...coreFields,
             taskType: "CONTENT_SOCIAL",
             isMediaOrder: false,
             assigneeIds:
               assigneeIds.length > 0 ? assigneeIds : [currentUserId],
             assigneeId: assigneeIds[0] || currentUserId,
-            contentAngle: route || null,
-            contentPillar: topic || null,
-            postFormat: format,
-            fbPostLayout: fbLayout,
-            scheduledPublishAt,
-            mediaDueAt,
-            dueAt,
-            productLink: productLink.trim() || null,
-            isAired,
             matrixIdeaId: prefill?.matrixIdeaId || null,
             initialAssets:
               pendingAssetsPayload.length > 0 ? pendingAssetsPayload : undefined,
-            status:
-              mode === "SUBMIT_REVIEW"
-                ? "WAITING_APPROVAL"
-                : caption.trim()
-                  ? "IN_PROGRESS"
-                  : "DRAFT",
+            status: createdStatus,
           }),
         });
         const data = await res.json();
@@ -597,9 +619,11 @@ function ContentPostEditorInner({
         onSaved(data.task, prefill?.matrixIdeaId || null);
         window.dispatchEvent(new CustomEvent("reviews-count-updated"));
         showToast(
-          mode === "SUBMIT_REVIEW"
-            ? "Đã lưu bài & gửi thông báo cho Leader duyệt!"
-            : "Đã lưu bài viết vào Nội dung chi tiết."
+          mode === "APPROVE_FINAL" && isLeader
+            ? "Đã tạo & duyệt Final bài viết!"
+            : mode === "SUBMIT_REVIEW"
+              ? "Đã lưu bài & gửi thông báo cho Leader duyệt!"
+              : "Đã lưu bài viết vào Nội dung chi tiết."
         );
         onClose();
         return;
@@ -607,25 +631,32 @@ function ContentPostEditorInner({
 
       // Cập nhật bài đã có
       const notifyUrl = `/projects/${project.slug}?tab=CONTENT_CALENDAR&taskId=${task.id}`;
+      let statusPatch: Record<string, unknown> = {};
+      if (mode === "APPROVE_FINAL" && isLeader) {
+        statusPatch = { action: "APPROVE" };
+      } else if (mode === "SUBMIT_REVIEW") {
+        statusPatch = { action: "SUBMIT_FOR_REVIEW", notifyUrl };
+      } else if (status !== task.status) {
+        if (status === "WAITING_APPROVAL") {
+          statusPatch = { action: "SUBMIT_FOR_REVIEW", notifyUrl };
+        } else if (status === "APPROVED_FINAL" && isLeader) {
+          statusPatch = { action: "APPROVE" };
+        } else if (status === "PUBLISHED") {
+          statusPatch = { action: "MARK_PUBLISHED", isAired: true };
+        } else if (status === "DONE") {
+          statusPatch = { action: "MARK_DONE" };
+        } else {
+          statusPatch = { status, isAired: false };
+        }
+      } else if (task.status === "DRAFT" && caption.trim() && status === "DRAFT") {
+        statusPatch = { status: "IN_PROGRESS" };
+      }
+
       const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: cleanedTitle,
-          caption,
-          platform,
-          publishChannel: publishChannel.trim() || null,
-          assigneeIds,
-          assigneeId: assigneeIds[0] || null,
-          contentAngle: route || null,
-          contentPillar: topic || null,
-          postFormat: format,
-          fbPostLayout: fbLayout,
-          scheduledPublishAt,
-          mediaDueAt,
-          dueAt,
-          productLink: productLink.trim() || null,
-          isAired,
+          ...coreFields,
           ...(pendingAssetsPayload.length > 0
             ? { newAssets: pendingAssetsPayload }
             : {}),
@@ -633,11 +664,7 @@ function ContentPostEditorInner({
           (pendingAssetsPayload.length > 0 || mediaOrderKeys.length > 0)
             ? { assetSortOrders: assetSortOrdersPayload }
             : {}),
-          ...(mode === "SUBMIT_REVIEW"
-            ? { action: "SUBMIT_FOR_REVIEW", notifyUrl }
-            : task.status === "DRAFT" && caption.trim()
-              ? { status: "IN_PROGRESS" }
-              : {}),
+          ...statusPatch,
         }),
       });
       const data = await res.json();
@@ -651,14 +678,26 @@ function ContentPostEditorInner({
       if (data.task?.assets) {
         setSavedAssets(data.task.assets);
       }
+      if (data.task?.status) {
+        setStatus(data.task.status);
+      }
+      if (typeof data.task?.isAired === "boolean") {
+        setIsAired(data.task.isAired);
+      }
       onSaved(data.task, prefill?.matrixIdeaId || task.matrixIdeaId || null);
       window.dispatchEvent(new CustomEvent("reviews-count-updated"));
       showToast(
-        mode === "SUBMIT_REVIEW"
-          ? "Đã lưu bài & bắn thông báo tới Leader duyệt!"
-          : "Đã lưu nội dung bài viết."
+        mode === "APPROVE_FINAL" && isLeader
+          ? "Đã lưu chỉnh sửa & duyệt Final bài viết!"
+          : mode === "SUBMIT_REVIEW"
+            ? "Đã lưu bài & bắn thông báo tới Leader duyệt!"
+            : "Đã lưu nội dung bài viết."
       );
-      if (mode === "SUBMIT_REVIEW") {
+      if (
+        mode === "SUBMIT_REVIEW" ||
+        mode === "SAVE_AND_CLOSE" ||
+        mode === "APPROVE_FINAL"
+      ) {
         onClose();
       }
     } finally {
@@ -668,12 +707,28 @@ function ContentPostEditorInner({
 
   async function handleLeaderDecision(action: "APPROVE" | "REQUEST_REVISION") {
     if (!task) return;
+    const cleanedTitle = title.trim();
+    if (!cleanedTitle) {
+      showToast("Vui lòng nhập Nội dung / Ý tưởng ngắn cho bài viết.", "error");
+      return;
+    }
     setSaving(true);
     try {
+      // Lưu luôn toàn bộ nội dung Leader vừa chỉnh sửa cùng lúc với thao tác Duyệt / Trả sửa
+      const { coreFields, pendingAssetsPayload, assetSortOrdersPayload } =
+        buildEditorSavePayload(cleanedTitle);
       const res = await fetch(`/api/tasks/${task.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          ...coreFields,
+          ...(pendingAssetsPayload.length > 0
+            ? { newAssets: pendingAssetsPayload }
+            : {}),
+          ...(assetSortOrdersPayload.length > 0 &&
+          (pendingAssetsPayload.length > 0 || mediaOrderKeys.length > 0)
+            ? { assetSortOrders: assetSortOrdersPayload }
+            : {}),
           action,
           ...(action === "REQUEST_REVISION"
             ? {
@@ -689,12 +744,18 @@ function ContentPostEditorInner({
         showToast(data.error || "Không xử lý được thao tác duyệt.", "error");
         return;
       }
+      setNewAssetUrl("");
+      setEditorDraftItems([]);
+      setMediaOrderKeys([]);
+      if (data.task?.assets) {
+        setSavedAssets(data.task.assets);
+      }
       onSaved(data.task, task.matrixIdeaId || null);
       window.dispatchEvent(new CustomEvent("reviews-count-updated"));
       showToast(
         action === "APPROVE"
-          ? "Đã duyệt Final bài viết & báo cho người viết!"
-          : "Đã trả bài yêu cầu sửa & gửi thông báo."
+          ? "Đã lưu chỉnh sửa & duyệt Final bài viết!"
+          : "Đã lưu chỉnh sửa & gửi yêu cầu sửa bài."
       );
       onClose();
     } finally {
@@ -705,7 +766,12 @@ function ContentPostEditorInner({
   const lineCount = caption ? caption.split("\n").length : 0;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      data-testid="content-post-editor-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
+    >
       <div
         className="fixed inset-0 clay-backdrop"
         onClick={onClose}
@@ -725,11 +791,39 @@ function ContentPostEditorInner({
                 {task.code}
               </span>
             )}
-            <span
-              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${statusMeta.badgeClass}`}
-            >
-              {statusMeta.label}
-            </span>
+            {task ? (
+              <select
+                data-testid="editor-status-select"
+                aria-label="Trạng thái bài viết"
+                value={status}
+                disabled={saving}
+                onChange={(e) => {
+                  const nextStatus = e.target.value as TaskStatus;
+                  setStatus(nextStatus);
+                  setIsAired(nextStatus === "PUBLISHED");
+                }}
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold cursor-pointer ${statusMeta.badgeClass}`}
+              >
+                {getAllowedContentStatusesForRole(
+                  currentUserRole,
+                  task.status
+                ).map((opt) => (
+                  <option
+                    key={opt.value}
+                    value={opt.value}
+                    disabled={opt.disabled}
+                  >
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span
+                className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${statusMeta.badgeClass}`}
+              >
+                {statusMeta.label}
+              </span>
+            )}
             {topic && (
               <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
                 Matrix: {topic}
@@ -1294,71 +1388,111 @@ function ContentPostEditorInner({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
-            {currentUserRole === "LEADER" &&
-              task &&
-              task.status === "WAITING_APPROVAL" && (
-                <>
-                  {showRevisionInput ? (
-                    <div className="flex items-center gap-1.5">
-                      <input
-                        type="text"
-                        value={leaderFeedback}
-                        onChange={(e) => setLeaderFeedback(e.target.value)}
-                        placeholder="Nhập lý do/chỗ cần sửa..."
-                        className="rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs w-56"
-                      />
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => handleLeaderDecision("REQUEST_REVISION")}
-                        className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 text-xs font-bold cursor-pointer"
-                      >
-                        Gửi yêu cầu sửa
-                      </button>
-                    </div>
-                  ) : (
+            {isLeader && task && task.status === "WAITING_APPROVAL" && (
+              <>
+                {showRevisionInput ? (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      value={leaderFeedback}
+                      onChange={(e) => setLeaderFeedback(e.target.value)}
+                      placeholder="Nhập lý do/chỗ cần sửa..."
+                      className="rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-xs w-56"
+                    />
                     <button
                       type="button"
                       disabled={saving}
-                      onClick={() => setShowRevisionInput(true)}
-                      className="rounded-xl bg-rose-500 hover:bg-rose-600 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      onClick={() => handleLeaderDecision("REQUEST_REVISION")}
+                      className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3 py-2 text-xs font-bold cursor-pointer"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Trả sửa
+                      Gửi yêu cầu sửa
                     </button>
-                  )}
-
+                  </div>
+                ) : (
                   <button
                     type="button"
                     disabled={saving}
-                    onClick={() => handleLeaderDecision("APPROVE")}
+                    onClick={() => setShowRevisionInput(true)}
+                    className="rounded-xl bg-rose-500 hover:bg-rose-600 text-white px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Trả sửa
+                  </button>
+                )}
+              </>
+            )}
+
+            {isLeader ? (
+              <>
+                {task && (
+                  <button
+                    type="button"
+                    data-testid="editor-save-draft-btn"
+                    disabled={saving}
+                    onClick={() => savePost("DRAFT")}
+                    className="rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {saving ? "Đang lưu..." : "Lưu tạm"}
+                  </button>
+                )}
+
+                {(!task ||
+                  (task.status !== "APPROVED_FINAL" &&
+                    task.status !== "PUBLISHED" &&
+                    task.status !== "DONE")) && (
+                  <button
+                    type="button"
+                    data-testid="editor-leader-approve-btn"
+                    disabled={saving}
+                    onClick={() =>
+                      task
+                        ? handleLeaderDecision("APPROVE")
+                        : savePost("APPROVE_FINAL")
+                    }
                     className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    Duyệt bài Final
+                    Lưu &amp; Duyệt Final
                   </button>
-                </>
-              )}
+                )}
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => savePost("DRAFT")}
-              className="rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" />
-              {saving ? "Đang lưu..." : "Lưu nháp / Cập nhật"}
-            </button>
+                <button
+                  type="button"
+                  data-testid="editor-leader-save-btn"
+                  disabled={saving}
+                  onClick={() => savePost("SAVE_AND_CLOSE")}
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {saving ? "Đang lưu..." : "Lưu thay đổi"}
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-testid="editor-save-draft-btn"
+                  disabled={saving}
+                  onClick={() => savePost("DRAFT")}
+                  className="rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 px-4 py-2 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  {saving ? "Đang lưu..." : "Lưu nháp / Cập nhật"}
+                </button>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => savePost("SUBMIT_REVIEW")}
-              className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <Send className="w-3.5 h-3.5" />
-              Viết xong • Gửi Leader duyệt
-            </button>
+                <button
+                  type="button"
+                  data-testid="editor-submit-review-btn"
+                  disabled={saving}
+                  onClick={() => savePost("SUBMIT_REVIEW")}
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Viết xong • Gửi Leader duyệt
+                </button>
+              </>
+            )}
           </div>
         </div>
       </div>

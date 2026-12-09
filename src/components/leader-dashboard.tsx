@@ -43,7 +43,12 @@ import {
 } from "@/components/pirate-3d-stage";
 import { MotivationalQuoteWidget } from "@/components/motivational-quote-widget";
 import { BirthdayCelebrationBanner } from "@/components/birthday-banner";
-import { TASK_TYPE_META, isTaskOverdue } from "@/lib/constants";
+import {
+  NO_PROJECT_LABEL,
+  TASK_TYPE_META,
+  isNoProjectSlug,
+  isTaskOverdue,
+} from "@/lib/constants";
 import { getPlatformChannelMeta } from "@/lib/platform-meta";
 import { PlatformLogo } from "@/components/platform-logo";
 import { getToneCopy } from "@/lib/tone";
@@ -203,9 +208,19 @@ export function LeaderDashboard({
     });
   }, [capacity, todayCheckins]);
 
+  const hasNoProjectTasks = useMemo(
+    () => tasks.some((t) => isNoProjectSlug(t.project.slug)),
+    [tasks]
+  );
+
   const filteredTasks = useMemo(() => {
     return tasks.filter((t) => {
-      if (selectedProjectId !== "ALL" && t.project.id !== selectedProjectId) {
+      if (selectedProjectId === "__NO_PROJECT__") {
+        if (!isNoProjectSlug(t.project.slug)) return false;
+      } else if (
+        selectedProjectId !== "ALL" &&
+        t.project.id !== selectedProjectId
+      ) {
         return false;
       }
       if (
@@ -796,6 +811,9 @@ export function LeaderDashboard({
                 buttonClassName="border-blue-100 bg-white text-slate-700 hover:border-blue-300"
                 options={[
                   { value: "ALL", label: "Tất cả Hải đồ" },
+                  ...(hasNoProjectTasks
+                    ? [{ value: "__NO_PROJECT__", label: NO_PROJECT_LABEL }]
+                    : []),
                   ...projects.map((p) => ({ value: p.id, label: p.name })),
                 ]}
               />

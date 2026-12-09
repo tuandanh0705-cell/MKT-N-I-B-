@@ -8,7 +8,16 @@ import {
 import { evaluateOrderTiming } from "@/lib/dates";
 import { createNotification } from "@/lib/notifications";
 import { recordActivity } from "@/lib/activity";
-import { TASK_TYPE_META, getProjectCodePrefix } from "@/lib/constants";
+import {
+  TASK_TYPE_META,
+  buildTaskAppUrl,
+  getProjectCodePrefix,
+  isNoProjectSlug,
+} from "@/lib/constants";
+import {
+  ensureNoProjectBucket,
+  isNoProjectInput,
+} from "@/lib/no-project-server";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import { normalizeMediaBriefItems } from "@/lib/media-brief";
 import {
@@ -75,31 +84,38 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const projectId = String(body.projectId ?? "");
+    const rawProjectId = body.projectId;
     const title = String(body.title ?? "").trim();
 
-    if (!projectId || !title) {
+    if (!title) {
       return NextResponse.json(
-        { error: "Vui lòng chọn dự án và nhập tiêu đề công việc." },
+        { error: "Vui lòng nhập tiêu đề công việc." },
         { status: 400 }
       );
     }
 
-    const allowed = await canAccessProject(user, projectId);
-    if (!allowed) {
-      return NextResponse.json(
-        { error: "Bạn không có quyền tạo việc trong dự án này." },
-        { status: 403 }
-      );
-    }
+    let project: { id: string; slug: string; name: string } | null = null;
+    if (isNoProjectInput(rawProjectId)) {
+      project = await ensureNoProjectBucket();
+    } else {
+      const requestedProjectId = String(rawProjectId).trim();
+      const allowed = await canAccessProject(user, requestedProjectId);
+      if (!allowed) {
+        return NextResponse.json(
+          { error: "Bạn không có quyền tạo việc trong dự án này." },
+          { status: 403 }
+        );
+      }
 
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true, slug: true, name: true },
-    });
-    if (!project) {
-      return NextResponse.json({ error: "Không tìm thấy dự án." }, { status: 404 });
+      project = await prisma.project.findUnique({
+        where: { id: requestedProjectId },
+        select: { id: true, slug: true, name: true },
+      });
+      if (!project) {
+        return NextResponse.json({ error: "Không tìm thấy dự án." }, { status: 404 });
+      }
     }
+    const projectId = project.id;
 
     const taskType = (body.taskType as TaskType) || "CONTENT_SOCIAL";
     const isMediaOrder =
@@ -359,13 +375,16 @@ export async function POST(request: Request) {
       include: TASK_CARD_INCLUDE,
     });
 
+    const isStandaloneTask = isNoProjectSlug(project.slug);
     await recordActivity({
       entityType: "TASK",
       entityId: created.id,
       taskId: created.id,
       actorId: user.id,
       action: "CREATE",
-      summary: `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) trong ${project.name}.`,
+      summary: isStandaloneTask
+        ? `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) — Không thuộc dự án.`
+        : `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) trong ${project.name}.`,
     });
 
     // Thông báo cho tất cả người được giao việc (mở thẳng tới thẻ việc trong Nhật Ký Hải Trình)
@@ -376,7 +395,9 @@ export async function POST(request: Request) {
         userId: targetUid,
         type: "TASK_ASSIGNED",
         title: `${isMediaOrder ? "📦 Order Media mới" : "📋 Việc mới được giao"}: ${created.code}`,
-        message: `${user.name} vừa giao "${created.title}" (Dự án: ${project.name})${
+        message: `${user.name} vừa giao "${created.title}" (${
+          isStandaloneTask ? "Không thuộc dự án" : `Dự án: ${project.name}`
+        })${
           assignedSet.size > 1 ? ` • Cùng thực hiện: ${assignedSet.size} người` : ""
         }${timing.warningMessage ? ` • Lưu ý: ${timing.warningMessage}` : ""}.`,
         linkUrl: `/my-work?taskId=${created.id}`,
@@ -408,7 +429,7 @@ export async function POST(request: Request) {
           } • Đã chuyển thẳng sang Đang làm.`,
           linkUrl: isOutsideDepartment
             ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
-            : `/projects/${project.slug}?taskId=${created.id}`,
+            : buildTaskAppUrl(created.id, project.slug),
           actionLabel: isOutsideDepartment ? "Mở Đơn Ngoài Team" : "Xem chi tiết",
         });
       }
@@ -426,7 +447,9 @@ export async function POST(request: Request) {
         : isOutsideDepartment
           ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
           : isContentSubmit
-            ? `/projects/${project.slug}?tab=CONTENT_CALENDAR&taskId=${created.id}`
+            ? buildTaskAppUrl(created.id, project.slug, {
+                tab: "CONTENT_CALENDAR",
+              })
             : "/outputs?readiness=NEEDS_REVIEW";
       for (const leader of leaders) {
         if (leader.id === user.id) continue;

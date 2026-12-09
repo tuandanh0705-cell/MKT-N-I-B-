@@ -16,7 +16,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { TASK_STATUS_META } from "@/lib/constants";
+import {
+  NO_PROJECT_LABEL,
+  TASK_STATUS_META,
+  isNoProjectSlug,
+} from "@/lib/constants";
 import {
   getCompliantD7DateTimeLocal,
   getPresetDateTimeLocal,
@@ -126,7 +130,7 @@ export function MediaBriefBoard({
   // Dòng thêm nhanh Brief ngay trên bảng
   const [quickOpen, setQuickOpen] = useState(false);
   const [qProjectId, setQProjectId] = useState(
-    defaultProjectId || projects[0]?.id || ""
+    showProjectColumn ? "" : defaultProjectId || projects[0]?.id || ""
   );
   const [qTitle, setQTitle] = useState("");
   const [qQty, setQQty] = useState(1);
@@ -287,12 +291,12 @@ export function MediaBriefBoard({
           }
         }
         if (statusFilter !== "ALL" && t.status !== statusFilter) return false;
-        if (
-          showProjectColumn &&
-          projectFilter !== "ALL" &&
-          t.project.id !== projectFilter
-        ) {
-          return false;
+        if (showProjectColumn && projectFilter !== "ALL") {
+          if (projectFilter === "__NO_PROJECT__") {
+            if (!isNoProjectSlug(t.project.slug)) return false;
+          } else if (t.project.id !== projectFilter) {
+            return false;
+          }
         }
         if (searchQuery.trim()) {
           const q = searchQuery.trim().toLowerCase();
@@ -393,8 +397,10 @@ export function MediaBriefBoard({
 
   async function handleQuickCreate(e: React.FormEvent) {
     e.preventDefault();
-    const targetProjectId = defaultProjectId || qProjectId || projects[0]?.id;
-    if (!targetProjectId || !qTitle.trim()) return;
+    const targetProjectId = showProjectColumn
+      ? qProjectId || null
+      : defaultProjectId || qProjectId || null;
+    if (!qTitle.trim()) return;
     setCreatingQuick(true);
     try {
       const resolvedTaskType: TaskType = isOutside
@@ -834,6 +840,9 @@ export function MediaBriefBoard({
                 className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
               >
                 <option value="ALL">Tất cả dự án</option>
+                {mediaTasks.some((t) => isNoProjectSlug(t.project.slug)) && (
+                  <option value="__NO_PROJECT__">{NO_PROJECT_LABEL}</option>
+                )}
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
@@ -942,6 +951,7 @@ export function MediaBriefBoard({
                       onChange={(e) => setQProjectId(e.target.value)}
                       className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-semibold"
                     >
+                      <option value="">— Không thuộc dự án —</option>
                       {projects.map((p) => (
                         <option key={p.id} value={p.id}>
                           {p.name}

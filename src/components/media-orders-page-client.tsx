@@ -119,7 +119,6 @@ export function MediaOrdersPageClient({
         users={users}
         initialCapacity={capacity}
         currentUserId={currentUserId}
-        defaultProjectId={projects[0]?.id}
         defaultTaskType={createBriefKind}
         defaultOrderMode="MEDIA"
         defaultVideoKind={createVideoKind}

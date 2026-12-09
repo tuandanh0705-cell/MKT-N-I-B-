@@ -14,7 +14,11 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { TASK_STATUS_META, isTaskOverdue } from "@/lib/constants";
+import {
+  TASK_STATUS_META,
+  isNoProjectSlug,
+  isTaskOverdue,
+} from "@/lib/constants";
 import { formatVnDateTime, parseVnDateTimeLocalToIso } from "@/lib/dates";
 import { buildPublicOrderTrackPath } from "@/lib/external-order";
 import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
@@ -183,16 +187,26 @@ export function MediaBriefRow({
       {/* (Optional) Dự án */}
       {showProjectColumn && (
         <td className="py-3 px-3 whitespace-nowrap">
-          <Link
-            href={`/projects/${t.project.slug}?tab=MEDIA_BRIEF`}
-            className="inline-flex items-center gap-1.5 font-bold text-slate-800 hover:text-blue-700"
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
-              style={{ backgroundColor: t.project.color }}
-            />
-            {t.project.name}
-          </Link>
+          {isNoProjectSlug(t.project.slug) ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: t.project.color }}
+              />
+              {t.project.name}
+            </span>
+          ) : (
+            <Link
+              href={`/projects/${t.project.slug}?tab=MEDIA_BRIEF`}
+              className="inline-flex items-center gap-1.5 font-bold text-slate-800 hover:text-blue-700"
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: t.project.color }}
+              />
+              {t.project.name}
+            </Link>
+          )}
         </td>
       )}
 

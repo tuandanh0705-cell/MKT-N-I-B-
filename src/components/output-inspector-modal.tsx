@@ -10,6 +10,8 @@ import {
   FileText,
   Film,
   Image as ImageIcon,
+  PenLine,
+  Save,
   Sparkles,
   X,
   ZoomIn,
@@ -57,6 +59,7 @@ interface OutputInspectorModalProps {
   onClose: () => void;
   onUpdated: (task: TaskItem) => void;
   onOpenTaskDrawer: (taskId: string) => void;
+  onOpenContentEditor?: (task: TaskItem) => void;
 }
 
 function SafeAssetImage({
@@ -119,6 +122,7 @@ export function OutputInspectorModal({
   onClose,
   onUpdated,
   onOpenTaskDrawer,
+  onOpenContentEditor,
 }: OutputInspectorModalProps) {
   if (!open || !task) return null;
   return (
@@ -138,6 +142,7 @@ export function OutputInspectorModal({
       onClose={onClose}
       onUpdated={onUpdated}
       onOpenTaskDrawer={onOpenTaskDrawer}
+      onOpenContentEditor={onOpenContentEditor}
     />
   );
 }
@@ -157,6 +162,7 @@ function OutputInspectorInner({
   onClose,
   onUpdated,
   onOpenTaskDrawer,
+  onOpenContentEditor,
 }: {
   task: TaskItem;
   currentUserId?: string;
@@ -172,6 +178,7 @@ function OutputInspectorInner({
   onClose: () => void;
   onUpdated: (task: TaskItem) => void;
   onOpenTaskDrawer: (taskId: string) => void;
+  onOpenContentEditor?: (task: TaskItem) => void;
 }) {
   const { showToast } = useToast();
   const analyzed = analyzeTaskOutputs(task);
@@ -193,6 +200,43 @@ function OutputInspectorInner({
   const [selectedPreviewIdx, setSelectedPreviewIdx] = useState(0);
   const [mediaLightboxIdx, setMediaLightboxIdx] = useState<number | null>(null);
   const [copiedCaption, setCopiedCaption] = useState(false);
+  const [editingContent, setEditingContent] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(task.title);
+  const [draftCaption, setDraftCaption] = useState(task.caption || "");
+  const [savingContent, setSavingContent] = useState(false);
+
+  async function handleSaveInlineContent() {
+    const cleanedTitle = draftTitle.trim();
+    if (!cleanedTitle) {
+      showToast("Vui lòng nhập tiêu đề bài viết.", "error");
+      return;
+    }
+    setSavingContent(true);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: cleanedTitle,
+          caption: draftCaption,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không lưu được nội dung bài viết.", "error");
+        return;
+      }
+      if (data.task) {
+        onUpdated(data.task as TaskItem);
+      }
+      setEditingContent(false);
+      showToast("Đã lưu chỉnh sửa nội dung bài viết.");
+    } catch {
+      showToast("Lỗi kết nối khi lưu nội dung bài viết.", "error");
+    } finally {
+      setSavingContent(false);
+    }
+  }
 
   const activePreview =
     analyzed.imagePreviews[selectedPreviewIdx] ?? analyzed.imagePreviews[0] ?? null;
@@ -312,6 +356,9 @@ function OutputInspectorInner({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      data-testid="output-inspector-modal"
       className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
       onClick={onClose}
     >
@@ -397,6 +444,17 @@ function OutputInspectorInner({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenContentEditor && (
+              <button
+                type="button"
+                data-testid="inspector-open-studio-btn"
+                onClick={() => onOpenContentEditor(task)}
+                className="rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PenLine className="w-3.5 h-3.5" />
+                Mở Studio soạn bài
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -466,43 +524,125 @@ function OutputInspectorInner({
                   Mockup Bài Đăng
                 </button>
               </div>
+              {!editingContent && (
+                <button
+                  type="button"
+                  data-testid="inspector-quick-edit-btn"
+                  onClick={() => {
+                    setDraftTitle(task.title);
+                    setDraftCaption(task.caption || "");
+                    setTab("CONTENT");
+                    setEditingContent(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 text-xs font-extrabold cursor-pointer transition"
+                >
+                  <PenLine className="w-3.5 h-3.5" />
+                  Sửa nội dung
+                </button>
+              )}
             </div>
 
             {tab === "CONTENT" && (
               <div className="space-y-4">
                 <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-extrabold uppercase tracking-wide text-slate-700">
                       Caption / Nội dung bài viết
                     </div>
-                    {analyzed.hasCaption && (
-                      <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-semibold text-slate-500">
-                          {(task.caption || "").trim().length} ký tự
-                        </span>
+                    <div className="flex items-center gap-2">
+                      {!editingContent && analyzed.hasCaption && (
+                        <>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {(task.caption || "").trim().length} ký tự
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCopyCaption}
+                            className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 cursor-pointer"
+                          >
+                            {copiedCaption ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            {copiedCaption ? "Đã copy" : "Copy"}
+                          </button>
+                        </>
+                      )}
+                      {!editingContent && (
                         <button
                           type="button"
-                          onClick={handleCopyCaption}
-                          className="inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-white hover:bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 cursor-pointer"
+                          data-testid="inspector-edit-content-btn"
+                          onClick={() => {
+                            setDraftTitle(task.title);
+                            setDraftCaption(task.caption || "");
+                            setEditingContent(true);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-700 cursor-pointer"
                         >
-                          {copiedCaption ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          {copiedCaption ? "Đã copy" : "Copy"}
+                          <PenLine className="w-3.5 h-3.5" />
+                          Sửa nội dung
                         </button>
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
 
-                  {analyzed.hasCaption ? (
+                  {editingContent ? (
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Tiêu đề / Idea bài viết
+                        </label>
+                        <input
+                          type="text"
+                          data-testid="inspector-edit-title-input"
+                          value={draftTitle}
+                          onChange={(e) => setDraftTitle(e.target.value)}
+                          className="w-full rounded-xl border border-blue-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                          Nội dung bài viết ({draftCaption.length} ký tự)
+                        </label>
+                        <textarea
+                          rows={9}
+                          data-testid="inspector-edit-caption-textarea"
+                          value={draftCaption}
+                          onChange={(e) => setDraftCaption(e.target.value)}
+                          placeholder="Nhập hoặc chỉnh sửa nội dung bài viết tại đây..."
+                          className="w-full rounded-xl border border-blue-300 bg-white p-3 text-sm text-slate-900 leading-relaxed focus:border-blue-500 focus:outline-none"
+                        />
+                      </div>
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={savingContent}
+                          onClick={() => setEditingContent(false)}
+                          className="rounded-xl border border-slate-200 bg-white hover:bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-600 cursor-pointer"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="inspector-save-content-btn"
+                          disabled={savingContent}
+                          onClick={() => void handleSaveInlineContent()}
+                          className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-3.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          {savingContent ? "Đang lưu..." : "Lưu nội dung"}
+                        </button>
+                      </div>
+                    </div>
+                  ) : analyzed.hasCaption ? (
                     <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-800 whitespace-pre-wrap leading-relaxed max-h-[360px] overflow-y-auto">
                       {task.caption}
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/50 p-4 text-xs font-medium text-amber-800">
-                      Nhân sự chưa nhập nội dung Caption cho đầu việc này.
+                      Nhân sự chưa nhập nội dung Caption cho đầu việc này. Bấm{" "}
+                      <strong>Sửa nội dung</strong> ở góc trên để soạn trực tiếp.
                     </div>
                   )}
                 </div>

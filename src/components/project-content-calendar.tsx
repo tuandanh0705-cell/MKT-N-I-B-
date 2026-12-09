@@ -1197,6 +1197,10 @@ export function ProjectContentCalendarPanel({
         }}
         onClose={() => setInspectTaskId(null)}
         onUpdated={onTaskUpdated}
+        onOpenContentEditor={(target) => {
+          setInspectTaskId(null);
+          onOpenEditor(target);
+        }}
         onOpenTaskDrawer={(id) => {
           setInspectTaskId(null);
           if (onOpenTaskDrawer) {

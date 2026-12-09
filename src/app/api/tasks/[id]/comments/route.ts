@@ -1,6 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { buildTaskAppUrl } from "@/lib/constants";
 import { canAccessTask } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
 import { isBuiltInStickerUrl } from "@/lib/chat-stickers";
@@ -243,7 +244,7 @@ export async function POST(
               ? `/outputs?taskId=${taskId}`
               : mediaProdIds.has(tid)
                 ? `/my-work?taskId=${taskId}&openChat=1`
-                : `/projects/${task.project.slug}?taskId=${taskId}&openChat=1`;
+                : buildTaskAppUrl(taskId, task.project.slug, { openChat: true });
 
           return createNotification({
             userId: tid,

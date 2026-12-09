@@ -60,14 +60,15 @@ export function CreateTaskMediaHeaderFields({
     <div className="space-y-3">
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-1">
-          Dự án *
+          Dự án <span className="text-slate-400 font-normal">(tùy chọn)</span>
         </label>
         <select
-          required
+          data-testid="create-task-media-project-select"
           value={activeProjectId}
           onChange={(e) => onChangeProjectId(e.target.value)}
           className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
         >
+          <option value="">— Không thuộc dự án nào —</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}

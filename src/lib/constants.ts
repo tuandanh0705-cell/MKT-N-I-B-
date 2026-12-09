@@ -130,12 +130,35 @@ export const BUDGET_STATUS_META: Record<
   },
 };
 
+export const NO_PROJECT_SLUG = "khong-thuoc-du-an";
+export const NO_PROJECT_LABEL = "Không thuộc dự án";
+
+export function isNoProjectSlug(slug?: string | null): boolean {
+  return slug === NO_PROJECT_SLUG;
+}
+
+export function buildTaskAppUrl(
+  taskId: string,
+  projectSlug?: string | null,
+  options?: { tab?: string; openChat?: boolean }
+): string {
+  const chatParam = options?.openChat ? "&openChat=1" : "";
+  if (!projectSlug || isNoProjectSlug(projectSlug)) {
+    return `/my-work?taskId=${encodeURIComponent(taskId)}${chatParam}`;
+  }
+  const tabParam = options?.tab
+    ? `tab=${encodeURIComponent(options.tab)}&`
+    : "";
+  return `/projects/${projectSlug}?${tabParam}taskId=${encodeURIComponent(taskId)}${chatParam}`;
+}
+
 const KNOWN_PREFIXES: Record<string, string> = {
   livestream: "LIV",
   inpro: "INP",
   "olympic-ai": "OAI",
   "tich-xanh": "TX",
   "livestream-ai": "LAI",
+  [NO_PROJECT_SLUG]: "TSK",
 };
 
 export function getProjectCodePrefix(slug: string): string {

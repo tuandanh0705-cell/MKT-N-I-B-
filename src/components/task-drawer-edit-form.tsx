@@ -5,17 +5,18 @@ import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import { PlatformLogo } from "@/components/platform-logo";
 import { PublishChannelInput } from "@/components/publish-channel-input";
 import { CONTENT_PLATFORM_OPTIONS } from "@/lib/content-plan";
-import { TASK_TYPE_META } from "@/lib/constants";
+import { TASK_TYPE_META, isNoProjectSlug } from "@/lib/constants";
 import { EXTERNAL_DEPARTMENT_PRESETS } from "@/lib/external-order";
 import { parseVnDateTimeLocalToIso, toVnDateTimeLocalValue } from "@/lib/dates";
 import { normalizePlatformSelectValue } from "@/lib/platform-meta";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
-import type { SimpleUser, TaskItem } from "@/types/crm";
+import type { SimpleProject, SimpleUser, TaskItem } from "@/types/crm";
 import type { TaskPriority, TaskType } from "@/generated/prisma/client";
 
 interface TaskDrawerEditFormProps {
   task: TaskItem;
   users: SimpleUser[];
+  projects?: SimpleProject[];
   saving: boolean;
   onCancel: () => void;
   onSave: (payload: Record<string, unknown>, successToast: string) => Promise<void>;
@@ -24,12 +25,17 @@ interface TaskDrawerEditFormProps {
 export function TaskDrawerEditForm({
   task,
   users,
+  projects = [],
   saving,
   onCancel,
   onSave,
 }: TaskDrawerEditFormProps) {
+  const [editProjectId, setEditProjectId] = useState(
+    isNoProjectSlug(task.project.slug) ? "" : task.project.id
+  );
   const [editTitle, setEditTitle] = useState(task.title);
   const [editDescription, setEditDescription] = useState(task.description || "");
+  const [editCaption, setEditCaption] = useState(task.caption || "");
   const [editPlatform, setEditPlatform] = useState(
     normalizePlatformSelectValue(task.platform)
   );
@@ -66,8 +72,10 @@ export function TaskDrawerEditForm({
     e.preventDefault();
     await onSave(
       {
+        projectId: editProjectId || null,
         title: editTitle,
         description: editDescription,
+        caption: editCaption,
         platform: editPlatform,
         publishChannel: editPublishChannel.trim() || null,
         taskType: editTaskType,
@@ -110,6 +118,27 @@ export function TaskDrawerEditForm({
           Đóng
         </button>
       </div>
+
+      {projects.length > 0 && (
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Dự án <span className="text-slate-400 font-normal">(tùy chọn)</span>
+          </label>
+          <select
+            data-testid="edit-task-project-select"
+            value={editProjectId}
+            onChange={(e) => setEditProjectId(e.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+          >
+            <option value="">— Không thuộc dự án nào —</option>
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -260,6 +289,23 @@ export function TaskDrawerEditForm({
           className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs"
         />
       </div>
+
+      {(!TASK_TYPE_META[editTaskType]?.isMediaOrderDefault ||
+        Boolean(editCaption.trim())) && (
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            Nội dung bài viết / Caption ({editCaption.length} ký tự)
+          </label>
+          <textarea
+            rows={5}
+            data-testid="task-drawer-edit-caption"
+            value={editCaption}
+            onChange={(e) => setEditCaption(e.target.value)}
+            placeholder="Soạn hoặc chỉnh sửa nội dung bài viết / caption..."
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed"
+          />
+        </div>
+      )}
 
       {/* Thông tin Đơn từ phòng ban khác */}
       <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2.5">

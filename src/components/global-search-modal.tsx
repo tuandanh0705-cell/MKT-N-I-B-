@@ -17,6 +17,7 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { buildTaskAppUrl } from "@/lib/constants";
 import type { UserRole } from "@/generated/prisma/client";
 
 interface SearchResultPayload {
@@ -232,7 +233,9 @@ export function GlobalSearchModal({
     for (const t of results.tasks) {
       const targetHref = isMediaProduction
         ? `/my-work?taskId=${t.id}`
-        : `/projects/${t.project.slug}?tab=${t.isMediaOrder ? "MEDIA_BRIEF" : "CONTENT_CALENDAR"}&taskId=${t.id}`;
+        : buildTaskAppUrl(t.id, t.project.slug, {
+            tab: t.isMediaOrder ? "MEDIA_BRIEF" : "CONTENT_CALENDAR",
+          });
       const assigneeNames = Array.from(
         new Set(
           [

@@ -7,7 +7,15 @@ import { evaluateOrderTiming } from "@/lib/dates";
 import { buildFieldDiffs, recordActivity } from "@/lib/activity";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import { normalizeMediaBriefItems } from "@/lib/media-brief";
-import { taskRequiresLeaderApproval } from "@/lib/constants";
+import {
+  buildTaskAppUrl,
+  isNoProjectSlug,
+  taskRequiresLeaderApproval,
+} from "@/lib/constants";
+import {
+  ensureNoProjectBucket,
+  isNoProjectInput,
+} from "@/lib/no-project-server";
 import { TASK_DETAIL_INCLUDE, sanitizeTaskAssets } from "@/lib/task-queries";
 import { parseAssigneeIdsFromBody } from "@/lib/task-assignees";
 import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
@@ -413,15 +421,22 @@ export async function PATCH(
     if (body.priority !== undefined) updateData.priority = body.priority as TaskPriority;
     if (body.quantity !== undefined) updateData.quantity = Math.max(1, Number(body.quantity));
 
-    if (body.projectId !== undefined && body.projectId !== existing.projectId) {
-      const nextProjAllowed = await canAccessProject(user, String(body.projectId));
-      if (!nextProjAllowed) {
-        return NextResponse.json(
-          { error: "Bạn không có quyền chuyển việc sang dự án này." },
-          { status: 403 }
-        );
+    if (body.projectId !== undefined) {
+      if (isNoProjectInput(body.projectId)) {
+        const noProj = await ensureNoProjectBucket();
+        if (noProj.id !== existing.projectId) {
+          updateData.projectId = noProj.id;
+        }
+      } else if (String(body.projectId) !== existing.projectId) {
+        const nextProjAllowed = await canAccessProject(user, String(body.projectId));
+        if (!nextProjAllowed) {
+          return NextResponse.json(
+            { error: "Bạn không có quyền chuyển việc sang dự án này." },
+            { status: 403 }
+          );
+        }
+        updateData.projectId = String(body.projectId);
       }
-      updateData.projectId = String(body.projectId);
     }
 
     const existingAssigneeIds = new Set<string>(
@@ -610,7 +625,7 @@ export async function PATCH(
           type: "TIMELINE_UPDATE",
           title: `Đề xuất Timeline bài đăng: ${existing.code}`,
           message: `${user.name} vừa cập nhật timeline chi tiết cho "${existing.title}" (${existing.project.name}) và gửi Leader duyệt.`,
-          linkUrl: `/projects/${existing.project.slug}`,
+          linkUrl: buildTaskAppUrl(id, existing.project.slug),
         });
       }
     } else if (action === "APPROVE_TIMELINE") {
@@ -633,7 +648,7 @@ export async function PATCH(
           type: "TIMELINE_UPDATE",
           title: `Leader đã duyệt Timeline: ${existing.code}`,
           message: `Lịch chi tiết bài "${existing.title}" đã được đồng bộ sang Timeline chính thức trên App.`,
-          linkUrl: `/projects/${existing.project.slug}`,
+          linkUrl: buildTaskAppUrl(id, existing.project.slug),
         });
       }
     } else if (action === "REJECT_TIMELINE") {
@@ -653,7 +668,7 @@ export async function PATCH(
           message: `Leader giữ nguyên Timeline gốc cho "${existing.title}"${
             body.timelineNote ? `: ${String(body.timelineNote)}` : ""
           }.`,
-          linkUrl: `/projects/${existing.project.slug}`,
+          linkUrl: buildTaskAppUrl(id, existing.project.slug),
         });
       }
     } else if (action === "APPROVE_BRIEF") {
@@ -674,8 +689,12 @@ export async function PATCH(
           userId: uid,
           type: "APPROVED",
           title: `Brief đã duyệt — Bắt đầu làm ${existing.code}`,
-          message: `Leader đã duyệt Brief "${existing.title}" (${existing.project.name}). Bạn có thể tiến hành sản xuất.`,
-          linkUrl: `/projects/${existing.project.slug}`,
+          message: `Leader đã duyệt Brief "${existing.title}"${
+            isNoProjectSlug(existing.project.slug)
+              ? ""
+              : ` (${existing.project.name})`
+          }. Bạn có thể tiến hành sản xuất.`,
+          linkUrl: buildTaskAppUrl(id, existing.project.slug),
           sendEmailNow: true,
         });
       }
@@ -781,7 +800,7 @@ export async function PATCH(
           message: `Leader đã duyệt Final "${existing.title}" (${existing.project.name}). Sẵn sàng lên lịch đăng / hoàn tất!`,
           linkUrl: existingAssigneeIds.has(rid)
             ? `/my-work?taskId=${id}`
-            : `/projects/${existing.project.slug}?taskId=${id}`,
+            : buildTaskAppUrl(id, existing.project.slug),
           sendEmailNow: true,
           actionLabel: "Mở đầu việc đã duyệt",
         });
@@ -864,7 +883,7 @@ export async function PATCH(
           message: `Leader phản hồi "${existing.title}": ${feedbackNote}`,
           linkUrl: existingAssigneeIds.has(rid)
             ? `/my-work?taskId=${id}&openChat=1`
-            : `/projects/${existing.project.slug}?taskId=${id}&openChat=1`,
+            : buildTaskAppUrl(id, existing.project.slug, { openChat: true }),
           sendEmailNow: true,
           actionLabel: "Xem feedback & sửa ngay",
         });

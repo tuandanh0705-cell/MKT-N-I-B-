@@ -15,6 +15,7 @@ import { MultiAssigneePicker } from "@/components/multi-assignee-picker";
 import { PlatformLogo } from "@/components/platform-logo";
 import {
   deriveDefaultFormat,
+  getAllowedContentStatusesForRole,
   getContentRouteMeta,
   getContentStatusDisplay,
   getPostFormatMeta,
@@ -23,7 +24,7 @@ import { getVnDateString, getVnTimeString } from "@/lib/dates";
 import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
 import type { SimpleUser, TaskItem } from "@/types/crm";
-import type { UserRole } from "@/generated/prisma/client";
+import type { TaskStatus, UserRole } from "@/generated/prisma/client";
 
 function getMediaPillMeta(mediaTask: TaskItem) {
   if (
@@ -212,11 +213,72 @@ export function ContentCalendarMobileCard({
               </button>
             </div>
           )}
-          <span
-            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 ${statusMeta.badgeClass}`}
+          <select
+            aria-label={`Tình trạng ${t.code}`}
+            value={t.status}
+            disabled={rowBusy}
+            onChange={(e) => {
+              const nextStatus = e.target.value as TaskStatus;
+              if (nextStatus === t.status) return;
+              if (nextStatus === "WAITING_APPROVAL") {
+                if (!t.caption?.trim()) {
+                  onRequireCaptionBeforeSubmit(t);
+                  return;
+                }
+                onPatchTaskInline(
+                  t.id,
+                  {
+                    action: "SUBMIT_FOR_REVIEW",
+                    notifyUrl: `/projects/${projectSlug}?tab=CONTENT_CALENDAR&taskId=${t.id}`,
+                  },
+                  `Đã gửi bài ${t.code} & thông báo cho Leader duyệt!`
+                );
+                return;
+              }
+              if (nextStatus === "APPROVED_FINAL" && currentUserRole === "LEADER") {
+                onPatchTaskInline(
+                  t.id,
+                  { action: "APPROVE" },
+                  `Đã duyệt Final bài ${t.code}!`
+                );
+                return;
+              }
+              if (nextStatus === "PUBLISHED") {
+                onPatchTaskInline(
+                  t.id,
+                  { action: "MARK_PUBLISHED", isAired: true },
+                  `Đã đánh dấu Đã Air / Đăng bài ${t.code}!`
+                );
+                return;
+              }
+              if (nextStatus === "DONE") {
+                onPatchTaskInline(
+                  t.id,
+                  { action: "MARK_DONE" },
+                  `Đã hoàn tất bài ${t.code}!`
+                );
+                return;
+              }
+              onPatchTaskInline(
+                t.id,
+                { status: nextStatus, isAired: false },
+                "Đã cập nhật tình trạng bài viết."
+              );
+            }}
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold shrink-0 cursor-pointer ${statusMeta.badgeClass}`}
           >
-            {statusMeta.label}
-          </span>
+            {getAllowedContentStatusesForRole(currentUserRole, t.status).map(
+              (opt) => (
+                <option
+                  key={opt.value}
+                  value={opt.value}
+                  disabled={opt.disabled}
+                >
+                  {opt.label}
+                </option>
+              )
+            )}
+          </select>
         </div>
       </div>
 

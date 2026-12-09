@@ -31,7 +31,9 @@ import { CreateTaskModal } from "@/components/create-task-modal";
 import { TaskDrawer, type DrawerTab } from "@/components/task-drawer";
 import { useToast } from "@/components/toast-provider";
 import {
+  NO_PROJECT_LABEL,
   isMediaProductionUser,
+  isNoProjectSlug,
   isTaskOverdue,
   taskRequiresLeaderApproval,
 } from "@/lib/constants";
@@ -210,7 +212,7 @@ export function MyWorkView({
   // Ô thêm việc trực tiếp ngay trong từng ngày
   const [inlineAddDayStr, setInlineAddDayStr] = useState<string | null>(null);
   const [inlineTitle, setInlineTitle] = useState("");
-  const [inlineProjectId, setInlineProjectId] = useState(projects[0]?.id || "");
+  const [inlineProjectId, setInlineProjectId] = useState("");
   const [inlineTime, setInlineTime] = useState("17:30");
   const [inlineTaskType, setInlineTaskType] = useState<TaskType>(
     () => initialDailyKpi[0]?.taskType || "CONTENT_SOCIAL"
@@ -240,10 +242,19 @@ export function MyWorkView({
     [tasks, currentUserId]
   );
 
+  const hasNoProjectTasks = useMemo(
+    () => tasks.some((t) => isNoProjectSlug(t.project.slug)),
+    [tasks]
+  );
+
   const filteredAssigned = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return assignedToMe.filter((t) => {
-      if (projectFilter !== "ALL" && t.project.id !== projectFilter) return false;
+      if (projectFilter === "__NO_PROJECT__") {
+        if (!isNoProjectSlug(t.project.slug)) return false;
+      } else if (projectFilter !== "ALL" && t.project.id !== projectFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -261,7 +272,11 @@ export function MyWorkView({
   const filteredRequested = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return requestedByMe.filter((t) => {
-      if (projectFilter !== "ALL" && t.project.id !== projectFilter) return false;
+      if (projectFilter === "__NO_PROJECT__") {
+        if (!isNoProjectSlug(t.project.slug)) return false;
+      } else if (projectFilter !== "ALL" && t.project.id !== projectFilter) {
+        return false;
+      }
       if (!q) return true;
       return (
         t.title.toLowerCase().includes(q) ||
@@ -723,9 +738,8 @@ export function MyWorkView({
   ) {
     e.preventDefault();
     const cleaned = inlineTitle.trim();
-    const targetProjectId = inlineProjectId || projects[0]?.id;
-    if (!cleaned || !targetProjectId) {
-      showToast("Vui lòng nhập tên đầu việc và chọn dự án.", "error");
+    if (!cleaned) {
+      showToast("Vui lòng nhập tên đầu việc.", "error");
       return;
     }
 
@@ -739,7 +753,7 @@ export function MyWorkView({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          projectId: targetProjectId,
+          projectId: inlineProjectId || null,
           title: cleaned,
           assigneeId: currentUserId,
           dueAt: dueIso,
@@ -979,6 +993,9 @@ export function MyWorkView({
             className="rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
           >
             <option value="ALL">Tất cả dự án ({projects.length})</option>
+            {hasNoProjectTasks && (
+              <option value="__NO_PROJECT__">{NO_PROJECT_LABEL}</option>
+            )}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -1160,7 +1177,6 @@ export function MyWorkView({
                         onSubmit={handleInlineCreateTask}
                       />
                     ) : (
-                      projects.length > 0 && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1170,16 +1186,12 @@ export function MyWorkView({
                               dailyKpiTargets[0]?.taskType || "CONTENT_SOCIAL"
                             );
                             setInlineQuantity(1);
-                            if (!inlineProjectId && projects[0]) {
-                              setInlineProjectId(projects[0].id);
-                            }
                           }}
                           className="inline-flex items-center gap-1.5 py-1.5 text-xs font-semibold text-slate-400 hover:text-rose-600 transition cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
                           Thêm việc cá nhân vào {day.shortDow} ({day.dayNum}/{day.monthNum})
                         </button>
-                      )
                     )}
                   </div>
                 );
