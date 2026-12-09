@@ -160,7 +160,13 @@ export function TaskDrawerEditForm({
           </label>
           <select
             value={editTaskType}
-            onChange={(e) => setEditTaskType(e.target.value as TaskType)}
+            onChange={(e) => {
+              const nextType = e.target.value as TaskType;
+              setEditTaskType(nextType);
+              if (nextType === "OTHER" && editPlatform === "Fanpage") {
+                setEditPlatform("Việc ngoài / Sự kiện");
+              }
+            }}
             className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs"
           >
             {Object.entries(TASK_TYPE_META).map(([k, m]) => (
@@ -174,7 +180,7 @@ export function TaskDrawerEditForm({
         <div>
           <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
             <PlatformLogo platform={editPlatform} size="xs" />
-            <span>Nền tảng</span>
+            <span>{editTaskType === "OTHER" ? "Nhóm việc" : "Nền tảng"}</span>
           </label>
           <select
             value={normalizePlatformSelectValue(editPlatform)}
@@ -186,11 +192,16 @@ export function TaskDrawerEditForm({
                 {p}
               </option>
             ))}
+            <option value="Việc ngoài / Sự kiện">Việc ngoài / Sự kiện</option>
             {!CONTENT_PLATFORM_OPTIONS.includes(
               normalizePlatformSelectValue(
                 editPlatform
               ) as (typeof CONTENT_PLATFORM_OPTIONS)[number]
-            ) && <option value={editPlatform}>{editPlatform}</option>}
+            ) &&
+              normalizePlatformSelectValue(editPlatform) !==
+                "Việc ngoài / Sự kiện" && (
+                <option value={editPlatform}>{editPlatform}</option>
+              )}
           </select>
         </div>
 
@@ -290,7 +301,8 @@ export function TaskDrawerEditForm({
         />
       </div>
 
-      {(!TASK_TYPE_META[editTaskType]?.isMediaOrderDefault ||
+      {((!TASK_TYPE_META[editTaskType]?.isMediaOrderDefault &&
+        editTaskType !== "OTHER") ||
         Boolean(editCaption.trim())) && (
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">

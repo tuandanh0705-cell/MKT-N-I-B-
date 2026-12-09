@@ -5,6 +5,8 @@ import {
   ANONYMOUS_ALIASES,
   CHAT_MESSAGE_SELECT,
   findOrCreateAnonymousDirectRoom,
+  getRecentRoomReactionsMap,
+  markChatRoomAsRead,
   serializeChatMessage,
   serializeChatRoomForViewer,
 } from "@/lib/chat";
@@ -31,6 +33,7 @@ export async function GET(
     where: { roomId_userId: { roomId: id, userId: user.id } },
     select: {
       id: true,
+      lastReadAt: true,
       room: {
         select: {
           isAnonymousThread: true,
@@ -57,6 +60,7 @@ export async function GET(
 
   const { searchParams } = new URL(request.url);
   const markRead = searchParams.get("peek") !== "1";
+  const forceMarkRead = searchParams.get("markRead") === "1";
   const afterParam = searchParams.get("after");
   const afterDate =
     afterParam && !Number.isNaN(new Date(afterParam).getTime())
@@ -64,8 +68,8 @@ export async function GET(
       : null;
 
   if (afterDate) {
-    // Polling tăng tốc: chỉ lấy tin mới sau mốc `after` + ID các tin vừa thu hồi
-    const [newMessagesRaw, deletedRows] = await Promise.all([
+    // Polling tăng tốc: lấy tin mới sau mốc `after` + ID tin thu hồi + bảng cảm xúc hiện tại
+    const [newMessagesRaw, deletedRows, reactionsByMessageId] = await Promise.all([
       prisma.chatMessage.findMany({
         where: { roomId: id, createdAt: { gt: afterDate } },
         orderBy: { createdAt: "asc" },
@@ -78,13 +82,19 @@ export async function GET(
         take: 40,
         select: { id: true },
       }),
+      getRecentRoomReactionsMap(id, user.id, msgSerializeOpts),
     ]);
 
-    if (markRead && newMessagesRaw.length > 0) {
-      await prisma.chatParticipant.update({
-        where: { roomId_userId: { roomId: id, userId: user.id } },
-        data: { lastReadAt: new Date() },
-      });
+    // Quan trọng: nếu client đã có tin mới nhất từ SSR/cache (`newMessagesRaw.length === 0`)
+    // nhưng `lastReadAt` trong DB vẫn đứng sau mốc `afterDate` hoặc client yêu cầu `markRead=1`,
+    // bắt buộc cập nhật `lastReadAt` trong DB để F5 không bị hiện lại chưa đọc!
+    const hasUnreadBeforeAfter =
+      afterDate.getTime() > participant.lastReadAt.getTime();
+    if (
+      markRead &&
+      (forceMarkRead || newMessagesRaw.length > 0 || hasUnreadBeforeAfter)
+    ) {
+      await markChatRoomAsRead(id, user.id);
     }
 
     return NextResponse.json({
@@ -93,6 +103,7 @@ export async function GET(
         serializeChatMessage(m, user.id, msgSerializeOpts)
       ),
       deletedIds: deletedRows.map((d) => d.id),
+      reactionsByMessageId,
     });
   }
 
@@ -104,12 +115,7 @@ export async function GET(
       take: 80,
       select: CHAT_MESSAGE_SELECT,
     }),
-    markRead
-      ? prisma.chatParticipant.update({
-          where: { roomId_userId: { roomId: id, userId: user.id } },
-          data: { lastReadAt: new Date() },
-        })
-      : Promise.resolve(null),
+    markRead ? markChatRoomAsRead(id, user.id) : Promise.resolve(null),
   ]);
 
   const messagesRaw = messagesDesc.reverse();
@@ -226,7 +232,6 @@ export async function POST(
         ]
       : null;
 
-    const now = new Date();
     const isDataImage = isDataImageUri(attachmentUrl);
     const finalContent =
       content ||
@@ -281,14 +286,11 @@ export async function POST(
         prisma.chatRoom.update({
           where: { id: secretRoom.id },
           data: {
-            lastMessageAt: now,
+            lastMessageAt: created.createdAt,
             anonymousAlias: resolvedAlias || secretRoom.anonymousAlias,
           },
         }),
-        prisma.chatParticipant.update({
-          where: { roomId_userId: { roomId: secretRoom.id, userId: user.id } },
-          data: { lastReadAt: now },
-        }),
+        markChatRoomAsRead(secretRoom.id, user.id),
       ]);
 
       const previewText =
@@ -319,7 +321,7 @@ export async function POST(
         {
           ...secretRoom,
           anonymousAlias: resolvedAlias || secretRoom.anonymousAlias,
-          lastMessageAt: now,
+          lastMessageAt: created.createdAt,
           messages: [created],
         },
         user.id,
@@ -366,16 +368,13 @@ export async function POST(
       prisma.chatRoom.update({
         where: { id },
         data: {
-          lastMessageAt: now,
+          lastMessageAt: created.createdAt,
           ...(isInitiatorOfAnonymousThread && resolvedAlias
             ? { anonymousAlias: resolvedAlias }
             : {}),
         },
       }),
-      prisma.chatParticipant.update({
-        where: { roomId_userId: { roomId: id, userId: user.id } },
-        data: { lastReadAt: now },
-      }),
+      markChatRoomAsRead(id, user.id),
     ]);
 
     // Đẩy thông báo & Web Push chạy nền sau khi đã trả response về cho người gửi (giảm độ trễ 1-3 giây)

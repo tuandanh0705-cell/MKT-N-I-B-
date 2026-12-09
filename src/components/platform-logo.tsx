@@ -180,6 +180,17 @@ function renderSvgByKind(kind: PlatformKind) {
           />
         </svg>
       );
+    case "EVENT":
+      return (
+        <svg viewBox="0 0 24 24" className="w-full h-full" aria-hidden="true">
+          <circle cx="12" cy="12" r="12" fill="#F59E0B" />
+          <path
+            d="M12 5.4l1.55 3.65L17.4 10.6l-3.85 1.55L12 15.8l-1.55-3.65L6.6 10.6l3.85-1.55L12 5.4z"
+            fill="#FFFFFF"
+          />
+          <circle cx="17.2" cy="16.4" r="1.4" fill="#FEF3C7" />
+        </svg>
+      );
     case "OTHER":
       return (
         <svg viewBox="0 0 24 24" className="w-full h-full" aria-hidden="true">

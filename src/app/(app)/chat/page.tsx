@@ -6,6 +6,7 @@ import {
   CHAT_REMINDER_INCLUDE,
   CHAT_USER_SELECT,
   getUserChatRoomsWithMeta,
+  markChatRoomAsRead,
   serializeChatMessage,
   serializeChatReminder,
 } from "@/lib/chat";
@@ -62,14 +63,7 @@ export default async function ChatPage({
         include: CHAT_REMINDER_INCLUDE,
       }),
       ...(shouldMarkReadOnServer
-        ? [
-            prisma.chatParticipant.update({
-              where: {
-                roomId_userId: { roomId: initialRoomId, userId: user.id },
-              },
-              data: { lastReadAt: new Date() },
-            }),
-          ]
+        ? [markChatRoomAsRead(initialRoomId, user.id)]
         : []),
     ]);
 

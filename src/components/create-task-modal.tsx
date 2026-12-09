@@ -9,8 +9,14 @@ import {
   Plus,
   Camera,
   ClipboardList,
+  Sparkles,
+  MapPin,
 } from "lucide-react";
-import { TASK_TYPE_META, DEFAULT_CONTENT_PILLARS } from "@/lib/constants";
+import {
+  TASK_TYPE_META,
+  DEFAULT_CONTENT_PILLARS,
+  ADHOC_TASK_CATEGORY_PRESETS,
+} from "@/lib/constants";
 import { EXTERNAL_DEPARTMENT_PRESETS } from "@/lib/external-order";
 import { getProjectContentOptions } from "@/lib/content-plan";
 import {
@@ -61,7 +67,7 @@ interface CreateTaskModalProps {
   defaultCampaignWeek?: number;
   defaultTitle?: string;
   defaultTaskType?: TaskType;
-  defaultOrderMode?: "MEDIA" | "TASK";
+  defaultOrderMode?: "MEDIA" | "TASK" | "ADHOC";
   defaultVideoKind?: VideoOrderKind;
   defaultOutsideDepartment?: boolean;
   defaultParentTaskId?: string;
@@ -83,9 +89,10 @@ const NON_MEDIA_TASK_TYPES: TaskType[] = [
 
 function computeTimingWarning(
   dueAtValue: string,
-  outsideDept: boolean
+  outsideDept: boolean,
+  skipRule = false
 ): string | null {
-  if (!dueAtValue) return null;
+  if (skipRule || !dueAtValue) return null;
   const due = new Date(dueAtValue);
   if (Number.isNaN(due.getTime())) return null;
 
@@ -133,24 +140,46 @@ export function CreateTaskModal({
   const router = useRouter();
   const { showToast } = useToast();
 
-  const initialIsMedia =
+  const initialMode: "MEDIA" | "TASK" | "ADHOC" =
     defaultOrderMode === "MEDIA"
-      ? true
-      : defaultOrderMode === "TASK"
-        ? false
-        : defaultTaskType === "MEDIA_IMAGE" || defaultTaskType === "MEDIA_VIDEO";
+      ? "MEDIA"
+      : defaultOrderMode === "ADHOC"
+        ? "ADHOC"
+        : defaultOrderMode === "TASK"
+          ? "TASK"
+          : defaultTaskType === "MEDIA_IMAGE" || defaultTaskType === "MEDIA_VIDEO"
+            ? "MEDIA"
+            : defaultTaskType === "OTHER" && !defaultProjectId
+              ? "ADHOC"
+              : "TASK";
+  const initialIsMedia = initialMode === "MEDIA";
+  const initialIsAdhoc = initialMode === "ADHOC";
 
-  const [orderMode, setOrderMode] = useState<"MEDIA" | "TASK">(
-    initialIsMedia ? "MEDIA" : "TASK"
+  const [orderMode, setOrderMode] = useState<"MEDIA" | "TASK" | "ADHOC">(
+    initialMode
   );
-  const [projectId, setProjectId] = useState(defaultProjectId ?? "");
+  const [adhocCategory, setAdhocCategory] = useState<string>(
+    ADHOC_TASK_CATEGORY_PRESETS[0].label
+  );
+  const [projectId, setProjectId] = useState(
+    initialIsAdhoc ? "" : (defaultProjectId ?? "")
+  );
   const [title, setTitle] = useState(defaultTitle || "");
   const [taskType, setTaskType] = useState<TaskType>(
-    defaultTaskType || (initialIsMedia ? "MEDIA_IMAGE" : "CONTENT_SOCIAL")
+    defaultTaskType ||
+      (initialIsMedia
+        ? "MEDIA_IMAGE"
+        : initialIsAdhoc
+          ? "OTHER"
+          : "CONTENT_SOCIAL")
   );
   const [videoOrderKind, setVideoOrderKind] =
     useState<VideoOrderKind>(defaultVideoKind);
-  const [platform, setPlatform] = useState("Fanpage");
+  const [platform, setPlatform] = useState(
+    initialIsAdhoc || defaultTaskType === "OTHER"
+      ? "Việc ngoài / Sự kiện"
+      : "Fanpage"
+  );
   const [publishChannel, setPublishChannel] = useState("");
   const [assigneeIds, setAssigneeIds] = useState<string[]>(() =>
     !initialIsMedia && defaultAssigneeId ? [defaultAssigneeId] : []
@@ -210,7 +239,9 @@ export function CreateTaskModal({
       defaultOutsideDepartment
         ? getCompliantD7DateTimeLocal(17, 30)
         : getPresetDateTimeLocal(initialIsMedia ? 2 : 0, 17, 30),
-      Boolean(defaultOutsideDepartment)
+      Boolean(defaultOutsideDepartment),
+      initialIsAdhoc ||
+        (defaultTaskType === "OTHER" && !defaultOutsideDepartment)
     )
   );
   const [capacity, setCapacity] = useState<CapacityItem[]>(initialCapacity);
@@ -258,10 +289,17 @@ export function CreateTaskModal({
   const projectPlatformOptions = getProjectContentOptions(
     activeProject?.overviewJson
   ).platforms;
+  const isAdhocMode = orderMode === "ADHOC";
+  const activeAdhocPreset =
+    ADHOC_TASK_CATEGORY_PRESETS.find((p) => p.label === adhocCategory) ??
+    ADHOC_TASK_CATEGORY_PRESETS[0];
   const isMediaOrder =
     orderMode === "MEDIA" ||
-    (TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false);
-  const isVideoBrief = taskType === "MEDIA_VIDEO";
+    (!isAdhocMode && (TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false));
+  const isVideoBrief = isMediaOrder && taskType === "MEDIA_VIDEO";
+  const skipTimingRuleForCurrent =
+    isAdhocMode ||
+    (orderMode === "TASK" && taskType === "OTHER" && !isOutsideDepartment);
   const todayFormatted = new Intl.DateTimeFormat("vi-VN", {
     timeZone: "Asia/Ho_Chi_Minh",
     day: "2-digit",
@@ -324,20 +362,45 @@ export function CreateTaskModal({
     );
   }
 
-  function switchOrderMode(nextMode: "MEDIA" | "TASK") {
+  function switchOrderMode(nextMode: "MEDIA" | "TASK" | "ADHOC") {
     setOrderMode(nextMode);
     if (nextMode === "MEDIA") {
       if (taskType !== "MEDIA_IMAGE" && taskType !== "MEDIA_VIDEO") {
         setTaskType("MEDIA_IMAGE");
       }
-      if (!dueAt || dueAt === getPresetDateTimeLocal(0, 17, 30)) {
-        applyDueAt(getPresetDateTimeLocal(2, 17, 30));
-      }
+      const nextDue =
+        !dueAt || dueAt === getPresetDateTimeLocal(0, 17, 30)
+          ? getPresetDateTimeLocal(2, 17, 30)
+          : dueAt;
+      setDueAt(nextDue);
+      setTimingWarning(computeTimingWarning(nextDue, isOutsideDepartment, false));
       if (assigneeIds.length === 1 && assigneeIds[0] === currentUserId) {
         setAssigneeIds([]);
       }
-    } else if (taskType === "MEDIA_IMAGE" || taskType === "MEDIA_VIDEO") {
-      setTaskType("CONTENT_SOCIAL");
+    } else if (nextMode === "ADHOC") {
+      setProjectId("");
+      setTaskType("OTHER");
+      setIsOutsideDepartment(false);
+      setTimingWarning(null);
+      if (assigneeIds.length === 0 && defaultAssigneeId) {
+        setAssigneeIds([defaultAssigneeId]);
+      }
+    } else {
+      const nextType =
+        taskType === "MEDIA_IMAGE" ||
+        taskType === "MEDIA_VIDEO" ||
+        taskType === "OTHER"
+          ? "CONTENT_SOCIAL"
+          : taskType;
+      setTaskType(nextType);
+      if (
+        !platform ||
+        platform === "Việc ngoài / Sự kiện" ||
+        ADHOC_TASK_CATEGORY_PRESETS.some((p) => p.label === platform)
+      ) {
+        setPlatform("Fanpage");
+      }
+      setTimingWarning(computeTimingWarning(dueAt, isOutsideDepartment, false));
       if (assigneeIds.length === 0 && defaultAssigneeId) {
         setAssigneeIds([defaultAssigneeId]);
       }
@@ -348,17 +411,20 @@ export function CreateTaskModal({
 
   function applyDueAt(val: string) {
     setDueAt(val);
-    setTimingWarning(computeTimingWarning(val, isOutsideDepartment));
+    setTimingWarning(
+      computeTimingWarning(val, isOutsideDepartment, skipTimingRuleForCurrent)
+    );
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!isOutsideDepartment && assigneeIds.length === 0) {
+    const effectiveIsOutsideDepartment = isAdhocMode ? false : isOutsideDepartment;
+    if (!effectiveIsOutsideDepartment && assigneeIds.length === 0) {
       setError("Vui lòng chọn ít nhất 1 người thực hiện.");
       return;
     }
     if (
-      isOutsideDepartment &&
+      effectiveIsOutsideDepartment &&
       !externalSenderName.trim() &&
       !externalDepartment.trim()
     ) {
@@ -368,22 +434,28 @@ export function CreateTaskModal({
     setSubmitting(true);
     setError(null);
     try {
-      const effectivePlatform = isMediaOrder
-        ? publishChannel.trim().toLowerCase().includes("tiktok") ||
-          publishChannel.trim().startsWith("@")
-          ? "TikTok"
-          : platform || "Fanpage"
-        : platform;
-      const effectiveQuantity = isMediaOrder
-        ? Math.max(1, mediaBriefItems.length)
-        : quantity;
-      const effectiveDescription = isMediaOrder
+      const effectiveTaskType: TaskType = isAdhocMode ? "OTHER" : taskType;
+      const effectiveIsMediaOrder = isAdhocMode ? false : isMediaOrder;
+      const effectivePlatform = isAdhocMode
+        ? adhocCategory.trim() || "Việc ngoài / Sự kiện"
+        : effectiveIsMediaOrder
+          ? publishChannel.trim().toLowerCase().includes("tiktok") ||
+            publishChannel.trim().startsWith("@")
+            ? "TikTok"
+            : platform || "Fanpage"
+          : platform;
+      const effectiveQuantity = isAdhocMode
+        ? 1
+        : effectiveIsMediaOrder
+          ? Math.max(1, mediaBriefItems.length)
+          : quantity;
+      const effectiveDescription = effectiveIsMediaOrder
         ? description.trim() ||
           buildMediaBriefSummaryText(mediaBriefItems, isVideoBrief)
         : description;
 
       let effectiveTitle = title.trim();
-      if (isMediaOrder && isVideoBrief && !effectiveTitle) {
+      if (effectiveIsMediaOrder && isVideoBrief && !effectiveTitle) {
         const firstVideo = mediaBriefItems[0];
         const derivedFromScript =
           firstVideo?.videoKind === "EDIT_ONLY"
@@ -411,41 +483,48 @@ export function CreateTaskModal({
         body: JSON.stringify({
           projectId: activeProjectId || null,
           title: effectiveTitle,
-          taskType,
+          taskType: effectiveTaskType,
           platform: effectivePlatform,
           publishChannel: publishChannel.trim() || null,
           assigneeIds,
           assigneeId: assigneeIds[0] || null,
           priority,
           quantity: effectiveQuantity,
-          isMediaOrder,
-          isOutsideDepartment,
-          externalSenderName: isOutsideDepartment
+          isMediaOrder: effectiveIsMediaOrder,
+          isOutsideDepartment: effectiveIsOutsideDepartment,
+          externalSenderName: effectiveIsOutsideDepartment
             ? externalSenderName.trim() || null
             : null,
-          externalDepartment: isOutsideDepartment
+          externalDepartment: effectiveIsOutsideDepartment
             ? externalDepartment.trim() || null
             : null,
-          externalContact: isOutsideDepartment
+          externalContact: effectiveIsOutsideDepartment
             ? externalContact.trim() || null
             : null,
           dueAt: parseVnDateTimeLocalToIso(dueAt),
-          scheduledPublishAt: parseVnDateTimeLocalToIso(scheduledPublishAt),
-          proposedBriefDueAt: parseVnDateTimeLocalToIso(proposedBriefDueAt),
-          proposedPublishAt: parseVnDateTimeLocalToIso(proposedPublishAt),
-          contentPillar: contentPillar || null,
-          campaignWeek: campaignWeek ? Number(campaignWeek) : null,
-          fbPostLayout,
+          scheduledPublishAt: isAdhocMode
+            ? null
+            : parseVnDateTimeLocalToIso(scheduledPublishAt),
+          proposedBriefDueAt: isAdhocMode
+            ? null
+            : parseVnDateTimeLocalToIso(proposedBriefDueAt),
+          proposedPublishAt: isAdhocMode
+            ? null
+            : parseVnDateTimeLocalToIso(proposedPublishAt),
+          contentPillar: isAdhocMode ? null : contentPillar || null,
+          campaignWeek:
+            isAdhocMode || !campaignWeek ? null : Number(campaignWeek),
+          fbPostLayout: isAdhocMode ? "SINGLE_SQUARE" : fbPostLayout,
           description: effectiveDescription,
-          caption,
+          caption: isAdhocMode ? "" : caption,
           briefLinkUrl,
           initialAssets:
-            draftDemoItems.length > 0
+            !isAdhocMode && draftDemoItems.length > 0
               ? draftDemoItems.map((item, idx) => ({
-                  kind: isMediaOrder ? "BRIEF_REF" : "DEMO",
+                  kind: effectiveIsMediaOrder ? "BRIEF_REF" : "DEMO",
                   label:
                     item.label?.trim() ||
-                    (isMediaOrder
+                    (effectiveIsMediaOrder
                       ? `Ảnh mẫu / Demo người order #${idx + 1}`
                       : item.url.startsWith("data:image/")
                         ? `Ảnh demo bài viết #${idx + 1}`
@@ -454,8 +533,10 @@ export function CreateTaskModal({
                   sortOrder: idx,
                 }))
               : undefined,
-          parentTaskId: defaultParentTaskId || null,
-          mediaBriefItemsJson: isMediaOrder ? mediaBriefItems : undefined,
+          parentTaskId: isAdhocMode ? null : defaultParentTaskId || null,
+          mediaBriefItemsJson: effectiveIsMediaOrder
+            ? mediaBriefItems
+            : undefined,
         }),
       });
       const data = await res.json();
@@ -510,7 +591,9 @@ export function CreateTaskModal({
                 ? isVideoBrief
                   ? "Tạo Brief Video (Order Media)"
                   : "Tạo Brief Ảnh (Order Media)"
-                : "Giao việc / Tạo Task mới"}
+                : isAdhocMode
+                  ? "Giao việc ngoài dự án / Sự kiện"
+                  : "Giao việc / Tạo Task mới"}
             </h2>
             {isMediaOrder && (
               <span className="rounded-full bg-white/90 border border-white px-2.5 py-0.5 text-[11px] font-bold text-blue-700 shadow-sm">
@@ -550,10 +633,11 @@ export function CreateTaskModal({
             </div>
           )}
 
-          {/* Chế độ: Giao việc / Tạo Task vs Order Media (Brief Ảnh / Video) */}
-          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#EEF4FC] p-1.5 shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)]">
+          {/* Chế độ: Giao việc chuyên môn | Việc ngoài / Sự kiện | Order Media */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded-2xl bg-[#EEF4FC] p-1.5 shadow-[inset_0_2px_4px_rgba(15,23,42,0.05)]">
             <button
               type="button"
+              data-testid="create-mode-task"
               onClick={() => switchOrderMode("TASK")}
               className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 orderMode === "TASK"
@@ -561,20 +645,34 @@ export function CreateTaskModal({
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <ClipboardList className="w-3.5 h-3.5" />
-              Giao việc / Tạo Task
+              <ClipboardList className="w-3.5 h-3.5 shrink-0" />
+              <span>Giao việc / Tạo Task</span>
             </button>
             <button
               type="button"
+              data-testid="create-mode-adhoc"
+              onClick={() => switchOrderMode("ADHOC")}
+              className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                orderMode === "ADHOC"
+                  ? "bg-gradient-to-r from-amber-50 to-orange-50 text-amber-900 border border-amber-200/90 shadow-xs"
+                  : "text-slate-600 hover:text-amber-800"
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-500" />
+              <span>Việc ngoài / Sự kiện</span>
+            </button>
+            <button
+              type="button"
+              data-testid="create-mode-media"
               onClick={() => switchOrderMode("MEDIA")}
-              className={`rounded-lg px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+              className={`rounded-xl px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 orderMode === "MEDIA"
                   ? "bg-white text-blue-700 shadow-xs"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <Camera className="w-3.5 h-3.5" />
-              Order Media (Brief Ảnh / Video)
+              <Camera className="w-3.5 h-3.5 shrink-0" />
+              <span>Order Media</span>
             </button>
           </div>
 
@@ -588,6 +686,40 @@ export function CreateTaskModal({
               onSwitchMediaKind={switchMediaKind}
               onSwitchVideoOrderKind={switchVideoOrderKind}
             />
+          ) : orderMode === "ADHOC" ? (
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-950 leading-relaxed">
+                <span className="font-extrabold">✨ Việc làm thêm ngoài dự án &amp; ngoài tác vụ phòng ban:</span>{" "}
+                Dành cho các đầu việc như đi sự kiện, hỗ trợ hội thảo, gặp đối tác, hậu cần, họp/đào tạo... Mặc định <strong>không gắn dự án</strong>, không cần duyệt Content/Media — làm xong có thể tích Hoàn tất ngay.
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                  Nhóm việc phát sinh
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {ADHOC_TASK_CATEGORY_PRESETS.map((preset) => {
+                    const selected = adhocCategory === preset.label;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`adhoc-category-chip-${preset.id}`}
+                        onClick={() => setAdhocCategory(preset.label)}
+                        className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                          selected
+                            ? "border-amber-400 bg-amber-100/90 text-amber-950 shadow-2xs"
+                            : "border-slate-200 bg-white text-slate-600 hover:border-amber-300 hover:bg-amber-50/50 hover:text-slate-900"
+                        }`}
+                      >
+                        <span>{preset.emoji}</span>
+                        <span>{preset.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -615,7 +747,29 @@ export function CreateTaskModal({
                 </label>
                 <select
                   value={taskType}
-                  onChange={(e) => setTaskType(e.target.value as TaskType)}
+                  onChange={(e) => {
+                    const nextType = e.target.value as TaskType;
+                    setTaskType(nextType);
+                    if (nextType === "OTHER") {
+                      if (platform === "Fanpage") {
+                        setPlatform("Việc ngoài / Sự kiện");
+                      }
+                      setTimingWarning(
+                        computeTimingWarning(
+                          dueAt,
+                          isOutsideDepartment,
+                          !isOutsideDepartment
+                        )
+                      );
+                    } else {
+                      if (platform === "Việc ngoài / Sự kiện") {
+                        setPlatform("Fanpage");
+                      }
+                      setTimingWarning(
+                        computeTimingWarning(dueAt, isOutsideDepartment, false)
+                      );
+                    }
+                  }}
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
                 >
                   {NON_MEDIA_TASK_TYPES.map((key) => (
@@ -631,17 +785,24 @@ export function CreateTaskModal({
           {!(isMediaOrder && isVideoBrief) && (
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                {isMediaOrder ? "Tiêu đề Brief Ảnh *" : "Tiêu đề công việc *"}
+                {isMediaOrder
+                  ? "Tiêu đề Brief Ảnh *"
+                  : isAdhocMode
+                    ? "Tên đầu việc / Sự kiện *"
+                    : "Tiêu đề công việc *"}
               </label>
               <input
                 type="text"
                 required
+                data-testid={isAdhocMode ? "adhoc-task-title" : "create-task-title"}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={
                   isMediaOrder
                     ? undefined
-                    : "VD: Lên kế hoạch nội dung tuần tới..."
+                    : isAdhocMode
+                      ? activeAdhocPreset.titlePlaceholder
+                      : "VD: Lên kế hoạch nội dung tuần tới..."
                 }
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
               />
@@ -658,6 +819,79 @@ export function CreateTaskModal({
               dueAt={dueAt}
               onChangeDueAt={applyDueAt}
             />
+          ) : orderMode === "ADHOC" ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-7">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Giao cho * (chọn 1 hoặc nhiều người)
+                  </label>
+                  <MultiAssigneePicker
+                    users={users}
+                    value={assigneeIds}
+                    onChange={setAssigneeIds}
+                    placeholder="-- Chọn người tham gia / thực hiện --"
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mức ưu tiên
+                  </label>
+                  <select
+                    data-testid="adhoc-priority-select"
+                    value={priority}
+                    onChange={(e) => setPriority(e.target.value as TaskPriority)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="LOW">Thấp</option>
+                    <option value="NORMAL">Bình thường</option>
+                    <option value="HIGH">Ưu tiên cao</option>
+                    <option value="URGENT">Gấp</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                <div className="sm:col-span-7">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1">
+                    <MapPin className="w-3.5 h-3.5 text-amber-600" />
+                    <span>
+                      Địa điểm / Đầu mối liên hệ{" "}
+                      <span className="text-slate-400 font-normal">(tùy chọn)</span>
+                    </span>
+                  </label>
+                  <input
+                    type="text"
+                    data-testid="adhoc-location-input"
+                    value={publishChannel}
+                    onChange={(e) => setPublishChannel(e.target.value)}
+                    placeholder={activeAdhocPreset.locationPlaceholder}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="sm:col-span-5">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Gắn dự án{" "}
+                    <span className="text-slate-400 font-normal">(nếu có)</span>
+                  </label>
+                  <select
+                    data-testid="adhoc-project-select"
+                    value={activeProjectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="">— Không thuộc dự án nào —</option>
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </>
           ) : (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -693,8 +927,14 @@ export function CreateTaskModal({
                     {!projectPlatformOptions.includes("Ads Manager") && (
                       <option value="Ads Manager">Ads Manager</option>
                     )}
+                    {!projectPlatformOptions.includes("Việc ngoài / Sự kiện") && (
+                      <option value="Việc ngoài / Sự kiện">
+                        Việc ngoài / Sự kiện
+                      </option>
+                    )}
                     {!projectPlatformOptions.includes(platform) &&
-                      platform !== "Ads Manager" && (
+                      platform !== "Ads Manager" &&
+                      platform !== "Việc ngoài / Sự kiện" && (
                         <option value={platform}>{platform}</option>
                       )}
                   </select>
@@ -764,13 +1004,18 @@ export function CreateTaskModal({
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                 <label className="text-xs font-semibold text-slate-700">
-                  Deadline hoàn thành
+                  {isAdhocMode
+                    ? "Thời gian / Deadline hoàn thành"
+                    : "Deadline hoàn thành"}
                 </label>
                 <div className="flex flex-wrap gap-1">
                   {[
                     { label: "Hôm nay 17:30", days: 0, h: 17, m: 30 },
                     { label: "Mai 15:00", days: 1, h: 15, m: 0 },
                     { label: "Sau 2 ngày", days: 2, h: 17, m: 30 },
+                    ...(isAdhocMode
+                      ? [{ label: "Tuần sau", days: 7, h: 17, m: 30 }]
+                      : []),
                   ].map((preset) => (
                     <button
                       key={preset.label}
@@ -796,7 +1041,7 @@ export function CreateTaskModal({
             </div>
           )}
 
-          {timingWarning && (
+          {timingWarning && !skipTimingRuleForCurrent && (
             <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 flex items-center gap-2 text-xs text-amber-800">
               <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
               <span>{timingWarning}</span>
@@ -834,6 +1079,37 @@ export function CreateTaskModal({
               draftDemoItems={draftDemoItems}
               onDraftDemoItemsChange={setDraftDemoItems}
             />
+          ) : isAdhocMode ? (
+            <>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mô tả chi tiết / Yêu cầu cần chuẩn bị
+                </label>
+                <textarea
+                  rows={3}
+                  data-testid="adhoc-description-input"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Lịch trình cụ thể, vật dụng cần mang theo, đầu mối phối hợp hoặc kết quả cần báo lại..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Link lịch trình / Tài liệu / Bản đồ{" "}
+                  <span className="text-slate-400 font-normal">(tùy chọn)</span>
+                </label>
+                <input
+                  type="url"
+                  data-testid="adhoc-link-input"
+                  value={briefLinkUrl}
+                  onChange={(e) => setBriefLinkUrl(e.target.value)}
+                  placeholder="https://docs.google.com/... hoặc link Google Maps / Drive..."
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            </>
           ) : (
             <>
               <div>
@@ -865,6 +1141,7 @@ export function CreateTaskModal({
           )}
 
           {/* Order từ phòng ban khác (Quy tắc D-7 + Thông tin người yêu cầu) */}
+          {!isAdhocMode && (
           <div
             className={`rounded-xl border p-3 space-y-2.5 transition ${
               isOutsideDepartment
@@ -884,7 +1161,13 @@ export function CreateTaskModal({
                     if (checked && !externalDepartment) {
                       setExternalDepartment(EXTERNAL_DEPARTMENT_PRESETS[0]);
                     }
-                    setTimingWarning(computeTimingWarning(dueAt, checked));
+                    setTimingWarning(
+                      computeTimingWarning(
+                        dueAt,
+                        checked,
+                        !checked && orderMode === "TASK" && taskType === "OTHER"
+                      )
+                    );
                   }}
                   className="rounded border-orange-300 text-orange-600 cursor-pointer"
                 />
@@ -972,8 +1255,10 @@ export function CreateTaskModal({
               </div>
             )}
           </div>
+          )}
 
-          {/* Tùy chọn nâng cao thu gọn */}
+          {/* Tùy chọn nâng cao thu gọn (chỉ hiện cho Task chuyên môn & Media) */}
+          {!isAdhocMode && (
           <CreateTaskAdvancedSection
             showAdvanced={showAdvanced}
             onToggleAdvanced={() => setShowAdvanced((v) => !v)}
@@ -1002,6 +1287,7 @@ export function CreateTaskModal({
             onDraftDemoItemsChange={setDraftDemoItems}
             title={title}
           />
+          )}
 
           <div className="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
             <button
@@ -1013,11 +1299,16 @@ export function CreateTaskModal({
             </button>
             <button
               type="submit"
+              data-testid="create-task-submit-btn"
               disabled={submitting}
               className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-4 py-2 text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              {submitting ? "Đang tạo..." : "Tạo & Giao việc"}
+              {submitting
+                ? "Đang tạo..."
+                : isAdhocMode
+                  ? "Giao việc ngoài / Sự kiện"
+                  : "Tạo & Giao việc"}
             </button>
           </div>
         </form>

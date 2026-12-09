@@ -552,6 +552,13 @@ export interface ChatReminderItem {
   isMine: boolean;
 }
 
+export interface ChatMessageReactionSummary {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+  users: { id: string; name: string }[];
+}
+
 export interface ChatMessageItem {
   id: string;
   roomId: string;
@@ -563,6 +570,7 @@ export interface ChatMessageItem {
   replyTo?: ChatMessageReplyPreview | null;
   forwardedFrom?: string | null;
   reminder?: ChatReminderMeta | null;
+  reactions?: ChatMessageReactionSummary[];
   isDeleted: boolean;
   isMine: boolean;
   createdAt: string;

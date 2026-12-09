@@ -104,7 +104,7 @@ export function MyWorkTopWidgets({
                 {currentUserMotto || `${tone.greetingPrefix} ${currentUserName}!`}
               </p>
               <div className="pt-1.5 flex flex-wrap items-center gap-2">
-                {!hideCreateButton && projects.length > 0 && (
+                {!hideCreateButton && (
                   <button
                     type="button"
                     onClick={onOpenCreate}

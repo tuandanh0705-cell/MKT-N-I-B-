@@ -12,6 +12,7 @@ export type PlatformKind =
   | "ZALO"
   | "SHOPEE"
   | "ADS"
+  | "EVENT"
   | "OTHER";
 
 export interface PlatformChannelMeta {
@@ -50,6 +51,24 @@ export function normalizePlatformKind(platform?: string | null): PlatformKind {
   if (lower.includes("zalo")) return "ZALO";
   if (lower.includes("shopee")) return "SHOPEE";
   if (lower.includes("ads")) return "ADS";
+  if (
+    lower.includes("sự kiện") ||
+    lower.includes("hội thảo") ||
+    lower.includes("việc ngoài") ||
+    lower.includes("ngoài dự án") ||
+    lower.includes("phát sinh") ||
+    lower.includes("hậu cần") ||
+    lower.includes("đạo cụ") ||
+    lower.includes("mua sắm") ||
+    lower.includes("đối tác") ||
+    lower.includes("hỗ trợ") ||
+    lower.includes("họp") ||
+    lower.includes("đào tạo") ||
+    lower.includes("công tác") ||
+    lower.includes("ngoại tuyến")
+  ) {
+    return "EVENT";
+  }
   if (lower.includes("fanpage") || lower.includes("facebook") || lower === "fb") {
     return "FANPAGE";
   }
@@ -167,6 +186,20 @@ export function getPlatformChannelMeta(
         suggestionBucket: "fanpages",
         badgeClass: "bg-blue-50 text-blue-900 border-blue-200",
       };
+    case "EVENT": {
+      const eventLabel = (platform || "").trim() || "Việc ngoài / Sự kiện";
+      return {
+        kind: "EVENT",
+        displayLabel: eventLabel,
+        channelFieldLabel: "Địa điểm / Đầu mối liên hệ",
+        channelShortLabel: "Địa điểm",
+        channelPlaceholder:
+          "VD: Trung tâm Hội nghị QG, Phòng họp tầng 5, Zalo đầu mối...",
+        emptyChannelLabel: "Chưa ghi địa điểm",
+        suggestionBucket: "others",
+        badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
+      };
+    }
     case "OTHER": {
       const customLabel = (platform || "").trim() || "Kênh khác";
       return {

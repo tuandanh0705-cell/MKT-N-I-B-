@@ -19,7 +19,7 @@ export const TASK_NATURE_META: Record<
   WEB_SEO: { label: "Kỹ thuật Web / SEO", unit: "việc" },
   ADS_CAMPAIGN: { label: "Chạy Ads / Tối ưu", unit: "chiến dịch" },
   SEEDING_SUPPORT: { label: "Seeding / Đăng Group", unit: "lượt" },
-  OTHER: { label: "Công việc khác", unit: "việc" },
+  OTHER: { label: "Việc ngoài / Sự kiện", unit: "việc" },
 };
 
 export interface ReportSourceTask {

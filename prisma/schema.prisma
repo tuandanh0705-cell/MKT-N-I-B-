@@ -265,6 +265,7 @@ model User {
   createdChatRooms       ChatRoom[]              @relation("ChatRoomCreator")
   chatMemberships        ChatParticipant[]
   chatMessages           ChatMessage[]           @relation("ChatMessageSender")
+  chatReactions          ChatMessageReaction[]   @relation("ChatMessageReactions")
   chatStickers           ChatSticker[]           @relation("UserChatStickers")
   createdChatReminders   ChatReminder[]          @relation("ChatReminderCreator")
   pushSubscriptions      PushSubscription[]
@@ -624,13 +625,29 @@ model ChatMessage {
   isDeleted            Boolean  @default(false)
   createdAt            DateTime @default(now())
 
-  room    ChatRoom      @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  sender  User          @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  replyTo ChatMessage?  @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies ChatMessage[] @relation("ChatMessageReply")
+  room      ChatRoom              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender    User                  @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo   ChatMessage?          @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies   ChatMessage[]         @relation("ChatMessageReply")
+  reactions ChatMessageReaction[]
 
   @@index([roomId, createdAt])
   @@index([replyToId])
+}
+
+model ChatMessageReaction {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  emoji     String
+  createdAt DateTime @default(now())
+
+  message ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User        @relation("ChatMessageReactions", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+  @@index([userId])
 }
 
 model ChatReminder {

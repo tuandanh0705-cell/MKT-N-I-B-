@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import {
   AlarmClock,
@@ -9,10 +11,12 @@ import {
   ExternalLink,
   EyeOff,
   Forward,
+  Plus,
   Quote,
   Repeat,
   Search,
   Settings2,
+  SmilePlus,
   Trash2,
   Users,
   X,
@@ -72,6 +76,22 @@ const REPEAT_BADGE: Record<ChatReminderRepeatRule, string | null> = {
   DAILY: "Hàng ngày",
   WEEKLY: "Hàng tuần",
 };
+
+const QUICK_REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🔥"] as const;
+const EXTRA_REACTION_EMOJIS = [
+  "🎉",
+  "👏",
+  "🙏",
+  "💯",
+  "👌",
+  "🥰",
+  "🤔",
+  "😎",
+  "🚀",
+  "✅",
+  "💪",
+  "🤝",
+] as const;
 
 function escapeRegExp(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -143,6 +163,7 @@ interface ChatMessageStreamProps {
   onToggleMsgSearch: () => void;
   onMsgSearchQueryChange: (q: string) => void;
   onOpenGroupSettings: () => void;
+  onToggleReaction: (messageId: string, emoji: string) => void;
   onRecallMessage: (messageId: string) => void;
   onReplyMessage: (message: ChatMessageItem) => void;
   onForwardMessage: (message: ChatMessageItem) => void;
@@ -170,6 +191,7 @@ export function ChatMessageStream({
   onToggleMsgSearch,
   onMsgSearchQueryChange,
   onOpenGroupSettings,
+  onToggleReaction,
   onRecallMessage,
   onReplyMessage,
   onForwardMessage,
@@ -180,6 +202,91 @@ export function ChatMessageStream({
   onOpenLightbox,
 }: ChatMessageStreamProps) {
   const directPeer = getDirectPeer(activeRoom);
+  const streamContainerRef = useRef<HTMLDivElement | null>(null);
+  const [reactPicker, setReactPicker] = useState<{
+    msgId: string;
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
+  const [showMoreReactEmojis, setShowMoreReactEmojis] = useState(false);
+
+  function openReactionPicker(msgId: string, anchorEl: HTMLElement) {
+    if (reactPicker?.msgId === msgId) {
+      setReactPicker(null);
+      setShowMoreReactEmojis(false);
+      return;
+    }
+    const btnRect = anchorEl.getBoundingClientRect();
+    const containerRect = streamContainerRef.current?.getBoundingClientRect();
+    const pickerW = 252;
+    const minLeft = Math.max(8, (containerRect?.left ?? 8) + 8);
+    const maxLeft = Math.max(
+      minLeft,
+      Math.min(
+        window.innerWidth - pickerW - 8,
+        (containerRect?.right ?? window.innerWidth - 8) - pickerW - 8
+      )
+    );
+    const centeredLeft = btnRect.left + btnRect.width / 2 - pickerW / 2;
+    const clampedLeft = Math.round(
+      Math.max(minLeft, Math.min(centeredLeft, maxLeft))
+    );
+    const spaceAbove = btnRect.top - Math.max(8, containerRect?.top ?? 8);
+    const openAbove = spaceAbove >= 140;
+
+    setShowMoreReactEmojis(false);
+    setReactPicker(
+      openAbove
+        ? {
+            msgId,
+            left: clampedLeft,
+            bottom: Math.round(window.innerHeight - btnRect.top + 8),
+          }
+        : {
+            msgId,
+            left: clampedLeft,
+            top: Math.round(btnRect.bottom + 8),
+          }
+    );
+  }
+
+  useEffect(() => {
+    if (!reactPicker) return;
+    function handleOutside(e: MouseEvent) {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest("[data-reaction-picker-anchor]")) return;
+      setReactPicker(null);
+      setShowMoreReactEmojis(false);
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setReactPicker(null);
+        setShowMoreReactEmojis(false);
+      }
+    }
+    function handleCloseOnViewportChange() {
+      setReactPicker(null);
+      setShowMoreReactEmojis(false);
+    }
+    const scroller = streamContainerRef.current;
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("resize", handleCloseOnViewportChange);
+    scroller?.addEventListener("scroll", handleCloseOnViewportChange, {
+      passive: true,
+    });
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("resize", handleCloseOnViewportChange);
+      scroller?.removeEventListener("scroll", handleCloseOnViewportChange);
+    };
+  }, [reactPicker]);
+
+  const activePickerMessage = reactPicker
+    ? displayedMessages.find((m) => m.id === reactPicker.msgId) ?? null
+    : null;
 
   const activeReminders = reminders
     .filter((r) => !r.isCompleted)
@@ -389,7 +496,10 @@ export function ChatMessageStream({
       )}
 
       {/* Luồng tin nhắn */}
-      <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4 space-y-3 bg-gradient-to-b from-[#FFFDF7]/60 to-sky-50/30">
+      <div
+        ref={streamContainerRef}
+        className="flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:p-4 space-y-3 bg-gradient-to-b from-[#FFFDF7]/60 to-sky-50/30"
+      >
         {activeRoom.isAnonymousThread && (
           <div className="mx-auto max-w-md rounded-2xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2.5 text-center text-[11px] text-indigo-900 shadow-2xs">
             {activeRoom.isAnonymousSender ? (
@@ -812,8 +922,30 @@ export function ChatMessageStream({
 
                     {!msg.pending && (
                       <div
-                        className={`flex items-center gap-1 shrink-0 transition-opacity duration-150 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100`}
+                        className={`flex items-center gap-1 shrink-0 transition-opacity duration-150 ${
+                          reactPicker?.msgId === msg.id
+                            ? "opacity-100"
+                            : "opacity-85 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+                        }`}
                       >
+                        <button
+                          type="button"
+                          data-reaction-picker-anchor={msg.id}
+                          data-testid={`msg-react-btn-${msg.id}`}
+                          onClick={(e) =>
+                            openReactionPicker(msg.id, e.currentTarget)
+                          }
+                          title="Bày tỏ cảm xúc"
+                          aria-label="Bày tỏ cảm xúc"
+                          className={`w-7 h-7 rounded-full border shadow-xs flex items-center justify-center transition cursor-pointer ${
+                            reactPicker?.msgId === msg.id
+                              ? "bg-amber-100 border-amber-400 text-amber-800"
+                              : "bg-white border-slate-200/90 hover:bg-amber-50 hover:border-amber-300 text-amber-600"
+                          }`}
+                        >
+                          <SmilePlus className="w-3.5 h-3.5" />
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => onReplyMessage(msg)}
@@ -860,6 +992,47 @@ export function ChatMessageStream({
                       </div>
                     )}
                   </div>
+
+                  {/* Hàng biểu tượng cảm xúc (reactions) bên dưới bong bóng tin nhắn */}
+                  {msg.reactions && msg.reactions.length > 0 && (
+                    <div
+                      data-testid={`msg-reactions-${msg.id}`}
+                      className={`flex flex-wrap items-center gap-1 px-0.5 ${
+                        mine ? "justify-end" : "justify-start"
+                      }`}
+                    >
+                      {msg.reactions.map((r) => {
+                        const namesTooltip = r.users
+                          .map((u) => u.name)
+                          .join(", ");
+                        return (
+                          <button
+                            key={r.emoji}
+                            type="button"
+                            data-testid={`msg-reaction-pill-${msg.id}-${r.emoji}`}
+                            onClick={() => onToggleReaction(msg.id, r.emoji)}
+                            title={
+                              r.reactedByMe
+                                ? `${namesTooltip} • Bấm để gỡ ${r.emoji}`
+                                : `${namesTooltip} • Bấm để thả ${r.emoji}`
+                            }
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold transition hover:scale-105 cursor-pointer shadow-2xs ${
+                              r.reactedByMe
+                                ? "bg-sky-50 border-sky-300 text-sky-900 ring-1 ring-sky-200/80"
+                                : "bg-white border-slate-200/90 text-slate-700 hover:bg-amber-50 hover:border-amber-300"
+                            }`}
+                          >
+                            <span className="text-xs leading-none">
+                              {r.emoji}
+                            </span>
+                            <span className="tabular-nums leading-none">
+                              {r.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -867,6 +1040,100 @@ export function ChatMessageStream({
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Portal popup chọn biểu tượng cảm xúc — luôn nằm gọn trong khung chat, không bao giờ bị cắt ngang/dọc */}
+      {reactPicker &&
+        activePickerMessage &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            data-reaction-picker-anchor="portal"
+            data-testid={`msg-react-picker-${activePickerMessage.id}`}
+            style={{
+              left: `${reactPicker.left}px`,
+              ...(reactPicker.top !== undefined
+                ? { top: `${reactPicker.top}px` }
+                : {}),
+              ...(reactPicker.bottom !== undefined
+                ? { bottom: `${reactPicker.bottom}px` }
+                : {}),
+            }}
+            className="fixed z-[90] w-max max-w-[calc(100vw-16px)] rounded-2xl border border-amber-200/90 bg-white/98 backdrop-blur-md shadow-xl p-1.5"
+          >
+            <div className="flex items-center gap-0.5">
+              {QUICK_REACTION_EMOJIS.map((em) => {
+                const already = activePickerMessage.reactions?.some(
+                  (r) => r.emoji === em && r.reactedByMe
+                );
+                return (
+                  <button
+                    key={em}
+                    type="button"
+                    data-testid={`msg-react-opt-${activePickerMessage.id}-${em}`}
+                    onClick={() => {
+                      onToggleReaction(activePickerMessage.id, em);
+                      setReactPicker(null);
+                      setShowMoreReactEmojis(false);
+                    }}
+                    className={`w-8 h-8 rounded-full text-lg flex items-center justify-center transition-transform hover:scale-125 cursor-pointer ${
+                      already
+                        ? "bg-sky-100 ring-1 ring-sky-300"
+                        : "hover:bg-amber-50"
+                    }`}
+                    title={`Thả ${em}`}
+                  >
+                    {em}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                data-testid={`msg-react-more-${activePickerMessage.id}`}
+                onClick={() => setShowMoreReactEmojis((v) => !v)}
+                title="Thêm biểu tượng cảm xúc"
+                aria-label="Thêm biểu tượng cảm xúc"
+                className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  showMoreReactEmojis
+                    ? "bg-sky-100 text-sky-700"
+                    : "bg-slate-100 hover:bg-amber-100 text-slate-600"
+                }`}
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {showMoreReactEmojis && (
+              <div className="mt-1.5 pt-1.5 border-t border-amber-100 grid grid-cols-6 gap-0.5">
+                {EXTRA_REACTION_EMOJIS.map((em) => {
+                  const already = activePickerMessage.reactions?.some(
+                    (r) => r.emoji === em && r.reactedByMe
+                  );
+                  return (
+                    <button
+                      key={em}
+                      type="button"
+                      data-testid={`msg-react-opt-${activePickerMessage.id}-${em}`}
+                      onClick={() => {
+                        onToggleReaction(activePickerMessage.id, em);
+                        setReactPicker(null);
+                        setShowMoreReactEmojis(false);
+                      }}
+                      className={`w-8 h-8 rounded-full text-base flex items-center justify-center transition-transform hover:scale-125 cursor-pointer ${
+                        already
+                          ? "bg-sky-100 ring-1 ring-sky-300"
+                          : "hover:bg-amber-50"
+                      }`}
+                      title={`Thả ${em}`}
+                    >
+                      {em}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

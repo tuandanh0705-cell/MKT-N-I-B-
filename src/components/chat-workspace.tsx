@@ -39,6 +39,7 @@ import {
 } from "@/lib/chat-stickers";
 import type {
   ChatMessageItem,
+  ChatMessageReactionSummary,
   ChatMessageReplyPreview,
   ChatParticipantUser,
   ChatReminderItem,
@@ -57,6 +58,77 @@ const STEALTH_ALIASES = [
 ];
 
 const QUICK_EMOJIS = ["👍", "🔥", "❤️", "😂", "🎉"];
+
+function areReactionsEqual(
+  a?: ChatMessageReactionSummary[],
+  b?: ChatMessageReactionSummary[]
+): boolean {
+  const listA = a ?? [];
+  const listB = b ?? [];
+  if (listA.length !== listB.length) return false;
+  for (let i = 0; i < listA.length; i++) {
+    const x = listA[i];
+    const y = listB[i];
+    if (
+      x.emoji !== y.emoji ||
+      x.count !== y.count ||
+      x.reactedByMe !== y.reactedByMe ||
+      x.users.length !== y.users.length
+    ) {
+      return false;
+    }
+    for (let j = 0; j < x.users.length; j++) {
+      if (x.users[j].id !== y.users[j].id || x.users[j].name !== y.users[j].name) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function buildOptimisticReactions(
+  prev: ChatMessageReactionSummary[] | undefined,
+  emoji: string,
+  user: { id: string; name: string }
+): ChatMessageReactionSummary[] {
+  const list = (prev ?? []).map((r) => ({ ...r, users: [...r.users] }));
+  const idx = list.findIndex((r) => r.emoji === emoji);
+  if (idx >= 0) {
+    const entry = list[idx];
+    if (entry.reactedByMe) {
+      const nextCount = entry.count - 1;
+      if (nextCount <= 0) {
+        list.splice(idx, 1);
+      } else {
+        list[idx] = {
+          ...entry,
+          count: nextCount,
+          reactedByMe: false,
+          users: entry.users.filter((u) => u.id !== user.id),
+        };
+      }
+    } else {
+      list[idx] = {
+        ...entry,
+        count: entry.count + 1,
+        reactedByMe: true,
+        users: entry.users.some((u) => u.id === user.id)
+          ? entry.users
+          : [...entry.users, user],
+      };
+    }
+    return list;
+  }
+  return [
+    ...list,
+    {
+      emoji,
+      count: 1,
+      reactedByMe: true,
+      users: [user],
+    },
+  ];
+}
 
 interface ChatWorkspaceProps {
   currentUser: {
@@ -415,7 +487,7 @@ export function ChatWorkspace({
     scrollToBottom(false);
   }, [activeRoomId, scrollToBottom]);
 
-  // Đồng bộ badge tổng tin chưa đọc ngay khi vào trang Chat & chỉ đánh dấu đã đọc phòng đầu tiên trên Desktop (tránh âm thầm đọc trên Mobile khi đang ở danh sách phòng)
+  // Đồng bộ badge tổng tin chưa đọc ngay khi vào trang Chat & đánh dấu đã đọc bền vững phòng đầu tiên trên Desktop (tránh âm thầm đọc trên Mobile khi đang ở danh sách phòng)
   useEffect(() => {
     broadcastTotalUnread(initialRooms);
     if (!initialRoomId || typeof window === "undefined") return;
@@ -430,10 +502,10 @@ export function ChatWorkspace({
     const url = lastConfirmed
       ? `/api/chat/rooms/${initialRoomId}/messages?after=${encodeURIComponent(
           lastConfirmed.createdAt
-        )}`
-      : `/api/chat/rooms/${initialRoomId}/messages`;
+        )}&markRead=1`
+      : `/api/chat/rooms/${initialRoomId}/messages?markRead=1`;
 
-    fetch(url)
+    fetch(url, { keepalive: true })
       .then((res) => {
         if (!res.ok) return;
         setRooms((prev) => {
@@ -443,6 +515,7 @@ export function ChatWorkspace({
           broadcastTotalUnread(updated);
           return updated;
         });
+        window.dispatchEvent(new Event("reviews-count-updated"));
       })
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -495,6 +568,17 @@ export function ChatWorkspace({
         setLoadingRoom(true);
       }
 
+      const hadUnread = Boolean(target && target.unreadCount > 0);
+      if (hadUnread) {
+        setRooms((prev) => {
+          const updated = prev.map((r) =>
+            r.id === roomId ? { ...r, unreadCount: 0 } : r
+          );
+          broadcastTotalUnread(updated);
+          return updated;
+        });
+      }
+
       try {
         const lastConfirmed = cached
           ? [...cached].reverse().find((m) => !m.pending)
@@ -502,15 +586,19 @@ export function ChatWorkspace({
         const url = lastConfirmed
           ? `/api/chat/rooms/${roomId}/messages?after=${encodeURIComponent(
               lastConfirmed.createdAt
-            )}`
-          : `/api/chat/rooms/${roomId}/messages`;
+            )}&markRead=1`
+          : `/api/chat/rooms/${roomId}/messages?markRead=1`;
 
-        const res = await fetch(url);
+        const res = await fetch(url, { keepalive: true });
         if (res.ok && activeRoomIdRef.current === roomId) {
           const data = await res.json();
           if (data.incremental) {
             const incoming: ChatMessageItem[] = data.messages || [];
             const deletedSet = new Set<string>(data.deletedIds || []);
+            const reactionsMap = (data.reactionsByMessageId ?? null) as Record<
+              string,
+              ChatMessageReactionSummary[]
+            > | null;
             const changed = updateRoomMessages(roomId, (prev) => {
               let dirty = false;
               const existingIds = new Set(prev.map((m) => m.id));
@@ -518,7 +606,13 @@ export function ChatWorkspace({
                 let nextMsg = m;
                 if (deletedSet.has(m.id) && !m.isDeleted) {
                   dirty = true;
-                  nextMsg = { ...nextMsg, isDeleted: true, content: "", attachmentUrl: null };
+                  nextMsg = {
+                    ...nextMsg,
+                    isDeleted: true,
+                    content: "",
+                    attachmentUrl: null,
+                    reactions: [],
+                  };
                 }
                 if (
                   nextMsg.replyTo &&
@@ -536,6 +630,13 @@ export function ChatWorkspace({
                     },
                   };
                 }
+                if (reactionsMap && !nextMsg.isDeleted && !nextMsg.pending) {
+                  const serverReactions = reactionsMap[nextMsg.id] ?? [];
+                  if (!areReactionsEqual(nextMsg.reactions, serverReactions)) {
+                    dirty = true;
+                    nextMsg = { ...nextMsg, reactions: serverReactions };
+                  }
+                }
                 return nextMsg;
               });
               for (const m of incoming) {
@@ -546,7 +647,7 @@ export function ChatWorkspace({
               }
               return dirty ? updated : prev;
             });
-            if (changed) scrollToBottom(false);
+            if (changed && incoming.length > 0) scrollToBottom(false);
           } else {
             const loaded: ChatMessageItem[] = data.messages || [];
             roomCacheRef.current.set(roomId, loaded);
@@ -561,6 +662,9 @@ export function ChatWorkspace({
             broadcastTotalUnread(updated);
             return updated;
           });
+          if (hadUnread) {
+            window.dispatchEvent(new Event("reviews-count-updated"));
+          }
         }
       } finally {
         setLoadingRoom(false);
@@ -622,6 +726,9 @@ export function ChatWorkspace({
             if (mData.incremental) {
               const incoming: ChatMessageItem[] = mData.messages || [];
               const deletedSet = new Set<string>(mData.deletedIds || []);
+              const reactionsMap = (mData.reactionsByMessageId ?? null) as
+                | Record<string, ChatMessageReactionSummary[]>
+                | null;
               if (incoming.length > 0) hasNewIncoming = true;
 
               const changed = updateRoomMessages(visibleRoomId, (prev) => {
@@ -636,6 +743,7 @@ export function ChatWorkspace({
                       isDeleted: true,
                       content: "",
                       attachmentUrl: null,
+                      reactions: [],
                     };
                   }
                   if (
@@ -653,6 +761,13 @@ export function ChatWorkspace({
                         attachmentUrl: null,
                       },
                     };
+                  }
+                  if (reactionsMap && !nextMsg.isDeleted && !nextMsg.pending) {
+                    const serverReactions = reactionsMap[nextMsg.id] ?? [];
+                    if (!areReactionsEqual(nextMsg.reactions, serverReactions)) {
+                      dirty = true;
+                      nextMsg = { ...nextMsg, reactions: serverReactions };
+                    }
                   }
                   return nextMsg;
                 });
@@ -672,9 +787,12 @@ export function ChatWorkspace({
               const changed = updateRoomMessages(visibleRoomId, (prev) => {
                 if (
                   prev.length === loaded.length &&
-                  prev[prev.length - 1]?.id === loaded[loaded.length - 1]?.id &&
-                  prev[prev.length - 1]?.isDeleted ===
-                    loaded[loaded.length - 1]?.isDeleted
+                  prev.every(
+                    (pm, idx) =>
+                      pm.id === loaded[idx]?.id &&
+                      pm.isDeleted === loaded[idx]?.isDeleted &&
+                      areReactionsEqual(pm.reactions, loaded[idx]?.reactions)
+                  )
                 ) {
                   return prev;
                 }
@@ -1100,6 +1218,59 @@ export function ChatWorkspace({
     );
   }
 
+  async function handleToggleReaction(messageId: string, emoji: string) {
+    const targetRoomId = activeRoomIdRef.current;
+    if (!targetRoomId) return;
+
+    const currentList = roomCacheRef.current.get(targetRoomId) ?? messages;
+    const prevMsg = currentList.find((m) => m.id === messageId);
+    if (!prevMsg || prevMsg.isDeleted || prevMsg.pending) return;
+
+    const prevReactions = prevMsg.reactions ?? [];
+    const optimistic = buildOptimisticReactions(prevReactions, emoji, {
+      id: currentUser.id,
+      name: currentUser.name,
+    });
+
+    updateRoomMessages(targetRoomId, (prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, reactions: optimistic } : m
+      )
+    );
+
+    try {
+      const res = await fetch(`/api/chat/messages/${messageId}/reactions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ emoji }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        updateRoomMessages(targetRoomId, (prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, reactions: prevReactions } : m
+          )
+        );
+        showToast(data.error || "Không thể bày tỏ cảm xúc.", "error");
+        return;
+      }
+      const serverReactions: ChatMessageReactionSummary[] =
+        data.reactions ?? [];
+      updateRoomMessages(targetRoomId, (prev) =>
+        prev.map((m) =>
+          m.id === messageId ? { ...m, reactions: serverReactions } : m
+        )
+      );
+    } catch {
+      updateRoomMessages(targetRoomId, (prev) =>
+        prev.map((m) =>
+          m.id === messageId ? { ...m, reactions: prevReactions } : m
+        )
+      );
+      showToast("Lỗi kết nối khi thả cảm xúc.", "error");
+    }
+  }
+
   async function handleRecallMessage(messageId: string) {
     const targetRoomId = activeRoomIdRef.current;
     setReplyingTo((cur) => (cur?.id === messageId ? null : cur));
@@ -1108,7 +1279,13 @@ export function ChatWorkspace({
       updateRoomMessages(targetRoomId, (prev) =>
         prev.map((m) =>
           m.id === messageId
-            ? { ...m, isDeleted: true, content: "", attachmentUrl: null }
+            ? {
+                ...m,
+                isDeleted: true,
+                content: "",
+                attachmentUrl: null,
+                reactions: [],
+              }
             : m
         )
       );
@@ -1393,6 +1570,7 @@ export function ChatWorkspace({
                 }}
                 onMsgSearchQueryChange={setMsgSearchQuery}
                 onOpenGroupSettings={() => setSettingsOpen(true)}
+                onToggleReaction={handleToggleReaction}
                 onRecallMessage={handleRecallMessage}
                 onReplyMessage={handleReplyMessage}
                 onForwardMessage={(msg) => setForwardingMessage(msg)}

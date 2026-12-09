@@ -111,6 +111,7 @@ export function LeaderDashboard({
   const [assigningId, setAssigningId] = useState<string | null>(null);
   const [checkingOrderId, setCheckingOrderId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createOrderMode, setCreateOrderMode] = useState<"TASK" | "ADHOC">("TASK");
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [showCrewPanel, setShowCrewPanel] = useState(false);
   const [showShipDeck, setShowShipDeck] = useState(false);
@@ -380,11 +381,27 @@ export function LeaderDashboard({
               <div className="pt-1 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setCreateOpen(true)}
+                  data-testid="leader-create-task-btn"
+                  onClick={() => {
+                    setCreateOrderMode("TASK");
+                    setCreateOpen(true);
+                  }}
                   className="clay-btn-primary rounded-2xl px-4 py-2 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   {tone.assignBtnLabel.replace(/^\+\s*/, "")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="leader-create-adhoc-btn"
+                  onClick={() => {
+                    setCreateOrderMode("ADHOC");
+                    setCreateOpen(true);
+                  }}
+                  className="clay-kpi-sun rounded-2xl px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:brightness-98 inline-flex items-center gap-1.5 transition hover:-translate-y-0.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                  Việc ngoài / Sự kiện
                 </button>
                 <Link
                   href="/outputs?readiness=NEEDS_REVIEW"
@@ -1115,14 +1132,14 @@ export function LeaderDashboard({
       </div>
 
       <CreateTaskModal
-        key={`leader-create-${createOpen ? "open" : "closed"}`}
+        key={`leader-create-${createOrderMode}-${createOpen ? "open" : "closed"}`}
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         projects={projects}
         users={users}
         initialCapacity={capacity}
         currentUserId={currentUserId}
-        defaultOrderMode="TASK"
+        defaultOrderMode={createOrderMode}
         onCreated={(newTask) => setTasks((prev) => [newTask, ...prev])}
       />
 

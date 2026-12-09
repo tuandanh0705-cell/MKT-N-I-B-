@@ -8,6 +8,7 @@ import {
 import type { ChatRoomType, DepartmentScope, Prisma } from "@/generated/prisma/client";
 import type {
   ChatMessageItem,
+  ChatMessageReactionSummary,
   ChatMessageReplyPreview,
   ChatReminderItem,
   ChatReminderMeta,
@@ -77,6 +78,14 @@ export const CHAT_MESSAGE_SELECT = {
       sender: { select: { name: true } },
     },
   },
+  reactions: {
+    orderBy: { createdAt: "asc" },
+    select: {
+      emoji: true,
+      userId: true,
+      user: { select: { id: true, name: true } },
+    },
+  },
 } satisfies Prisma.ChatMessageSelect;
 
 export const CHAT_MESSAGE_INCLUDE = {
@@ -106,6 +115,12 @@ export interface RawChatReplyTo {
   sender: { name: string };
 }
 
+export interface RawChatReaction {
+  emoji: string;
+  userId: string;
+  user: { id: string; name: string };
+}
+
 export interface RawChatMessage {
   id: string;
   roomId: string;
@@ -118,9 +133,50 @@ export interface RawChatMessage {
   replyTo?: RawChatReplyTo | null;
   forwardedFrom?: string | null;
   reminderJson?: unknown;
+  reactions?: RawChatReaction[];
   isDeleted: boolean;
   createdAt: Date;
   sender: RawChatUser;
+}
+
+export function aggregateMessageReactions(
+  rawReactions: RawChatReaction[] | undefined,
+  viewerUserId: string,
+  options?: {
+    forceAnonymousSenderId?: string;
+    fallbackAlias?: string | null;
+  }
+): ChatMessageReactionSummary[] {
+  if (!rawReactions || rawReactions.length === 0) return [];
+  const byEmoji = new Map<string, ChatMessageReactionSummary>();
+  for (const r of rawReactions) {
+    const maskUser =
+      Boolean(options?.forceAnonymousSenderId) &&
+      r.userId === options?.forceAnonymousSenderId &&
+      viewerUserId !== r.userId;
+    const displayUser = maskUser
+      ? {
+          id: ANONYMOUS_SENDER_USER_ID,
+          name: options?.fallbackAlias || ANONYMOUS_ALIASES[0],
+        }
+      : { id: r.user.id, name: r.user.name };
+    const existing = byEmoji.get(r.emoji);
+    if (existing) {
+      existing.count += 1;
+      if (r.userId === viewerUserId) existing.reactedByMe = true;
+      if (!existing.users.some((u) => u.id === displayUser.id)) {
+        existing.users.push(displayUser);
+      }
+    } else {
+      byEmoji.set(r.emoji, {
+        emoji: r.emoji,
+        count: 1,
+        reactedByMe: r.userId === viewerUserId,
+        users: [displayUser],
+      });
+    }
+  }
+  return Array.from(byEmoji.values());
 }
 
 export function parseChatReminderMeta(raw: unknown): ChatReminderMeta | null {
@@ -219,6 +275,9 @@ export function serializeChatMessage(
     replyTo,
     forwardedFrom: msg.isDeleted ? null : msg.forwardedFrom ?? null,
     reminder: msg.isDeleted ? null : parseChatReminderMeta(msg.reminderJson),
+    reactions: msg.isDeleted
+      ? []
+      : aggregateMessageReactions(msg.reactions, viewerUserId, options),
     isDeleted: msg.isDeleted,
     isMine: msg.senderId === viewerUserId,
     createdAt: msg.createdAt.toISOString(),
@@ -699,6 +758,84 @@ export async function getChatUnreadCountForUser(userId: string): Promise<number>
       AND m."createdAt" > cp."lastReadAt"
   `;
   return Number(rows[0]?.total ?? 0);
+}
+
+/**
+ * Đánh dấu phòng chat đã đọc 100% bền vững trong DB:
+ * - Dùng `GREATEST(NOW(), lastReadAt, MAX(createdAt))` ngay trên PostgreSQL để miễn nhiễm hoàn toàn
+ *   với lệch đồng hồ (clock skew) giữa Node/Vercel và Postgres/Neon.
+ * - Đồng thời đánh dấu đã đọc các thông báo `CHAT_MESSAGE` trỏ vào phòng này.
+ */
+export async function markChatRoomAsRead(
+  roomId: string,
+  userId: string
+): Promise<void> {
+  await Promise.all([
+    prisma.$executeRaw`
+      UPDATE "ChatParticipant"
+      SET "lastReadAt" = GREATEST(
+        NOW(),
+        "lastReadAt",
+        COALESCE(
+          (SELECT MAX("createdAt") FROM "ChatMessage" WHERE "roomId" = ${roomId}),
+          NOW()
+        )
+      )
+      WHERE "roomId" = ${roomId} AND "userId" = ${userId}
+    `,
+    prisma.notification.updateMany({
+      where: {
+        userId,
+        type: "CHAT_MESSAGE",
+        isRead: false,
+        linkUrl: `/chat?room=${roomId}`,
+      },
+      data: { isRead: true },
+    }),
+  ]);
+}
+
+/**
+ * Lấy toàn bộ biểu tượng cảm xúc hiện có của các tin nhắn chưa thu hồi trong phòng
+ * để đồng bộ realtime qua polling khi đồng đội thả/gỡ cảm xúc trên tin cũ.
+ */
+export async function getRecentRoomReactionsMap(
+  roomId: string,
+  viewerUserId: string,
+  options?: {
+    forceAnonymousSenderId?: string;
+    fallbackAlias?: string | null;
+  }
+): Promise<Record<string, ChatMessageReactionSummary[]>> {
+  const rows = await prisma.chatMessageReaction.findMany({
+    where: {
+      message: {
+        roomId,
+        isDeleted: false,
+      },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 600,
+    select: {
+      messageId: true,
+      emoji: true,
+      userId: true,
+      user: { select: { id: true, name: true } },
+    },
+  });
+
+  const grouped = new Map<string, RawChatReaction[]>();
+  for (const r of rows) {
+    const arr = grouped.get(r.messageId) ?? [];
+    arr.push({ emoji: r.emoji, userId: r.userId, user: r.user });
+    grouped.set(r.messageId, arr);
+  }
+
+  const out: Record<string, ChatMessageReactionSummary[]> = {};
+  for (const [msgId, list] of grouped.entries()) {
+    out[msgId] = aggregateMessageReactions(list, viewerUserId, options);
+  }
+  return out;
 }
 
 export const CHAT_REMINDER_INCLUDE = {

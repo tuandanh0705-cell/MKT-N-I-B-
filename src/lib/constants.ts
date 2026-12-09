@@ -73,8 +73,61 @@ export const TASK_TYPE_META: Record<
   WEB_SEO: { label: "Kỹ thuật Web / SEO", isMediaOrderDefault: false },
   ADS_CAMPAIGN: { label: "Chạy Ads / Tối ưu", isMediaOrderDefault: false },
   SEEDING_SUPPORT: { label: "Seeding / Đăng Group", isMediaOrderDefault: false },
-  OTHER: { label: "Phát sinh khác", isMediaOrderDefault: false },
+  OTHER: { label: "Việc ngoài / Sự kiện", isMediaOrderDefault: false },
 };
+
+export interface AdhocTaskCategoryPreset {
+  id: string;
+  emoji: string;
+  label: string;
+  titlePlaceholder: string;
+  locationPlaceholder: string;
+}
+
+export const ADHOC_TASK_CATEGORY_PRESETS: AdhocTaskCategoryPreset[] = [
+  {
+    id: "event",
+    emoji: "🎪",
+    label: "Đi sự kiện / Hội thảo",
+    titlePlaceholder: "VD: Đi hỗ trợ sự kiện Workshop AI, đón khách & setup khu vực check-in...",
+    locationPlaceholder: "VD: Trung tâm Hội nghị QG / Khách sạn Pullman...",
+  },
+  {
+    id: "partner",
+    emoji: "🤝",
+    label: "Gặp đối tác / Khách hàng",
+    titlePlaceholder: "VD: Đi gặp đối tác trao đổi hợp tác tài trợ sự kiện tháng 12...",
+    locationPlaceholder: "VD: Văn phòng đối tác / Quán cafe / Online Zoom...",
+  },
+  {
+    id: "logistics",
+    emoji: "📦",
+    label: "Hậu cần / Đạo cụ / Mua sắm",
+    titlePlaceholder: "VD: Đặt in standee, mua quà tặng khách mời & chuẩn bị đạo cụ quay...",
+    locationPlaceholder: "VD: Xưởng in / Siêu thị / Kho tầng 2...",
+  },
+  {
+    id: "support",
+    emoji: "🏢",
+    label: "Hỗ trợ phòng ban / Công ty",
+    titlePlaceholder: "VD: Hỗ trợ team Sale/HR tổ chức chương trình nội bộ cuối tuần...",
+    locationPlaceholder: "VD: Phòng HR / Sảnh tầng 1 / Đầu mối anh Nam...",
+  },
+  {
+    id: "meeting",
+    emoji: "🗓️",
+    label: "Họp / Đào tạo / Báo cáo",
+    titlePlaceholder: "VD: Tham gia buổi đào tạo quy trình mới & tổng hợp ghi chú gửi team...",
+    locationPlaceholder: "VD: Phòng họp lớn tầng 5 / Google Meet...",
+  },
+  {
+    id: "other",
+    emoji: "⚡",
+    label: "Việc phát sinh khác",
+    titlePlaceholder: "VD: Xử lý công việc phát sinh ngoài dự án...",
+    locationPlaceholder: "VD: Địa điểm thực hiện hoặc đầu mối liên hệ...",
+  },
+];
 
 export const PRIORITY_META: Record<
   TaskPriority,

@@ -144,7 +144,11 @@ export async function POST(request: Request) {
       ? new Date(body.scheduledPublishAt)
       : null;
 
-    const timing = evaluateOrderTiming(dueAt, isOutsideDepartment);
+    const isAdhocEventTask =
+      taskType === "OTHER" && !isMediaOrder && !isOutsideDepartment;
+    const timing = isAdhocEventTask
+      ? { isRushOrder: false, fallsOnWeekend: false, warningMessage: null }
+      : evaluateOrderTiming(dueAt, isOutsideDepartment);
 
     // Sinh mã code ngắn theo prefix dự án (vd: OAI-04, INP-04, LIV-04)
     const prefix = getProjectCodePrefix(project.slug);
@@ -313,7 +317,11 @@ export async function POST(request: Request) {
         sortOrder: nextTopSortOrder,
         description: body.description ? String(body.description) : null,
         caption: body.caption ? String(body.caption) : null,
-        platform: body.platform ? String(body.platform) : "Fanpage",
+        platform: body.platform
+          ? String(body.platform)
+          : isAdhocEventTask
+            ? "Việc ngoài / Sự kiện"
+            : "Fanpage",
         publishChannel: body.publishChannel
           ? String(body.publishChannel).trim()
           : null,

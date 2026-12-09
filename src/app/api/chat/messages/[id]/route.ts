@@ -31,16 +31,21 @@ export async function DELETE(
     );
   }
 
-  await prisma.chatMessage.update({
-    where: { id },
-    data: {
-      isDeleted: true,
-      content: "[Tin nhắn đã thu hồi]",
-      attachmentUrl: null,
-      inlineAttachmentData: null,
-    },
-    select: { id: true },
-  });
+  await Promise.all([
+    prisma.chatMessage.update({
+      where: { id },
+      data: {
+        isDeleted: true,
+        content: "[Tin nhắn đã thu hồi]",
+        attachmentUrl: null,
+        inlineAttachmentData: null,
+      },
+      select: { id: true },
+    }),
+    prisma.chatMessageReaction.deleteMany({
+      where: { messageId: id },
+    }),
+  ]);
 
   return NextResponse.json({ ok: true });
 }
