@@ -8,9 +8,12 @@ import {
   AlarmClockPlus,
   ArrowLeft,
   CheckCircle2,
+  Download,
   ExternalLink,
   EyeOff,
+  Film,
   Forward,
+  Maximize2,
   Plus,
   Quote,
   Repeat,
@@ -22,6 +25,14 @@ import {
   X,
 } from "lucide-react";
 import { PirateAvatar } from "@/components/pirate-art";
+import type { ChatLightboxItem } from "@/components/chat-modals";
+import {
+  buildChatAttachmentDownloadPath,
+  formatMediaFileSize,
+  formatVideoDuration,
+  getChatMessagePreviewText,
+  getNormalizedMessageMedia,
+} from "@/lib/chat-media";
 import {
   getStickerNameFromContent,
   isImageOrStickerAttachment,
@@ -171,7 +182,7 @@ interface ChatMessageStreamProps {
   onOpenReminders: (mode: "LIST" | "CREATE") => void;
   onToggleReminderComplete: (reminderId: string, isCompleted: boolean) => void;
   onJumpToMessage: (messageId: string) => void;
-  onOpenLightbox: (url: string) => void;
+  onOpenMediaLightbox: (items: ChatLightboxItem[], startIndex?: number) => void;
 }
 
 export function ChatMessageStream({
@@ -199,7 +210,7 @@ export function ChatMessageStream({
   onOpenReminders,
   onToggleReminderComplete,
   onJumpToMessage,
-  onOpenLightbox,
+  onOpenMediaLightbox,
 }: ChatMessageStreamProps) {
   const directPeer = getDirectPeer(activeRoom);
   const streamContainerRef = useRef<HTMLDivElement | null>(null);
@@ -552,8 +563,12 @@ export function ChatMessageStream({
 
             const darkBubble = mine || msg.isAnonymous;
             const stickerMsg = isStickerMessage(msg.content, msg.attachmentUrl);
+            const hasUploadedAttachments = Boolean(
+              msg.attachments && msg.attachments.length > 0
+            );
             const pureEmojiMsg =
               !msg.attachmentUrl &&
+              !hasUploadedAttachments &&
               !msg.reminder &&
               !msg.replyTo &&
               !msg.forwardedFrom &&
@@ -562,13 +577,16 @@ export function ChatMessageStream({
             const renderQuotePreview = () => {
               if (!msg.replyTo) return null;
               const r = msg.replyTo;
-              const replyIsImg =
-                r.attachmentUrl && isImageOrStickerAttachment(r.attachmentUrl);
-              const replyPreviewText = r.isDeleted
-                ? "Tin nhắn đã được thu hồi"
-                : isStickerMessage(r.content, r.attachmentUrl)
-                  ? `[Sticker] ${getStickerNameFromContent(r.content)}`
-                  : r.content || "📎 Đính kèm";
+              const firstReplyImg =
+                r.attachments?.find((a) => a.kind === "IMAGE")?.url ??
+                (r.attachmentUrl && isImageOrStickerAttachment(r.attachmentUrl)
+                  ? r.attachmentUrl
+                  : null);
+              const replyHasVideo = Boolean(
+                r.attachments?.some((a) => a.kind === "VIDEO")
+              );
+              const replyPreviewText =
+                getChatMessagePreviewText(r) || "📎 Đính kèm";
 
               return (
                 <button
@@ -597,14 +615,18 @@ export function ChatMessageStream({
                       {replyPreviewText}
                     </div>
                   </div>
-                  {replyIsImg && r.attachmentUrl && (
+                  {firstReplyImg ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
-                      src={r.attachmentUrl}
+                      src={firstReplyImg}
                       alt=""
                       className="w-8 h-8 rounded-md object-cover shrink-0 border border-black/10"
                     />
-                  )}
+                  ) : replyHasVideo ? (
+                    <div className="w-8 h-8 rounded-md bg-slate-900/90 text-amber-300 flex items-center justify-center shrink-0">
+                      <Film className="w-4 h-4" />
+                    </div>
+                  ) : null}
                 </button>
               );
             };
@@ -762,7 +784,18 @@ export function ChatMessageStream({
                     )}
                     <button
                       type="button"
-                      onClick={() => onOpenLightbox(msg.attachmentUrl!)}
+                      onClick={() =>
+                        onOpenMediaLightbox(
+                          [
+                            {
+                              kind: "IMAGE",
+                              url: msg.attachmentUrl!,
+                              fileName: stickerLabel,
+                            },
+                          ],
+                          0
+                        )
+                      }
                       title={stickerLabel}
                       className={`group/stk block p-1 rounded-2xl transition hover:scale-105 cursor-pointer ${
                         msg.pending ? "opacity-70" : ""
@@ -791,9 +824,39 @@ export function ChatMessageStream({
                 );
               }
 
+              const { images, videos, externalLinkUrl } =
+                getNormalizedMessageMedia(msg);
+              const hasMedia = images.length > 0 || videos.length > 0;
+              const trimmedContent = msg.content.trim();
+              const allLightboxItems: ChatLightboxItem[] = [
+                ...images.map((img) => ({
+                  kind: "IMAGE" as const,
+                  url: img.url,
+                  downloadUrl: img.id.startsWith("legacy-")
+                    ? img.url
+                    : buildChatAttachmentDownloadPath(img.id),
+                  fileName: img.fileName,
+                  sizeBytes: img.sizeBytes,
+                })),
+                ...videos.map((vid) => ({
+                  kind: "VIDEO" as const,
+                  url: vid.url,
+                  downloadUrl: buildChatAttachmentDownloadPath(vid.id),
+                  fileName: vid.fileName,
+                  sizeBytes: vid.sizeBytes,
+                })),
+              ];
+
+              const visibleImages = images.slice(0, 6);
+              const overflowImageCount = Math.max(0, images.length - 6);
+
               return (
                 <div
-                  className={`rounded-2xl px-3.5 py-2 text-xs sm:text-sm leading-relaxed shadow-sm whitespace-pre-wrap break-words transition-opacity ${
+                  className={`rounded-2xl ${
+                    hasMedia && !trimmedContent
+                      ? "p-2"
+                      : "px-3.5 py-2"
+                  } text-xs sm:text-sm leading-relaxed shadow-sm whitespace-pre-wrap break-words transition-opacity ${
                     msg.pending ? "opacity-75" : ""
                   } ${
                     msg.isAnonymous
@@ -808,42 +871,172 @@ export function ChatMessageStream({
                   {renderForwardedHeader()}
                   {renderQuotePreview()}
 
-                  {renderMessageTextWithLinks(
-                    msg.content,
-                    darkBubble,
-                    mentionNames
+                  {trimmedContent && (
+                    <div>
+                      {renderMessageTextWithLinks(
+                        trimmedContent,
+                        darkBubble,
+                        mentionNames
+                      )}
+                    </div>
                   )}
 
-                  {msg.attachmentUrl && (
-                    <div className="mt-2 pt-1.5 border-t border-white/15">
-                      {isImageOrStickerAttachment(msg.attachmentUrl) ? (
+                  {images.length > 0 && (
+                    <div
+                      data-testid={`msg-image-album-${msg.id}`}
+                      className={trimmedContent ? "mt-2" : ""}
+                    >
+                      {images.length === 1 ? (
                         <button
                           type="button"
-                          onClick={() => onOpenLightbox(msg.attachmentUrl!)}
+                          onClick={() => onOpenMediaLightbox(allLightboxItems, 0)}
                           className="block rounded-xl overflow-hidden border border-black/10 hover:opacity-95 cursor-pointer"
                         >
                           <Image
-                            src={msg.attachmentUrl}
-                            alt="Ảnh đính kèm"
-                            width={320}
-                            height={240}
+                            src={images[0].url}
+                            alt={images[0].fileName || "Ảnh đính kèm"}
+                            width={420}
+                            height={320}
                             unoptimized
-                            className="max-h-56 w-auto object-cover rounded-xl"
+                            className="max-h-72 w-auto max-w-full object-cover rounded-xl"
                           />
                         </button>
                       ) : (
-                        <a
-                          href={msg.attachmentUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`inline-flex items-center gap-1 text-xs font-bold underline ${
-                            darkBubble ? "text-amber-300" : "text-sky-600"
-                          }`}
+                        <div
+                          className={`grid gap-1.5 ${
+                            images.length === 2 ||
+                            images.length === 3 ||
+                            images.length === 4
+                              ? "grid-cols-2 w-[260px] sm:w-[340px]"
+                              : "grid-cols-3 w-[270px] sm:w-[360px]"
+                          } max-w-full`}
                         >
-                          <ExternalLink className="w-3 h-3" />
-                          Mở link đính kèm
-                        </a>
+                          {visibleImages.map((img, idx) => {
+                            const isHeroOfThree =
+                              images.length === 3 && idx === 0;
+                            const showOverflow =
+                              overflowImageCount > 0 &&
+                              idx === visibleImages.length - 1;
+                            return (
+                              <button
+                                key={img.id}
+                                type="button"
+                                data-testid={`msg-album-tile-${msg.id}-${idx}`}
+                                onClick={() =>
+                                  onOpenMediaLightbox(allLightboxItems, idx)
+                                }
+                                className={`relative block rounded-xl overflow-hidden border border-black/10 bg-black/5 cursor-pointer group/tile ${
+                                  isHeroOfThree
+                                    ? "col-span-2 aspect-[16/10]"
+                                    : "aspect-square"
+                                }`}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img
+                                  src={img.url}
+                                  alt={img.fileName || `Ảnh ${idx + 1}`}
+                                  loading="lazy"
+                                  className="w-full h-full object-cover transition-transform duration-200 group-hover/tile:scale-105"
+                                />
+                                {showOverflow && (
+                                  <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center text-white font-black text-lg sm:text-xl">
+                                    +{overflowImageCount}
+                                  </div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
                       )}
+                    </div>
+                  )}
+
+                  {videos.length > 0 && (
+                    <div
+                      data-testid={`msg-video-list-${msg.id}`}
+                      className={`space-y-2 ${
+                        trimmedContent || images.length > 0 ? "mt-2" : ""
+                      }`}
+                    >
+                      {videos.map((vid, vIdx) => {
+                        const lightboxIdx = images.length + vIdx;
+                        const durLabel = formatVideoDuration(vid.durationSec);
+                        const sizeLabel =
+                          vid.sizeBytes > 0
+                            ? formatMediaFileSize(vid.sizeBytes)
+                            : "";
+                        return (
+                          <div
+                            key={vid.id}
+                            data-testid={`msg-video-card-${msg.id}-${vIdx}`}
+                            className="w-[260px] sm:w-[360px] max-w-full rounded-xl overflow-hidden bg-slate-950 border border-black/20 shadow-xs"
+                          >
+                            <video
+                              src={vid.url}
+                              controls
+                              playsInline
+                              preload="metadata"
+                              className="w-full max-h-72 bg-black block"
+                            />
+                            <div className="px-2.5 py-1.5 bg-slate-900/95 text-slate-200 flex items-center justify-between gap-2 text-[11px]">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <Film className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                                <span className="truncate font-semibold">
+                                  {vid.fileName || "Video đính kèm"}
+                                </span>
+                                {(durLabel || sizeLabel) && (
+                                  <span className="text-[10px] text-slate-400 shrink-0">
+                                    {[durLabel, sizeLabel]
+                                      .filter(Boolean)
+                                      .join(" • ")}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenMediaLightbox(
+                                      allLightboxItems,
+                                      lightboxIdx
+                                    )
+                                  }
+                                  title="Phóng to video"
+                                  aria-label="Phóng to video"
+                                  className="p-1 rounded-md text-slate-300 hover:bg-white/10 hover:text-white cursor-pointer"
+                                >
+                                  <Maximize2 className="w-3.5 h-3.5" />
+                                </button>
+                                <a
+                                  href={buildChatAttachmentDownloadPath(vid.id)}
+                                  download={vid.fileName || undefined}
+                                  title="Tải video về máy"
+                                  aria-label="Tải video"
+                                  className="p-1 rounded-md text-slate-300 hover:bg-white/10 hover:text-white"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {externalLinkUrl && (
+                    <div className="mt-2 pt-1.5 border-t border-white/15">
+                      <a
+                        href={externalLinkUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className={`inline-flex items-center gap-1 text-xs font-bold underline ${
+                          darkBubble ? "text-amber-300" : "text-sky-600"
+                        }`}
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        Mở link đính kèm
+                      </a>
                     </div>
                   )}
                 </div>
@@ -916,7 +1109,7 @@ export function ChatMessageStream({
                         : "items-start sm:flex-row"
                     }`}
                   >
-                    <div className="max-w-full sm:max-w-[480px]">
+                    <div className="max-w-full sm:max-w-[520px]">
                       {renderBubbleBody()}
                     </div>
 

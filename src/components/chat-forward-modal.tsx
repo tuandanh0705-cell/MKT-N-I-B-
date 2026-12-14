@@ -1,14 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, EyeOff, Forward, Search, Users, X } from "lucide-react";
+import { Check, EyeOff, Film, Forward, Search, Users, X } from "lucide-react";
 import { PirateAvatar } from "@/components/pirate-art";
 import { useToast } from "@/components/toast-provider";
-import {
-  getStickerNameFromContent,
-  isImageOrStickerAttachment,
-  isStickerMessage,
-} from "@/lib/chat-stickers";
+import { getChatMessagePreviewText, getNormalizedMessageMedia } from "@/lib/chat-media";
+import { isImageOrStickerAttachment } from "@/lib/chat-stickers";
 import type {
   ChatMessageItem,
   ChatParticipantUser,
@@ -85,10 +82,16 @@ function ChatForwardMessageModalInner({
       ? "Bạn"
       : message.sender?.name || "Đồng đội";
 
-  const stickerMsg = isStickerMessage(message.content, message.attachmentUrl);
-  const previewText = stickerMsg
-    ? `[Sticker] ${getStickerNameFromContent(message.content)}`
-    : message.content || "📎 Đính kèm";
+  const previewText = getChatMessagePreviewText(message) || "📎 Đính kèm";
+  const normalizedMedia = getNormalizedMessageMedia(message);
+  const previewImageUrl =
+    normalizedMedia.images[0]?.url ||
+    (message.attachmentUrl && isImageOrStickerAttachment(message.attachmentUrl)
+      ? message.attachmentUrl
+      : null);
+  const hasVideo = normalizedMedia.videos.length > 0;
+  const totalMediaCount =
+    normalizedMedia.images.length + normalizedMedia.videos.length;
 
   function toggleRoom(id: string) {
     setSelectedRoomIds((prev) =>
@@ -184,15 +187,30 @@ function ChatForwardMessageModalInner({
                 {previewText}
               </p>
             </div>
-            {message.attachmentUrl &&
-              isImageOrStickerAttachment(message.attachmentUrl) && (
-                /* eslint-disable-next-line @next/next/no-img-element */
+            {previewImageUrl ? (
+              <div className="relative shrink-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={message.attachmentUrl}
+                  src={previewImageUrl}
                   alt="Ảnh xem trước"
-                  className="w-10 h-10 rounded-lg object-cover border border-amber-200 shrink-0"
+                  className="w-10 h-10 rounded-lg object-cover border border-amber-200"
                 />
-              )}
+                {totalMediaCount > 1 && (
+                  <span className="absolute -bottom-1 -right-1 rounded-full bg-slate-900 text-white text-[9px] font-extrabold px-1.5 py-0.5 leading-none">
+                    +{totalMediaCount - 1}
+                  </span>
+                )}
+              </div>
+            ) : hasVideo ? (
+              <div className="relative w-10 h-10 rounded-lg bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+                <Film className="w-5 h-5" />
+                {totalMediaCount > 1 && (
+                  <span className="absolute -bottom-1 -right-1 rounded-full bg-blue-600 text-white text-[9px] font-extrabold px-1.5 py-0.5 leading-none">
+                    {totalMediaCount}
+                  </span>
+                )}
+              </div>
+            ) : null}
           </div>
         </div>
 

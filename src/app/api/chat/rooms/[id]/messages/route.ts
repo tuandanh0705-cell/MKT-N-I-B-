@@ -18,6 +18,11 @@ import {
   isDataImageUri,
 } from "@/lib/inline-media";
 import { generateInlineMediaId } from "@/lib/inline-media-server";
+import {
+  MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+  MAX_CHAT_VIDEOS_PER_MESSAGE,
+  summarizeAttachmentsLabel,
+} from "@/lib/chat-media";
 
 export async function GET(
   request: Request,
@@ -175,12 +180,82 @@ export async function POST(
     const attachmentUrl = body.attachmentUrl
       ? String(body.attachmentUrl).trim()
       : null;
+    const rawAttachmentIds: string[] = Array.isArray(body.attachmentIds)
+      ? Array.from(
+          new Set(
+            body.attachmentIds
+              .map((v: unknown) => String(v ?? "").trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
 
-    if (!content && !attachmentUrl) {
+    if (!content && !attachmentUrl && rawAttachmentIds.length === 0) {
       return NextResponse.json(
-        { error: "Vui lòng nhập nội dung tin nhắn." },
+        { error: "Vui lòng nhập nội dung tin nhắn hoặc chọn ảnh/video." },
         { status: 400 }
       );
+    }
+
+    if (rawAttachmentIds.length > MAX_CHAT_ATTACHMENTS_PER_MESSAGE) {
+      return NextResponse.json(
+        {
+          error: `Chỉ có thể gửi tối đa ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} ảnh/video trong một tin nhắn.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    let orderedPendingAttachments: Array<{ id: string; kind: "IMAGE" | "VIDEO" }> =
+      [];
+    if (rawAttachmentIds.length > 0) {
+      const found = await prisma.chatMessageAttachment.findMany({
+        where: {
+          id: { in: rawAttachmentIds },
+          roomId: id,
+          uploaderId: user.id,
+          messageId: null,
+        },
+        select: {
+          id: true,
+          kind: true,
+          chunkCount: true,
+          _count: { select: { chunks: true } },
+        },
+      });
+      if (found.length !== rawAttachmentIds.length) {
+        return NextResponse.json(
+          {
+            error:
+              "Một số ảnh/video đính kèm không hợp lệ hoặc đã được gửi trước đó.",
+          },
+          { status: 400 }
+        );
+      }
+      const byId = new Map(found.map((a) => [a.id, a]));
+      let videoCount = 0;
+      for (const attId of rawAttachmentIds) {
+        const item = byId.get(attId);
+        if (!item || item._count.chunks < item.chunkCount) {
+          return NextResponse.json(
+            {
+              error:
+                "Tệp ảnh/video đang tải lên chưa hoàn tất. Vui lòng thử gửi lại.",
+            },
+            { status: 400 }
+          );
+        }
+        if (item.kind === "VIDEO") videoCount += 1;
+        orderedPendingAttachments.push({ id: item.id, kind: item.kind });
+      }
+      if (videoCount > MAX_CHAT_VIDEOS_PER_MESSAGE) {
+        return NextResponse.json(
+          {
+            error: `Mỗi tin nhắn chỉ hỗ trợ tối đa ${MAX_CHAT_VIDEOS_PER_MESSAGE} video.`,
+          },
+          { status: 400 }
+        );
+      }
     }
 
     if (content.length > 4000) {
@@ -238,11 +313,26 @@ export async function POST(
       : null;
 
     const isDataImage = isDataImageUri(attachmentUrl);
+    const hasUploadedMedia = orderedPendingAttachments.length > 0;
     const finalContent =
       content ||
-      (isDataImage
-        ? "🖼️ Đã gửi 1 hình ảnh"
-        : "📎 Đã gửi 1 liên kết tài liệu");
+      (hasUploadedMedia
+        ? ""
+        : isDataImage
+          ? "🖼️ Đã gửi 1 hình ảnh"
+          : "📎 Đã gửi 1 liên kết tài liệu");
+
+    const buildNotificationPreview = (msgContent: string) => {
+      const mediaSummary = hasUploadedMedia
+        ? summarizeAttachmentsLabel(orderedPendingAttachments)
+        : "";
+      const raw = msgContent
+        ? mediaSummary
+          ? `${mediaSummary} — ${msgContent}`
+          : msgContent
+        : mediaSummary || "📎 Đính kèm";
+      return raw.length > 90 ? raw.slice(0, 90) + "..." : raw;
+    };
 
     const buildInlineAttachmentFields = () => {
       if (isDataImage && attachmentUrl) {
@@ -256,6 +346,65 @@ export async function POST(
       return {
         attachmentUrl,
       };
+    };
+
+    const createMessageWithAttachments = async (
+      targetRoomId: string,
+      data: {
+        content: string;
+        isAnonymous: boolean;
+        anonymousAlias: string | null;
+        replyToId?: string | null;
+      }
+    ) => {
+      const inlineFields = buildInlineAttachmentFields();
+      if (!hasUploadedMedia) {
+        return prisma.chatMessage.create({
+          data: {
+            ...inlineFields,
+            roomId: targetRoomId,
+            senderId: user.id,
+            content: data.content,
+            isAnonymous: data.isAnonymous,
+            anonymousAlias: data.anonymousAlias,
+            replyToId: data.replyToId ?? null,
+          },
+          select: CHAT_MESSAGE_SELECT,
+        });
+      }
+
+      return prisma.$transaction(async (tx) => {
+        const msg = await tx.chatMessage.create({
+          data: {
+            ...inlineFields,
+            roomId: targetRoomId,
+            senderId: user.id,
+            content: data.content,
+            isAnonymous: data.isAnonymous,
+            anonymousAlias: data.anonymousAlias,
+            replyToId: data.replyToId ?? null,
+          },
+          select: { id: true },
+        });
+
+        await Promise.all(
+          orderedPendingAttachments.map((att, idx) =>
+            tx.chatMessageAttachment.update({
+              where: { id: att.id },
+              data: {
+                messageId: msg.id,
+                roomId: targetRoomId,
+                sortOrder: idx,
+              },
+            })
+          )
+        );
+
+        return tx.chatMessage.findUniqueOrThrow({
+          where: { id: msg.id },
+          select: CHAT_MESSAGE_SELECT,
+        });
+      });
     };
 
     // TRƯỜNG HỢP QUAN TRỌNG: Gửi ẩn danh trong phòng 1-1 có tên thật -> TỰ ĐỘNG TÁCH SANG PHÒNG ẨN DANH RIÊNG BIỆT!
@@ -275,16 +424,10 @@ export async function POST(
         resolvedAlias
       );
 
-      const created = await prisma.chatMessage.create({
-        data: {
-          ...buildInlineAttachmentFields(),
-          roomId: secretRoom.id,
-          senderId: user.id,
-          content: finalContent,
-          isAnonymous: true,
-          anonymousAlias: resolvedAlias,
-        },
-        select: CHAT_MESSAGE_SELECT,
+      const created = await createMessageWithAttachments(secretRoom.id, {
+        content: finalContent,
+        isAnonymous: true,
+        anonymousAlias: resolvedAlias,
       });
 
       await Promise.all([
@@ -298,10 +441,7 @@ export async function POST(
         markChatRoomAsRead(secretRoom.id, user.id),
       ]);
 
-      const previewText =
-        created.content.length > 90
-          ? created.content.slice(0, 90) + "..."
-          : created.content;
+      const previewText = buildNotificationPreview(created.content);
 
       after(async () => {
         try {
@@ -356,17 +496,11 @@ export async function POST(
     }
 
     // Các trường hợp còn lại: Group chat, 1-1 công khai, hoặc đang chat trực tiếp trong phòng ẩn danh 1-1
-    const created = await prisma.chatMessage.create({
-      data: {
-        ...buildInlineAttachmentFields(),
-        roomId: id,
-        senderId: user.id,
-        content: finalContent,
-        isAnonymous: wantAnonymous,
-        anonymousAlias: resolvedAlias,
-        replyToId: validReplyToId,
-      },
-      select: CHAT_MESSAGE_SELECT,
+    const created = await createMessageWithAttachments(id, {
+      content: finalContent,
+      isAnonymous: wantAnonymous,
+      anonymousAlias: resolvedAlias,
+      replyToId: validReplyToId,
     });
 
     await Promise.all([
@@ -383,10 +517,7 @@ export async function POST(
     ]);
 
     // Đẩy thông báo & Web Push chạy nền sau khi đã trả response về cho người gửi (giảm độ trễ 1-3 giây)
-    const previewText =
-      created.content.length > 90
-        ? created.content.slice(0, 90) + "..."
-        : created.content;
+    const previewText = buildNotificationPreview(created.content);
 
     after(async () => {
       try {

@@ -42,6 +42,9 @@ export async function DELETE(
       },
       select: { id: true },
     }),
+    prisma.chatMessageAttachment.deleteMany({
+      where: { messageId: id },
+    }),
     prisma.chatMessageReaction.deleteMany({
       where: { messageId: id },
     }),

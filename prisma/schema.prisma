@@ -184,6 +184,11 @@ enum ChatRoomType {
   GROUP
 }
 
+enum ChatAttachmentKind {
+  IMAGE
+  VIDEO
+}
+
 enum BudgetCategory {
   SHOOT_PRODUCTION
   EQUIPMENT
@@ -266,6 +271,7 @@ model User {
   createdChatRooms       ChatRoom[]              @relation("ChatRoomCreator")
   chatMemberships        ChatParticipant[]
   chatMessages           ChatMessage[]           @relation("ChatMessageSender")
+  chatAttachments        ChatMessageAttachment[] @relation("ChatAttachmentUploader")
   chatReactions          ChatMessageReaction[]   @relation("ChatMessageReactions")
   chatStickers           ChatSticker[]           @relation("UserChatStickers")
   createdChatReminders   ChatReminder[]          @relation("ChatReminderCreator")
@@ -603,9 +609,10 @@ model ChatRoom {
   createdAt         DateTime     @default(now())
   updatedAt         DateTime     @updatedAt
 
-  createdBy    User              @relation("ChatRoomCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  createdBy    User                    @relation("ChatRoomCreator", fields: [createdById], references: [id], onDelete: Cascade)
   participants ChatParticipant[]
   messages     ChatMessage[]
+  attachments  ChatMessageAttachment[]
   reminders    ChatReminder[]
 
   @@index([type, lastMessageAt])
@@ -642,15 +649,54 @@ model ChatMessage {
   isDeleted            Boolean  @default(false)
   createdAt            DateTime @default(now())
 
-  room      ChatRoom              @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  sender    User                  @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
-  replyTo   ChatMessage?          @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
-  replies   ChatMessage[]         @relation("ChatMessageReply")
-  reactions ChatMessageReaction[]
+  room        ChatRoom                @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  sender      User                    @relation("ChatMessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo     ChatMessage?            @relation("ChatMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies     ChatMessage[]           @relation("ChatMessageReply")
+  reactions   ChatMessageReaction[]
+  attachments ChatMessageAttachment[]
 
   @@index([roomId, createdAt])
   @@index([roomId, isDeleted, createdAt])
   @@index([replyToId])
+}
+
+model ChatMessageAttachment {
+  id          String             @id @default(cuid())
+  roomId      String
+  messageId   String?
+  uploaderId  String
+  kind        ChatAttachmentKind
+  mimeType    String
+  fileName    String?
+  sizeBytes   Int
+  chunkCount  Int                @default(1)
+  sortOrder   Int                @default(0)
+  width       Int?
+  height      Int?
+  durationSec Float?
+  createdAt   DateTime           @default(now())
+
+  room     ChatRoom              @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  message  ChatMessage?          @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  uploader User                  @relation("ChatAttachmentUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  chunks   ChatAttachmentChunk[]
+
+  @@index([messageId, sortOrder])
+  @@index([roomId, messageId, createdAt])
+  @@index([uploaderId, messageId, createdAt])
+}
+
+model ChatAttachmentChunk {
+  id           String @id @default(cuid())
+  attachmentId String
+  chunkIndex   Int
+  sizeBytes    Int
+  data         Bytes
+
+  attachment ChatMessageAttachment @relation(fields: [attachmentId], references: [id], onDelete: Cascade)
+
+  @@unique([attachmentId, chunkIndex])
 }
 
 model ChatMessageReaction {

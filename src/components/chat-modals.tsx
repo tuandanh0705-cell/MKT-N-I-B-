@@ -1,10 +1,21 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
-import { Check, EyeOff, LogOut, ShieldCheck, X } from "lucide-react";
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  EyeOff,
+  Film,
+  LogOut,
+  ShieldCheck,
+  X,
+} from "lucide-react";
 import { PirateAvatar } from "@/components/pirate-art";
 import { useToast } from "@/components/toast-provider";
+import { formatMediaFileSize } from "@/lib/chat-media";
 import type { ChatParticipantUser, ChatRoomSummary } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
@@ -676,6 +687,197 @@ export function ChatGroupSettingsModal({
   );
 }
 
+export interface ChatLightboxItem {
+  kind: "IMAGE" | "VIDEO";
+  url: string;
+  downloadUrl?: string;
+  fileName?: string | null;
+  sizeBytes?: number;
+}
+
+export function ChatMediaLightbox({
+  items,
+  index,
+  onChangeIndex,
+  onClose,
+}: {
+  items: ChatLightboxItem[];
+  index: number;
+  onChangeIndex: (nextIndex: number) => void;
+  onClose: () => void;
+}) {
+  const safeIndex =
+    items.length > 0 ? Math.max(0, Math.min(index, items.length - 1)) : 0;
+  const current = items[safeIndex] ?? null;
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        onClose();
+      } else if (e.key === "ArrowLeft" && items.length > 1) {
+        onChangeIndex((safeIndex - 1 + items.length) % items.length);
+      } else if (e.key === "ArrowRight" && items.length > 1) {
+        onChangeIndex((safeIndex + 1) % items.length);
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [items.length, safeIndex, onChangeIndex, onClose]);
+
+  if (!current) return null;
+
+  const hasMultiple = items.length > 1;
+
+  return (
+    <div
+      data-testid="chat-media-lightbox"
+      className="fixed inset-0 z-[70] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-between p-3 sm:p-5"
+      onClick={onClose}
+    >
+      {/* Top Bar */}
+      <div
+        className="w-full max-w-5xl flex items-center justify-between gap-2 text-white shrink-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {hasMultiple && (
+            <span
+              data-testid="chat-lightbox-counter"
+              className="rounded-full bg-white/15 px-2.5 py-1 text-xs font-extrabold tabular-nums shrink-0"
+            >
+              {safeIndex + 1} / {items.length}
+            </span>
+          )}
+          <span className="text-xs sm:text-sm font-semibold text-white/90 truncate">
+            {current.fileName ||
+              (current.kind === "VIDEO" ? "Video đính kèm" : "Hình ảnh đính kèm")}
+          </span>
+          {current.sizeBytes && current.sizeBytes > 0 ? (
+            <span className="hidden sm:inline text-[11px] text-white/60 shrink-0">
+              • {formatMediaFileSize(current.sizeBytes)}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <a
+            href={current.downloadUrl || current.url}
+            download={current.fileName || undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="rounded-full bg-white/15 hover:bg-white/25 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition"
+            title="Tải xuống"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Tải về</span>
+          </a>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Đóng xem phóng to"
+            className="rounded-full bg-white/15 hover:bg-white/25 text-white p-2 cursor-pointer transition"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Main Viewer */}
+      <div
+        className="relative flex-1 w-full max-w-6xl flex items-center justify-center my-2 min-h-0"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {hasMultiple && (
+          <button
+            type="button"
+            data-testid="chat-lightbox-prev"
+            onClick={() =>
+              onChangeIndex((safeIndex - 1 + items.length) % items.length)
+            }
+            aria-label="Tệp trước"
+            className="absolute left-1 sm:left-3 z-10 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer transition"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        )}
+
+        {current.kind === "VIDEO" ? (
+          <video
+            key={current.url}
+            src={current.url}
+            controls
+            autoPlay
+            playsInline
+            className="max-w-full max-h-[76vh] rounded-2xl shadow-2xl bg-black"
+          />
+        ) : (
+          <Image
+            key={current.url}
+            src={current.url}
+            alt={current.fileName || "Phóng to ảnh"}
+            width={1600}
+            height={1200}
+            unoptimized
+            className="max-w-full max-h-[76vh] w-auto h-auto rounded-2xl shadow-2xl object-contain"
+          />
+        )}
+
+        {hasMultiple && (
+          <button
+            type="button"
+            data-testid="chat-lightbox-next"
+            onClick={() => onChangeIndex((safeIndex + 1) % items.length)}
+            aria-label="Tệp tiếp theo"
+            className="absolute right-1 sm:right-3 z-10 w-10 h-10 rounded-full bg-black/55 hover:bg-black/80 text-white border border-white/20 flex items-center justify-center cursor-pointer transition"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Bottom Thumbnail Strip */}
+      {hasMultiple ? (
+        <div
+          className="flex items-center gap-1.5 max-w-full overflow-x-auto py-1 px-2 rounded-2xl bg-black/40 border border-white/10 shrink-0"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {items.map((item, idx) => {
+            const active = idx === safeIndex;
+            return (
+              <button
+                key={`${item.url}-${idx}`}
+                type="button"
+                onClick={() => onChangeIndex(idx)}
+                className={`relative w-12 h-12 rounded-xl overflow-hidden shrink-0 border-2 cursor-pointer transition ${
+                  active
+                    ? "border-amber-400 scale-105"
+                    : "border-transparent opacity-65 hover:opacity-100"
+                }`}
+              >
+                {item.kind === "VIDEO" ? (
+                  <div className="w-full h-full bg-slate-900 text-amber-300 flex items-center justify-center">
+                    <Film className="w-5 h-5" />
+                  </div>
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={item.url}
+                    alt=""
+                    className="w-full h-full object-cover"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="h-2 shrink-0" />
+      )}
+    </div>
+  );
+}
+
 export function ChatImageLightbox({
   imageUrl,
   onClose,
@@ -685,25 +887,11 @@ export function ChatImageLightbox({
 }) {
   if (!imageUrl) return null;
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <button
-        type="button"
-        onClick={onClose}
-        className="absolute top-4 right-4 rounded-full bg-white/15 hover:bg-white/25 text-white p-2 cursor-pointer"
-      >
-        <X className="w-5 h-5" />
-      </button>
-      <Image
-        src={imageUrl}
-        alt="Phóng to ảnh"
-        width={1200}
-        height={900}
-        unoptimized
-        className="max-w-full max-h-[90vh] w-auto h-auto rounded-2xl shadow-2xl object-contain"
-      />
-    </div>
+    <ChatMediaLightbox
+      items={[{ kind: "IMAGE", url: imageUrl }]}
+      index={0}
+      onChangeIndex={() => {}}
+      onClose={onClose}
+    />
   );
 }

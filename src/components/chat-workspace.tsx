@@ -1,21 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Image from "next/image";
 import {
   AlarmClock,
   AtSign,
   Eye,
   EyeOff,
+  Film,
   ImagePlus,
   Link2,
+  Loader2,
   MessageCircle,
+  Play,
   Plus,
   Quote,
   Send,
   ShieldCheck,
   Smile,
   Sparkles,
+  Upload,
   X,
 } from "lucide-react";
 import { DenDenMushiIcon } from "@/components/pirate-art";
@@ -28,9 +31,21 @@ import {
   ChatAnonymousDirectModal,
   ChatCreateGroupModal,
   ChatGroupSettingsModal,
-  ChatImageLightbox,
+  ChatMediaLightbox,
+  type ChatLightboxItem,
 } from "@/components/chat-modals";
 import { useToast } from "@/components/toast-provider";
+import {
+  formatMediaFileSize,
+  formatVideoDuration,
+  getChatMessagePreviewText,
+  MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+} from "@/lib/chat-media";
+import {
+  preparePendingMediaFiles,
+  uploadChatMediaItem,
+  type PendingChatMedia,
+} from "@/lib/chat-media-client";
 import {
   formatStickerMessageContent,
   getStickerNameFromContent,
@@ -147,38 +162,6 @@ interface ChatWorkspaceProps {
   initialMobileShowChat?: boolean;
 }
 
-function compressImageToDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Không đọc được file ảnh"));
-    reader.onload = () => {
-      const img = document.createElement("img");
-      img.onerror = () => reject(new Error("File không phải ảnh hợp lệ"));
-      img.onload = () => {
-        const maxDim = 1024;
-        const scale = Math.min(
-          1,
-          maxDim / Math.max(img.width || 1, img.height || 1)
-        );
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          resolve(String(reader.result || ""));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL("image/jpeg", 0.8));
-      };
-      img.src = String(reader.result || "");
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 export function ChatWorkspace({
   currentUser,
   teammates,
@@ -210,8 +193,18 @@ export function ChatWorkspace({
   const [draft, setDraft] = useState("");
   const [attachmentUrl, setAttachmentUrl] = useState("");
   const [showLinkInput, setShowLinkInput] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [lightboxImageUrl, setLightboxImageUrl] = useState<string | null>(null);
+  const [pendingMedia, setPendingMedia] = useState<PendingChatMedia[]>([]);
+  const [preparingMedia, setPreparingMedia] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<{
+    current: number;
+    total: number;
+    percent: number;
+  } | null>(null);
+  const [dragOverChat, setDragOverChat] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{
+    items: ChatLightboxItem[];
+    index: number;
+  } | null>(null);
   const [msgSearchOpen, setMsgSearchOpen] = useState(false);
   const [msgSearchQuery, setMsgSearchQuery] = useState("");
   const [anonymousMode, setAnonymousMode] = useState<boolean>(() => {
@@ -261,10 +254,18 @@ export function ChatWorkspace({
     new Map(initialRoomId ? [[initialRoomId, initialReminders]] : [])
   );
   const pollTickRef = useRef<number>(0);
+  const pendingMediaRef = useRef<PendingChatMedia[]>([]);
+
+  useEffect(() => {
+    pendingMediaRef.current = pendingMedia;
+  }, [pendingMedia]);
 
   useEffect(() => {
     return () => {
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+      for (const item of pendingMediaRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
     };
   }, []);
 
@@ -420,22 +421,43 @@ export function ChatWorkspace({
     });
   }
 
-  async function handleAttachImageFile(file: File | null | undefined) {
-    if (!file) return;
-    setUploadingImage(true);
+  async function handleAddMediaFiles(
+    input: FileList | File[] | null | undefined
+  ) {
+    if (!input || input.length === 0) return;
+    const files = Array.from(input);
+    setPreparingMedia(true);
     try {
-      const dataUrl = await compressImageToDataUrl(file);
-      if (dataUrl.length > 900_000) {
-        showToast("Ảnh quá nặng sau khi nén, vui lòng chọn ảnh nhỏ hơn.", "error");
-        return;
+      const { added, warnings } = await preparePendingMediaFiles(
+        files,
+        pendingMediaRef.current
+      );
+      if (added.length > 0) {
+        setPendingMedia((prev) => [...prev, ...added]);
+        setShowLinkInput(false);
       }
-      setAttachmentUrl(dataUrl);
-      setShowLinkInput(false);
-    } catch {
-      showToast("Không đọc được file ảnh.", "error");
+      if (warnings.length > 0) {
+        showToast(warnings[0], "error");
+      }
     } finally {
-      setUploadingImage(false);
+      setPreparingMedia(false);
     }
+  }
+
+  function handleRemovePendingMedia(localId: string) {
+    setPendingMedia((prev) => {
+      const target = prev.find((m) => m.localId === localId);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((m) => m.localId !== localId);
+    });
+  }
+
+  function clearPendingMedia(itemsToClear?: PendingChatMedia[]) {
+    const list = itemsToClear ?? pendingMediaRef.current;
+    for (const item of list) {
+      URL.revokeObjectURL(item.previewUrl);
+    }
+    setPendingMedia([]);
   }
 
   const getDirectPeer = useCallback(
@@ -611,6 +633,7 @@ export function ChatWorkspace({
                     isDeleted: true,
                     content: "",
                     attachmentUrl: null,
+                    attachments: [],
                     reactions: [],
                   };
                 }
@@ -627,6 +650,7 @@ export function ChatWorkspace({
                       isDeleted: true,
                       content: "",
                       attachmentUrl: null,
+                      attachments: [],
                     },
                   };
                 }
@@ -751,6 +775,7 @@ export function ChatWorkspace({
                       isDeleted: true,
                       content: "",
                       attachmentUrl: null,
+                      attachments: [],
                       reactions: [],
                     };
                   }
@@ -767,6 +792,7 @@ export function ChatWorkspace({
                         isDeleted: true,
                         content: "",
                         attachmentUrl: null,
+                        attachments: [],
                       },
                     };
                   }
@@ -936,10 +962,11 @@ export function ChatWorkspace({
   async function sendPayload(
     cleanText: string,
     cleanUrl: string,
-    options?: { keepComposer?: boolean }
+    options?: { keepComposer?: boolean; mediaItems?: PendingChatMedia[] }
   ) {
     if (!activeRoom) return;
-    if (!cleanText && !cleanUrl) return;
+    const mediaItems = options?.mediaItems ?? [];
+    if (!cleanText && !cleanUrl && mediaItems.length === 0) return;
 
     const useAnon = Boolean(
       (activeRoom.isAnonymousThread && activeRoom.isAnonymousSender) ||
@@ -949,7 +976,11 @@ export function ChatWorkspace({
     const isDataImage = Boolean(cleanUrl && /^data:image\//i.test(cleanUrl));
     const displayContent =
       cleanText ||
-      (isDataImage ? "🖼️ Đã gửi 1 hình ảnh" : "📎 Đã gửi 1 liên kết tài liệu");
+      (mediaItems.length > 0
+        ? ""
+        : isDataImage
+          ? "🖼️ Đã gửi 1 hình ảnh"
+          : "📎 Đã gửi 1 liên kết tài liệu");
 
     const sortRoomsList = (list: ChatRoomSummary[]) =>
       [...list].sort((a, b) => {
@@ -965,6 +996,49 @@ export function ChatWorkspace({
       activeRoom.type === "DIRECT" && !activeRoom.isAnonymousThread && useAnon
     );
 
+    const uploadQueuedMedia = async (
+      uploadRoomId: string
+    ): Promise<string[] | null> => {
+      if (mediaItems.length === 0) return [];
+      const total = mediaItems.length;
+      setUploadStatus({ current: 1, total, percent: 5 });
+      const uploadedIds: string[] = [];
+      try {
+        for (let i = 0; i < total; i++) {
+          const item = mediaItems[i];
+          setUploadStatus({
+            current: i + 1,
+            total,
+            percent: Math.max(5, Math.round((i / total) * 100)),
+          });
+          const uploaded = await uploadChatMediaItem(
+            uploadRoomId,
+            item,
+            (frac) => {
+              const overall = Math.min(
+                99,
+                Math.round(((i + frac) / total) * 100)
+              );
+              setUploadStatus({ current: i + 1, total, percent: overall });
+            }
+          );
+          uploadedIds.push(uploaded.id);
+        }
+        setUploadStatus({ current: total, total, percent: 100 });
+        return uploadedIds;
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : "Không thể tải ảnh/video lên. Vui lòng thử lại.",
+          "error"
+        );
+        return null;
+      } finally {
+        setUploadStatus(null);
+      }
+    };
+
     if (isDirectAnonRedirect) {
       const peer = getDirectPeer(activeRoom);
       const existingSecret = peer
@@ -977,14 +1051,17 @@ export function ChatWorkspace({
           )
         : null;
 
+      const endpointRoomId = existingSecret ? existingSecret.id : activeRoom.id;
+      const uploadedIds = await uploadQueuedMedia(endpointRoomId);
+      if (uploadedIds === null) return;
+
       if (!options?.keepComposer) {
         setDraft("");
         setAttachmentUrl("");
         setShowLinkInput(false);
         setReplyingTo(null);
+        if (mediaItems.length > 0) clearPendingMedia(mediaItems);
       }
-
-      const endpointRoomId = existingSecret ? existingSecret.id : activeRoom.id;
 
       try {
         const res = await fetch(`/api/chat/rooms/${endpointRoomId}/messages`, {
@@ -993,6 +1070,7 @@ export function ChatWorkspace({
           body: JSON.stringify({
             content: cleanText,
             attachmentUrl: cleanUrl || null,
+            attachmentIds: uploadedIds.length > 0 ? uploadedIds : undefined,
             isAnonymous: true,
             anonymousAlias: chosenAlias,
           }),
@@ -1076,6 +1154,68 @@ export function ChatWorkspace({
       replyingTo && replyingTo.roomId === targetRoomId && !replyingTo.pending
         ? replyingTo
         : null;
+
+    // Nếu có ảnh/video cần tải lên -> tải trước kèm thanh tiến trình rồi gắn vào tin nhắn
+    if (mediaItems.length > 0) {
+      const uploadedIds = await uploadQueuedMedia(targetRoomId);
+      if (uploadedIds === null) return;
+
+      try {
+        const res = await fetch(`/api/chat/rooms/${targetRoomId}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: cleanText,
+            attachmentUrl: cleanUrl || null,
+            attachmentIds: uploadedIds,
+            isAnonymous: useAnon,
+            anonymousAlias: chosenAlias,
+            replyToId: replySnapshot?.id ?? null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          showToast(data.error || "Không gửi được ảnh/video.", "error");
+          return;
+        }
+
+        const sent: ChatMessageItem = data.message;
+        if (!options?.keepComposer) {
+          setDraft("");
+          setAttachmentUrl("");
+          setShowLinkInput(false);
+          if (replySnapshot) setReplyingTo(null);
+          clearPendingMedia(mediaItems);
+        }
+
+        updateRoomMessages(targetRoomId, (prev) =>
+          prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]
+        );
+        setRooms((prev) =>
+          sortRoomsList(
+            prev.map((r) =>
+              r.id === targetRoomId
+                ? {
+                    ...r,
+                    anonymousAlias:
+                      r.isAnonymousThread && r.isAnonymousSender && chosenAlias
+                        ? chosenAlias
+                        : r.anonymousAlias,
+                    lastMessage: sent,
+                    lastMessageAt: sent.createdAt,
+                    unreadCount: 0,
+                  }
+                : r
+            )
+          )
+        );
+        scrollToBottom(true);
+      } catch {
+        showToast("Lỗi kết nối khi gửi ảnh/video.", "error");
+      }
+      return;
+    }
+
     const optimisticReplyTo: ChatMessageReplyPreview | null = replySnapshot
       ? {
           id: replySnapshot.id,
@@ -1087,6 +1227,7 @@ export function ChatWorkspace({
               : replySnapshot.sender?.name || "Đồng đội",
           isAnonymous: replySnapshot.isAnonymous,
           attachmentUrl: replySnapshot.attachmentUrl,
+          attachments: replySnapshot.attachments,
           isDeleted: replySnapshot.isDeleted,
         }
       : null;
@@ -1223,8 +1364,11 @@ export function ChatWorkspace({
 
   async function handleSendMessage(e?: React.FormEvent) {
     e?.preventDefault();
+    if (uploadStatus || preparingMedia) return;
     setPickerOpen(false);
-    await sendPayload(draft.trim(), attachmentUrl.trim());
+    await sendPayload(draft.trim(), attachmentUrl.trim(), {
+      mediaItems: pendingMediaRef.current,
+    });
   }
 
   async function handleSendSticker(sticker: ChatStickerItem) {
@@ -1301,6 +1445,7 @@ export function ChatWorkspace({
                 isDeleted: true,
                 content: "",
                 attachmentUrl: null,
+                attachments: [],
                 reactions: [],
               }
             : m
@@ -1547,12 +1692,48 @@ export function ChatWorkspace({
                 }
               : undefined
           }
-          className={`md:col-span-8 lg:col-span-8 flex flex-col min-h-0 bg-white ${
+          onDragOver={(e) => {
+            if (!activeRoom) return;
+            if (e.dataTransfer?.types?.includes("Files")) {
+              e.preventDefault();
+              if (!dragOverChat) setDragOverChat(true);
+            }
+          }}
+          onDragLeave={(e) => {
+            if (
+              e.currentTarget &&
+              !e.currentTarget.contains(e.relatedTarget as Node | null)
+            ) {
+              setDragOverChat(false);
+            }
+          }}
+          onDrop={(e) => {
+            if (!activeRoom) return;
+            e.preventDefault();
+            setDragOverChat(false);
+            if (e.dataTransfer?.files?.length) {
+              void handleAddMediaFiles(e.dataTransfer.files);
+            }
+          }}
+          className={`relative md:col-span-8 lg:col-span-8 flex flex-col min-h-0 bg-white ${
             mobileShowChat
               ? "fixed inset-x-0 top-0 h-[100dvh] z-40 flex md:static md:inset-auto md:h-auto md:z-auto"
               : "hidden md:flex"
           }`}
         >
+          {dragOverChat && activeRoom && (
+            <div className="pointer-events-none absolute inset-2 z-30 rounded-2xl border-2 border-dashed border-blue-500 bg-blue-50/90 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 text-blue-800">
+              <div className="w-12 h-12 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-md">
+                <Upload className="w-6 h-6" />
+              </div>
+              <div className="text-sm font-extrabold">
+                Thả ảnh hoặc video vào đây để gửi
+              </div>
+              <div className="text-xs text-blue-700/80">
+                Hỗ trợ chọn nhiều ảnh (tối đa {MAX_CHAT_ATTACHMENTS_PER_MESSAGE}) &amp; video (tối đa 25MB/video)
+              </div>
+            </div>
+          )}
           {!activeRoom ? (
             <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-400">
               <MessageCircle className="w-10 h-10 mb-2 text-amber-300" />
@@ -1597,7 +1778,9 @@ export function ChatWorkspace({
                 }
                 onToggleReminderComplete={handleToggleReminderComplete}
                 onJumpToMessage={handleJumpToMessage}
-                onOpenLightbox={setLightboxImageUrl}
+                onOpenMediaLightbox={(items, startIndex = 0) =>
+                  setLightboxState({ items, index: startIndex })
+                }
               />
 
               {/* Khung soạn tin: Mobile dùng thanh Pill 1 hàng chuẩn Messenger/Instagram bám sát bàn phím; Desktop giữ đầy đủ toolbar */}
@@ -1623,125 +1806,142 @@ export function ChatWorkspace({
                 />
 
                 {/* === TOOLBAR DESKTOP (md+) === */}
-                <div className="hidden md:flex flex-wrap items-center justify-between gap-1.5 mb-2">
-                  <div className="flex flex-wrap items-center gap-1 min-w-0">
-                    {activeRoom.allowAnonymous &&
-                      (isLockedAnonymous ? (
-                        <span
-                          className="rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 border bg-indigo-900 text-amber-300 border-indigo-700 shadow-sm shrink-0"
-                          title="Phòng ẩn danh riêng luôn giữ bí mật danh tính thật của bạn"
-                        >
-                          <EyeOff className="w-3.5 h-3.5" />
-                          <span className="hidden xl:inline">🔒 Luôn bật Ẩn danh</span>
-                          <span className="xl:hidden">🔒 Ẩn danh</span>
-                        </span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setAnonymousMode((v) => !v)}
-                          className={`rounded-full px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
-                            effectiveAnonymous
-                              ? "bg-indigo-900 text-amber-300 border-indigo-700 shadow-sm"
-                              : "bg-white text-slate-700 border-amber-200 hover:border-indigo-400"
-                          }`}
-                          title="Bật/tắt chế độ gửi ẩn danh"
-                        >
-                          {effectiveAnonymous ? (
-                            <>
-                              <EyeOff className="w-3.5 h-3.5" />
-                              <span className="hidden xl:inline">🕵️ Đang Ẩn danh</span>
-                              <span className="xl:hidden">Ẩn danh</span>
-                            </>
-                          ) : (
-                            <>
-                              <Eye className="w-3.5 h-3.5 text-slate-500" />
-                              <span className="hidden lg:inline">Ẩn danh</span>
-                            </>
-                          )}
-                        </button>
-                      ))}
-
-                    {effectiveAnonymous && (
-                      <select
-                        value={anonymousAlias}
-                        onChange={(e) => setAnonymousAlias(e.target.value)}
-                        className="rounded-full border border-indigo-300 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-900 focus:outline-none shrink-0 max-w-[130px]"
+                <div className="hidden md:flex flex-wrap items-center gap-1 mb-1.5">
+                  {activeRoom.allowAnonymous &&
+                    (isLockedAnonymous ? (
+                      <span
+                        className="rounded-full px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 border bg-indigo-900 text-amber-300 border-indigo-700 shadow-sm shrink-0"
+                        title="Phòng ẩn danh riêng luôn giữ bí mật danh tính thật của bạn"
                       >
-                        {STEALTH_ALIASES.map((alias) => (
-                          <option key={alias} value={alias}>
-                            {alias}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    <label
-                      title="Gửi ảnh từ máy"
-                      className="rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-600 hover:bg-amber-50 cursor-pointer shrink-0"
-                    >
-                      <ImagePlus className="w-3.5 h-3.5 text-emerald-600" />
-                      <span className="hidden lg:inline">
-                        {uploadingImage ? "Đang nén..." : "Ảnh"}
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span className="hidden 2xl:inline">🔒 Luôn bật Ẩn danh</span>
+                        <span className="2xl:hidden">🔒 Ẩn danh</span>
                       </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          handleAttachImageFile(file);
-                          e.target.value = "";
-                        }}
-                      />
-                    </label>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAnonymousMode((v) => !v)}
+                        className={`rounded-full px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
+                          effectiveAnonymous
+                            ? "bg-indigo-900 text-amber-300 border-indigo-700 shadow-sm"
+                            : "bg-white text-slate-700 border-amber-200 hover:border-indigo-400"
+                        }`}
+                        title="Bật/tắt chế độ gửi ẩn danh"
+                      >
+                        {effectiveAnonymous ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            <span>Ẩn danh</span>
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5 text-slate-500" />
+                            <span className="hidden lg:inline">Ẩn danh</span>
+                          </>
+                        )}
+                      </button>
+                    ))}
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDraft((d) =>
-                          d && !d.endsWith(" ") ? `${d} @` : `${d}@`
-                        );
-                        chatInputRef.current?.focus();
+                  {effectiveAnonymous && (
+                    <select
+                      value={anonymousAlias}
+                      onChange={(e) => setAnonymousAlias(e.target.value)}
+                      className="rounded-full border border-indigo-300 bg-white px-2 py-1 text-[11px] font-semibold text-indigo-900 focus:outline-none shrink-0 max-w-[120px]"
+                    >
+                      {STEALTH_ALIASES.map((alias) => (
+                        <option key={alias} value={alias}>
+                          {alias}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+
+                  <label
+                    title={`Chọn 1 hoặc nhiều ảnh (tối đa ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE})`}
+                    className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-700 hover:bg-amber-50 cursor-pointer shrink-0"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>{preparingMedia ? "Xử lý..." : "Ảnh"}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      data-testid="chat-upload-images-input"
+                      disabled={Boolean(uploadStatus)}
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleAddMediaFiles(e.target.files);
+                        e.target.value = "";
                       }}
-                      title="Nhắc tên đồng đội (@)"
-                      className="rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-600 hover:bg-amber-50 cursor-pointer shrink-0"
-                    >
-                      <AtSign className="w-3.5 h-3.5 text-violet-600" />
-                      <span className="hidden lg:inline">Tag</span>
-                    </button>
+                    />
+                  </label>
 
-                    <button
-                      type="button"
-                      onClick={() => setShowLinkInput((v) => !v)}
-                      title="Đính kèm link"
-                      className={`rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border cursor-pointer shrink-0 ${
-                        showLinkInput
-                          ? "bg-sky-50 border-sky-300 text-sky-700"
-                          : "bg-white border-amber-200 text-slate-600 hover:bg-amber-50"
-                      }`}
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      <span className="hidden lg:inline">Link</span>
-                    </button>
+                  <label
+                    title="Gửi video từ máy (MP4, WebM, MOV • tối đa 25MB/video)"
+                    className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-700 hover:bg-amber-50 cursor-pointer shrink-0"
+                  >
+                    <Film className="w-3.5 h-3.5 text-rose-500" />
+                    <span>Video</span>
+                    <input
+                      type="file"
+                      accept="video/mp4,video/webm,video/quicktime,video/*"
+                      multiple
+                      data-testid="chat-upload-videos-input"
+                      disabled={Boolean(uploadStatus)}
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleAddMediaFiles(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setRemindersModal({
-                          open: true,
-                          mode: "CREATE",
-                          prefillTitle: "",
-                        })
-                      }
-                      title="Tạo nhắc hẹn trong cuộc trò chuyện"
-                      className="rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-amber-800 hover:bg-amber-50 cursor-pointer shrink-0"
-                    >
-                      <AlarmClock className="w-3.5 h-3.5 text-amber-600" />
-                      <span className="hidden lg:inline">Nhắc hẹn</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraft((d) =>
+                        d && !d.endsWith(" ") ? `${d} @` : `${d}@`
+                      );
+                      chatInputRef.current?.focus();
+                    }}
+                    title="Nhắc tên đồng đội (@)"
+                    className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-600 hover:bg-amber-50 cursor-pointer shrink-0"
+                  >
+                    <AtSign className="w-3.5 h-3.5 text-violet-600" />
+                    <span className="hidden 2xl:inline">Tag</span>
+                  </button>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowLinkInput((v) => !v)}
+                    title="Đính kèm link"
+                    className={`rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border cursor-pointer shrink-0 ${
+                      showLinkInput
+                        ? "bg-sky-50 border-sky-300 text-sky-700"
+                        : "bg-white border-amber-200 text-slate-600 hover:bg-amber-50"
+                    }`}
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span className="hidden 2xl:inline">Link</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRemindersModal({
+                        open: true,
+                        mode: "CREATE",
+                        prefillTitle: "",
+                      })
+                    }
+                    title="Tạo nhắc hẹn trong cuộc trò chuyện"
+                    className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-amber-800 hover:bg-amber-50 cursor-pointer shrink-0"
+                  >
+                    <AlarmClock className="w-3.5 h-3.5 text-amber-600" />
+                    <span className="hidden xl:inline">Nhắc hẹn</span>
+                  </button>
+
+                  <div className="flex items-center gap-1 ml-auto shrink-0">
                     <div className="hidden 2xl:flex items-center gap-0.5 mr-1">
                       {QUICK_EMOJIS.map((em) => (
                         <button
@@ -1766,7 +1966,7 @@ export function ChatWorkspace({
                           setPickerOpen(true);
                         }
                       }}
-                      className={`rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
+                      className={`rounded-full px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
                         pickerOpen && pickerTab === "EMOJI"
                           ? "bg-amber-100 border-amber-400 text-amber-950"
                           : "bg-white border-amber-200 text-slate-700 hover:bg-amber-50"
@@ -1774,7 +1974,7 @@ export function ChatWorkspace({
                       title="Mở kho biểu tượng cảm xúc đầy đủ"
                     >
                       <Smile className="w-3.5 h-3.5 text-amber-500" />
-                      <span className="hidden lg:inline">Emoji</span>
+                      <span className="hidden xl:inline">Emoji</span>
                     </button>
 
                     <button
@@ -1787,7 +1987,7 @@ export function ChatWorkspace({
                           setPickerOpen(true);
                         }
                       }}
-                      className={`rounded-full px-2 lg:px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
+                      className={`rounded-full px-2 py-1 text-[11px] font-bold inline-flex items-center gap-1 border transition cursor-pointer shrink-0 ${
                         pickerOpen && pickerTab === "STICKER"
                           ? "bg-[#0B2545] border-blue-600 text-amber-300"
                           : "bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100"
@@ -1795,7 +1995,7 @@ export function ChatWorkspace({
                       title="Mở kho Sticker & tự thêm Sticker"
                     >
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span className="hidden lg:inline">Sticker</span>
+                      <span className="hidden xl:inline">Sticker</span>
                     </button>
                   </div>
                 </div>
@@ -1890,6 +2090,23 @@ export function ChatWorkspace({
                       </button>
                     )}
 
+                    <label className="rounded-full px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 border bg-white border-amber-200 text-slate-700 shrink-0 cursor-pointer">
+                      <Film className="w-3.5 h-3.5 text-rose-500" />
+                      Gửi Video
+                      <input
+                        type="file"
+                        accept="video/mp4,video/webm,video/quicktime,video/*"
+                        multiple
+                        disabled={Boolean(uploadStatus)}
+                        className="hidden"
+                        onChange={(e) => {
+                          setMobileToolsOpen(false);
+                          void handleAddMediaFiles(e.target.files);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -1968,23 +2185,39 @@ export function ChatWorkspace({
                             : replyingTo.sender?.name || "Đồng đội"}
                       </div>
                       <div className="text-[11px] text-slate-600 truncate">
-                        {isStickerMessage(
-                          replyingTo.content,
-                          replyingTo.attachmentUrl
-                        )
-                          ? `[Sticker] ${getStickerNameFromContent(replyingTo.content)}`
-                          : replyingTo.content || "📎 Đính kèm"}
+                        {getChatMessagePreviewText(replyingTo) || "📎 Đính kèm"}
                       </div>
                     </div>
-                    {replyingTo.attachmentUrl &&
-                      isImageOrStickerAttachment(replyingTo.attachmentUrl) && (
-                        /* eslint-disable-next-line @next/next/no-img-element */
-                        <img
-                          src={replyingTo.attachmentUrl}
-                          alt=""
-                          className="w-8 h-8 rounded-md object-cover border border-sky-200 shrink-0"
-                        />
-                      )}
+                    {(() => {
+                      const replyImg =
+                        replyingTo.attachments?.find((a) => a.kind === "IMAGE")
+                          ?.url ??
+                        (replyingTo.attachmentUrl &&
+                        isImageOrStickerAttachment(replyingTo.attachmentUrl)
+                          ? replyingTo.attachmentUrl
+                          : null);
+                      const replyVideo = replyingTo.attachments?.some(
+                        (a) => a.kind === "VIDEO"
+                      );
+                      if (replyImg) {
+                        return (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={replyImg}
+                            alt=""
+                            className="w-8 h-8 rounded-md object-cover border border-sky-200 shrink-0"
+                          />
+                        );
+                      }
+                      if (replyVideo) {
+                        return (
+                          <div className="w-8 h-8 rounded-md bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+                            <Film className="w-4 h-4" />
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                     <button
                       type="button"
                       onClick={() => setReplyingTo(null)}
@@ -1997,27 +2230,135 @@ export function ChatWorkspace({
                   </div>
                 )}
 
-                {attachmentUrl && /^data:image\//i.test(attachmentUrl) && (
-                  <div className="mb-2 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2 text-xs">
-                    <Image
-                      src={attachmentUrl}
-                      alt="Xem trước ảnh"
-                      width={64}
-                      height={64}
-                      unoptimized
-                      className="w-11 h-11 rounded-lg object-cover border border-emerald-300 shrink-0"
-                    />
-                    <span className="font-semibold text-emerald-900 flex-1 truncate">
-                      Đã chọn 1 hình ảnh sẵn sàng gửi
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setAttachmentUrl("")}
-                      className="p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                      title="Bỏ ảnh này"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                {/* Khay xem trước nhiều ảnh & video đã chọn */}
+                {pendingMedia.length > 0 && (
+                  <div
+                    data-testid="chat-pending-media-tray"
+                    className="mb-2 rounded-2xl border border-emerald-200/90 bg-emerald-50/55 p-2.5 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-emerald-950 truncate">
+                        {(() => {
+                          const imgCount = pendingMedia.filter(
+                            (m) => m.kind === "IMAGE"
+                          ).length;
+                          const vidCount = pendingMedia.filter(
+                            (m) => m.kind === "VIDEO"
+                          ).length;
+                          const parts: string[] = [];
+                          if (imgCount > 0) parts.push(`${imgCount} ảnh`);
+                          if (vidCount > 0) parts.push(`${vidCount} video`);
+                          return `Đã chọn ${parts.join(" • ")} (${pendingMedia.length}/${MAX_CHAT_ATTACHMENTS_PER_MESSAGE})`;
+                        })()}
+                      </span>
+                      {!uploadStatus && (
+                        <button
+                          type="button"
+                          onClick={() => clearPendingMedia()}
+                          className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer shrink-0"
+                        >
+                          Xóa tất cả
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                      {pendingMedia.map((item) => {
+                        const dur = formatVideoDuration(item.durationSec);
+                        return (
+                          <div
+                            key={item.localId}
+                            data-testid={`chat-pending-item-${item.kind.toLowerCase()}`}
+                            className="relative w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl overflow-hidden border border-emerald-300/90 bg-slate-900 shrink-0 group/thumb"
+                          >
+                            {item.kind === "VIDEO" ? (
+                              <>
+                                <video
+                                  src={item.previewUrl}
+                                  muted
+                                  playsInline
+                                  preload="metadata"
+                                  className="w-full h-full object-cover opacity-90"
+                                />
+                                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                                  <div className="w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center">
+                                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                                  </div>
+                                </div>
+                                <div className="pointer-events-none absolute bottom-0 inset-x-0 bg-gradient-to-t from-black/80 to-transparent px-1 py-0.5 text-[9px] font-bold text-white flex items-center justify-between gap-1">
+                                  <span className="truncate">
+                                    {dur || "Video"}
+                                  </span>
+                                  <span className="opacity-85 shrink-0">
+                                    {formatMediaFileSize(item.sizeBytes)}
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={item.previewUrl}
+                                alt={item.fileName}
+                                className="w-full h-full object-cover"
+                              />
+                            )}
+
+                            {!uploadStatus && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRemovePendingMedia(item.localId)
+                                }
+                                title="Gỡ tệp này"
+                                aria-label="Gỡ tệp này"
+                                className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-950/75 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer transition"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {!uploadStatus &&
+                        pendingMedia.length < MAX_CHAT_ATTACHMENTS_PER_MESSAGE && (
+                          <label
+                            title="Thêm ảnh hoặc video"
+                            className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl border-2 border-dashed border-emerald-300 bg-white/80 hover:bg-white text-emerald-700 flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 transition"
+                          >
+                            <Plus className="w-4 h-4" />
+                            <span className="text-[10px] font-bold">Thêm</span>
+                            <input
+                              type="file"
+                              accept="image/*,video/mp4,video/webm,video/quicktime,video/*"
+                              multiple
+                              className="hidden"
+                              onChange={(e) => {
+                                void handleAddMediaFiles(e.target.files);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        )}
+                    </div>
+
+                    {uploadStatus && (
+                      <div className="space-y-1 pt-0.5">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-blue-800">
+                          <span className="inline-flex items-center gap-1.5">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Đang tải tệp {uploadStatus.current}/{uploadStatus.total}...
+                          </span>
+                          <span className="tabular-nums">{uploadStatus.percent}%</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-blue-100 overflow-hidden">
+                          <div
+                            className="h-full bg-gradient-to-r from-blue-500 to-sky-400 transition-all duration-150"
+                            style={{ width: `${uploadStatus.percent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -2118,20 +2459,23 @@ export function ChatWorkspace({
                       className="flex-1 min-w-0 max-h-24 resize-none bg-transparent px-1.5 py-1.5 text-[16px] leading-snug text-slate-900 placeholder:text-slate-400 focus:outline-none"
                     />
 
-                    {!draft.trim() && !attachmentUrl.trim() ? (
+                    {!draft.trim() &&
+                    !attachmentUrl.trim() &&
+                    pendingMedia.length === 0 ? (
                       <div className="flex items-center gap-0.5 shrink-0 pr-0.5">
                         <label
-                          aria-label="Gửi ảnh"
+                          aria-label="Gửi ảnh hoặc video"
                           className="w-9 h-9 rounded-full text-slate-600 hover:bg-slate-100 active:bg-slate-200 flex items-center justify-center cursor-pointer"
                         >
                           <ImagePlus className="w-5 h-5 text-emerald-600" />
                           <input
                             type="file"
-                            accept="image/*"
+                            accept="image/*,video/mp4,video/webm,video/quicktime,video/*"
+                            multiple
+                            disabled={Boolean(uploadStatus)}
                             className="hidden"
                             onChange={(e) => {
-                              const file = e.target.files?.[0];
-                              handleAttachImageFile(file);
+                              void handleAddMediaFiles(e.target.files);
                               e.target.value = "";
                             }}
                           />
@@ -2196,14 +2540,19 @@ export function ChatWorkspace({
                         </button>
                         <button
                           type="submit"
+                          disabled={Boolean(uploadStatus) || preparingMedia}
                           aria-label="Gửi tin nhắn"
-                          className={`w-9 h-9 rounded-full text-white flex items-center justify-center shadow-sm cursor-pointer transition ${
+                          className={`w-9 h-9 rounded-full text-white flex items-center justify-center shadow-sm cursor-pointer transition disabled:opacity-60 ${
                             effectiveAnonymous
                               ? "bg-indigo-700 active:bg-indigo-800"
                               : "bg-gradient-to-r from-red-500 to-amber-500 active:from-red-600 active:to-amber-600"
                           }`}
                         >
-                          <Send className="w-4 h-4" />
+                          {uploadStatus ? (
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                          ) : (
+                            <Send className="w-4 h-4" />
+                          )}
                         </button>
                       </div>
                     )}
@@ -2220,15 +2569,19 @@ export function ChatWorkspace({
                     onPaste={(e) => {
                       const items = e.clipboardData?.items;
                       if (!items) return;
+                      const pastedFiles: File[] = [];
                       for (const item of Array.from(items)) {
-                        if (item.type.startsWith("image/")) {
+                        if (
+                          item.type.startsWith("image/") ||
+                          item.type.startsWith("video/")
+                        ) {
                           const file = item.getAsFile();
-                          if (file) {
-                            e.preventDefault();
-                            handleAttachImageFile(file);
-                          }
-                          break;
+                          if (file) pastedFiles.push(file);
                         }
+                      }
+                      if (pastedFiles.length > 0) {
+                        e.preventDefault();
+                        void handleAddMediaFiles(pastedFiles);
                       }
                     }}
                     onKeyDown={(e) => {
@@ -2251,15 +2604,31 @@ export function ChatWorkspace({
 
                   <button
                     type="submit"
-                    disabled={!draft.trim() && !attachmentUrl.trim()}
+                    data-testid="chat-send-btn"
+                    disabled={
+                      (!draft.trim() &&
+                        !attachmentUrl.trim() &&
+                        pendingMedia.length === 0) ||
+                      Boolean(uploadStatus) ||
+                      preparingMedia
+                    }
                     className={`rounded-2xl px-4 py-2.5 text-sm font-bold text-white inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50 ${
                       effectiveAnonymous
                         ? "bg-indigo-700 hover:bg-indigo-800"
                         : "bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600"
                     }`}
                   >
-                    <Send className="w-4 h-4" />
-                    <span>Gửi</span>
+                    {uploadStatus ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>{uploadStatus.percent}%</span>
+                      </>
+                    ) : (
+                      <>
+                        <Send className="w-4 h-4" />
+                        <span>Gửi</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </form>
@@ -2400,9 +2769,13 @@ export function ChatWorkspace({
         />
       )}
 
-      <ChatImageLightbox
-        imageUrl={lightboxImageUrl}
-        onClose={() => setLightboxImageUrl(null)}
+      <ChatMediaLightbox
+        items={lightboxState?.items ?? []}
+        index={lightboxState?.index ?? 0}
+        onChangeIndex={(nextIdx) =>
+          setLightboxState((prev) => (prev ? { ...prev, index: nextIdx } : null))
+        }
+        onClose={() => setLightboxState(null)}
       />
     </div>
   );

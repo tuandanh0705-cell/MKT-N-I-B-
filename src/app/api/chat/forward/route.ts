@@ -14,6 +14,8 @@ import {
   isDataImageUri,
 } from "@/lib/inline-media";
 import { generateInlineMediaId } from "@/lib/inline-media-server";
+import { cloneAttachmentsToMessage } from "@/lib/chat-media-server";
+import { summarizeAttachmentsLabel } from "@/lib/chat-media";
 import type { Prisma } from "@/generated/prisma/client";
 import type { ChatMessageItem, ChatRoomSummary } from "@/types/crm";
 
@@ -69,6 +71,10 @@ export async function POST(request: Request) {
       where: { id: messageId },
       include: {
         sender: { select: { id: true, name: true } },
+        attachments: {
+          orderBy: { sortOrder: "asc" },
+          select: { id: true, kind: true },
+        },
         room: {
           select: {
             id: true,
@@ -250,7 +256,7 @@ export async function POST(request: Request) {
         : null;
 
       const fwdInlineId = sourceInlineData ? generateInlineMediaId("msg") : undefined;
-      const fwdMsg = await prisma.chatMessage.create({
+      let fwdMsg = await prisma.chatMessage.create({
         data: {
           ...(fwdInlineId ? { id: fwdInlineId } : {}),
           roomId: targetRoom.id,
@@ -267,6 +273,19 @@ export async function POST(request: Request) {
         },
         select: CHAT_MESSAGE_SELECT,
       });
+
+      if (sourceMsg.attachments.length > 0) {
+        await cloneAttachmentsToMessage(
+          sourceMsg.id,
+          targetRoom.id,
+          fwdMsg.id,
+          user.id
+        );
+        fwdMsg = await prisma.chatMessage.findUniqueOrThrow({
+          where: { id: fwdMsg.id },
+          select: CHAT_MESSAGE_SELECT,
+        });
+      }
 
       const createdForRoom = [fwdMsg];
       let latestCreatedAt = fwdMsg.createdAt;
@@ -323,7 +342,12 @@ export async function POST(request: Request) {
       const senderLabel = isAnonSenderInTarget
         ? anonAliasInTarget || ANONYMOUS_ALIASES[0]
         : user.name;
-      const preview = (note || sourceMsg.content).slice(0, 90);
+      const preview = (
+        note ||
+        sourceMsg.content ||
+        summarizeAttachmentsLabel(sourceMsg.attachments) ||
+        "📎 Đính kèm"
+      ).slice(0, 90);
       if (targetRoom.type === "DIRECT") {
         for (const pid of targetRoom.participantIds) {
           if (pid === user.id) continue;

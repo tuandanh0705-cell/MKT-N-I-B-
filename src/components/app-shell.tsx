@@ -404,7 +404,7 @@ export function AppShell({
           ? [
               {
                 href: "/media-orders",
-                label: "Order Media",
+                label: "Order",
                 icon: Camera,
                 badge: user.role === "LEADER" ? livePendingExternalOrders : 0,
               },

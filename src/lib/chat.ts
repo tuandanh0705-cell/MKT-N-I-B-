@@ -5,6 +5,11 @@ import {
   buildChatMessageAttachmentPath,
   isDataImageUri,
 } from "@/lib/inline-media";
+import {
+  CHAT_ATTACHMENT_META_SELECT,
+  serializeChatAttachment,
+  type RawChatAttachmentMeta,
+} from "@/lib/chat-media-server";
 import type { ChatRoomType, DepartmentScope, Prisma } from "@/generated/prisma/client";
 import type {
   ChatMessageItem,
@@ -61,6 +66,10 @@ export const CHAT_LAST_MESSAGE_SELECT = {
   isDeleted: true,
   createdAt: true,
   sender: { select: CHAT_USER_SELECT },
+  attachments: {
+    orderBy: { sortOrder: "asc" },
+    select: CHAT_ATTACHMENT_META_SELECT,
+  },
 } satisfies Prisma.ChatMessageSelect;
 
 export const CHAT_MESSAGE_SELECT = {
@@ -76,6 +85,11 @@ export const CHAT_MESSAGE_SELECT = {
       attachmentUrl: true,
       isDeleted: true,
       sender: { select: { name: true } },
+      attachments: {
+        orderBy: { sortOrder: "asc" },
+        take: 4,
+        select: CHAT_ATTACHMENT_META_SELECT,
+      },
     },
   },
   reactions: {
@@ -111,6 +125,7 @@ export interface RawChatReplyTo {
   isAnonymous: boolean;
   anonymousAlias: string | null;
   attachmentUrl: string | null;
+  attachments?: RawChatAttachmentMeta[];
   isDeleted: boolean;
   sender: { name: string };
 }
@@ -129,6 +144,7 @@ export interface RawChatMessage {
   isAnonymous: boolean;
   anonymousAlias: string | null;
   attachmentUrl: string | null;
+  attachments?: RawChatAttachmentMeta[];
   replyToId?: string | null;
   replyTo?: RawChatReplyTo | null;
   forwardedFrom?: string | null;
@@ -252,6 +268,9 @@ export function serializeChatMessage(
         : isDataImageUri(r.attachmentUrl)
           ? buildChatMessageAttachmentPath(r.id)
           : r.attachmentUrl,
+      attachments: r.isDeleted
+        ? []
+        : (r.attachments ?? []).map(serializeChatAttachment),
       isDeleted: r.isDeleted,
     };
   }
@@ -262,6 +281,10 @@ export function serializeChatMessage(
       ? buildChatMessageAttachmentPath(msg.id)
       : msg.attachmentUrl;
 
+  const safeAttachments = msg.isDeleted
+    ? []
+    : (msg.attachments ?? []).map(serializeChatAttachment);
+
   return {
     id: msg.id,
     roomId: msg.roomId,
@@ -271,6 +294,7 @@ export function serializeChatMessage(
       ? msg.anonymousAlias || options?.fallbackAlias || ANONYMOUS_ALIASES[0]
       : null,
     attachmentUrl: safeAttachmentUrl,
+    attachments: safeAttachments,
     replyToId: msg.isDeleted ? null : msg.replyToId ?? null,
     replyTo,
     forwardedFrom: msg.isDeleted ? null : msg.forwardedFrom ?? null,

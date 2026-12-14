@@ -522,12 +522,28 @@ export interface ChatParticipantUser {
   departmentScope: DepartmentScope;
 }
 
+export type ChatAttachmentKindType = "IMAGE" | "VIDEO";
+
+export interface ChatMessageAttachmentItem {
+  id: string;
+  kind: ChatAttachmentKindType;
+  url: string;
+  mimeType: string;
+  fileName: string | null;
+  sizeBytes: number;
+  width: number | null;
+  height: number | null;
+  durationSec: number | null;
+  sortOrder: number;
+}
+
 export interface ChatMessageReplyPreview {
   id: string;
   content: string;
   senderName: string;
   isAnonymous: boolean;
   attachmentUrl: string | null;
+  attachments?: ChatMessageAttachmentItem[];
   isDeleted: boolean;
 }
 
@@ -573,6 +589,7 @@ export interface ChatMessageItem {
   isAnonymous: boolean;
   anonymousAlias: string | null;
   attachmentUrl: string | null;
+  attachments?: ChatMessageAttachmentItem[];
   replyToId?: string | null;
   replyTo?: ChatMessageReplyPreview | null;
   forwardedFrom?: string | null;

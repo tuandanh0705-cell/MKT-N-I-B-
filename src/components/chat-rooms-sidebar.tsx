@@ -2,6 +2,7 @@
 
 import { EyeOff, Pin, Search, Users } from "lucide-react";
 import { PirateAvatar } from "@/components/pirate-art";
+import { getChatMessagePreviewText } from "@/lib/chat-media";
 import type { ChatParticipantUser, ChatRoomSummary } from "@/types/crm";
 
 function formatRoomShortDate(iso: string) {
@@ -145,6 +146,7 @@ export function ChatRoomsSidebar({
             const peer = getDirectPeer(room);
             const selected = room.id === activeRoomId;
             const last = room.lastMessage;
+            const lastSnippet = last ? getChatMessagePreviewText(last) : "";
             const previewText = !last
               ? room.isAnonymousThread
                 ? "Hội thoại ẩn danh bảo mật — sẵn sàng nhắn tin"
@@ -152,8 +154,8 @@ export function ChatRoomsSidebar({
               : last.isDeleted
                 ? "Tin nhắn đã thu hồi"
                 : last.isAnonymous
-                  ? `${last.anonymousAlias || "🕵️ Ẩn danh"}: ${last.content}`
-                  : `${last.isMine ? "Bạn" : last.sender?.name || "Ai đó"}: ${last.content}`;
+                  ? `${last.anonymousAlias || "🕵️ Ẩn danh"}: ${lastSnippet}`
+                  : `${last.isMine ? "Bạn" : last.sender?.name || "Ai đó"}: ${lastSnippet}`;
 
             return (
               <button

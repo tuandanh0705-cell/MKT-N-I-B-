@@ -73,7 +73,7 @@ export function MediaOrdersPageClient({
           </div>
           <div className="min-w-0">
             <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900">
-              Order Media &amp; Brief Ảnh / Video
+              Order &amp; Brief Ảnh / Video
             </h1>
             <p className="text-xs sm:text-sm text-slate-600 font-medium">
               Chọn danh mục: <strong>Brief Ảnh</strong>,{" "}
