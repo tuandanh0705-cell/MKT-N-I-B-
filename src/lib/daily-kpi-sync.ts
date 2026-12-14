@@ -6,9 +6,7 @@ import { getVnDayBounds } from "@/lib/dates";
 import {
   buildDailyKpiKey,
   computeDailyKpiProgress,
-  isDailyKpiDayOff,
   resolveEffectiveDailyKpi,
-  type ApprovedLeaveSpan,
 } from "@/lib/daily-kpi";
 import { createSubtaskId } from "@/lib/subtasks";
 import { TASK_CARD_INCLUDE } from "@/lib/task-queries";
@@ -166,39 +164,4 @@ export async function syncDailyKpiTasksForDate({
   }
 
   return { createdTasks };
-}
-
-export async function ensureTodayDailyKpiSynced(
-  user: KpiSyncUser,
-  todayDate: string,
-  approvedLeaves?: ApprovedLeaveSpan[]
-) {
-  if (user.lastKpiSyncDate === todayDate) {
-    return { createdTasks: [] };
-  }
-  const leaves =
-    approvedLeaves ??
-    (await prisma.leaveRequest.findMany({
-      where: {
-        userId: user.id,
-        status: "APPROVED",
-        startDate: { lte: todayDate },
-        endDate: { gte: todayDate },
-      },
-      select: { startDate: true, endDate: true, leaveType: true },
-    }));
-
-  if (isDailyKpiDayOff(todayDate, leaves).isOff) {
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { lastKpiSyncDate: todayDate },
-    });
-    return { createdTasks: [] };
-  }
-
-  return syncDailyKpiTasksForDate({
-    user,
-    dateStr: todayDate,
-    markUserTodaySynced: true,
-  });
 }

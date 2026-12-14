@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { buildProjectVisibilityWhere, canAccessProject } from "@/lib/permissions";
 import { isMediaProductionUser } from "@/lib/constants";
 import { normalizeContentMatrix, sanitizeOptionList } from "@/lib/content-plan";
+import { parseOptionalDate, parseSafeInt } from "@/lib/workflow-server";
 import {
   ALL_PROJECT_CHANNELS,
   DEFAULT_ENABLED_CHANNELS,
@@ -59,10 +60,32 @@ export async function GET(request: Request) {
     return NextResponse.json({ projects });
   }
 
+  const includeJson = searchParams.get("includeJson") === "1";
   const projects = await prisma.project.findMany({
     where: buildProjectVisibilityWhere(user),
     orderBy: { createdAt: "asc" },
-    include: {
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      description: true,
+      channelSummary: true,
+      masterResourceUrl: true,
+      masterResourceNote: true,
+      weeklySocialTarget: true,
+      weeklyAdsTarget: true,
+      weeklyVideoTarget: true,
+      weeklyImageTarget: true,
+      kpiNote: true,
+      color: true,
+      isActive: true,
+      campaignStartAt: true,
+      campaignEndAt: true,
+      campaignWeeks: true,
+      contentPillarsJson: true,
+      ...(includeJson ? { overviewJson: true, contentMatrixJson: true } : {}),
+      createdAt: true,
+      updatedAt: true,
       members: {
         include: {
           user: {
@@ -160,10 +183,50 @@ export async function POST(request: Request) {
         channelSummary: derivedChannelSummary,
         masterResourceUrl: parsedMasterUrl.url,
         masterResourceNote,
-        weeklySocialTarget: Math.max(0, Number(body.weeklySocialTarget || 0)),
-        weeklyAdsTarget: Math.max(0, Number(body.weeklyAdsTarget || 0)),
-        weeklyVideoTarget: Math.max(0, Number(body.weeklyVideoTarget || 0)),
-        weeklyImageTarget: Math.max(0, Number(body.weeklyImageTarget || 0)),
+        weeklySocialTarget:
+          parseSafeInt(body.weeklySocialTarget, { min: 0, max: 1000, fallback: 0 })
+            .ok
+            ? (
+                parseSafeInt(body.weeklySocialTarget, {
+                  min: 0,
+                  max: 1000,
+                  fallback: 0,
+                }) as { ok: true; value: number }
+              ).value
+            : 0,
+        weeklyAdsTarget:
+          parseSafeInt(body.weeklyAdsTarget, { min: 0, max: 1000, fallback: 0 })
+            .ok
+            ? (
+                parseSafeInt(body.weeklyAdsTarget, {
+                  min: 0,
+                  max: 1000,
+                  fallback: 0,
+                }) as { ok: true; value: number }
+              ).value
+            : 0,
+        weeklyVideoTarget:
+          parseSafeInt(body.weeklyVideoTarget, { min: 0, max: 1000, fallback: 0 })
+            .ok
+            ? (
+                parseSafeInt(body.weeklyVideoTarget, {
+                  min: 0,
+                  max: 1000,
+                  fallback: 0,
+                }) as { ok: true; value: number }
+              ).value
+            : 0,
+        weeklyImageTarget:
+          parseSafeInt(body.weeklyImageTarget, { min: 0, max: 1000, fallback: 0 })
+            .ok
+            ? (
+                parseSafeInt(body.weeklyImageTarget, {
+                  min: 0,
+                  max: 1000,
+                  fallback: 0,
+                }) as { ok: true; value: number }
+              ).value
+            : 0,
         kpiNote: body.kpiNote ? String(body.kpiNote).trim() || null : null,
         color: body.color ? String(body.color) : "#2563eb",
         overviewJson: {
@@ -279,16 +342,24 @@ export async function PATCH(request: Request) {
       data.masterResourceNote = note ? note.slice(0, 160) : null;
     }
     if (body.weeklySocialTarget !== undefined) {
-      data.weeklySocialTarget = Math.max(0, Number(body.weeklySocialTarget));
+      const p = parseSafeInt(body.weeklySocialTarget, { min: 0, max: 1000 });
+      if (!p.ok) return NextResponse.json({ error: "KPI Social tuần không hợp lệ." }, { status: 400 });
+      data.weeklySocialTarget = p.value;
     }
     if (body.weeklyAdsTarget !== undefined) {
-      data.weeklyAdsTarget = Math.max(0, Number(body.weeklyAdsTarget));
+      const p = parseSafeInt(body.weeklyAdsTarget, { min: 0, max: 1000 });
+      if (!p.ok) return NextResponse.json({ error: "KPI Ads tuần không hợp lệ." }, { status: 400 });
+      data.weeklyAdsTarget = p.value;
     }
     if (body.weeklyVideoTarget !== undefined) {
-      data.weeklyVideoTarget = Math.max(0, Number(body.weeklyVideoTarget));
+      const p = parseSafeInt(body.weeklyVideoTarget, { min: 0, max: 1000 });
+      if (!p.ok) return NextResponse.json({ error: "KPI Video tuần không hợp lệ." }, { status: 400 });
+      data.weeklyVideoTarget = p.value;
     }
     if (body.weeklyImageTarget !== undefined) {
-      data.weeklyImageTarget = Math.max(0, Number(body.weeklyImageTarget));
+      const p = parseSafeInt(body.weeklyImageTarget, { min: 0, max: 1000 });
+      if (!p.ok) return NextResponse.json({ error: "KPI Ảnh tuần không hợp lệ." }, { status: 400 });
+      data.weeklyImageTarget = p.value;
     }
     if (body.kpiNote !== undefined) {
       data.kpiNote = body.kpiNote ? String(body.kpiNote) : null;
@@ -297,17 +368,32 @@ export async function PATCH(request: Request) {
       data.color = String(body.color);
     }
     if (body.campaignStartAt !== undefined) {
-      data.campaignStartAt = body.campaignStartAt
-        ? new Date(body.campaignStartAt)
-        : null;
+      const parsedStart = parseOptionalDate(body.campaignStartAt);
+      if (!parsedStart.ok) {
+        return NextResponse.json(
+          { error: "Ngày bắt đầu chiến dịch không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      data.campaignStartAt = parsedStart.date;
     }
     if (body.campaignEndAt !== undefined) {
-      data.campaignEndAt = body.campaignEndAt
-        ? new Date(body.campaignEndAt)
-        : null;
+      const parsedEnd = parseOptionalDate(body.campaignEndAt);
+      if (!parsedEnd.ok) {
+        return NextResponse.json(
+          { error: "Ngày kết thúc chiến dịch không hợp lệ." },
+          { status: 400 }
+        );
+      }
+      data.campaignEndAt = parsedEnd.date;
     }
     if (body.campaignWeeks !== undefined) {
-      data.campaignWeeks = Math.max(1, Math.min(52, Number(body.campaignWeeks) || 4));
+      const parsedWeeks = parseSafeInt(body.campaignWeeks, {
+        min: 1,
+        max: 52,
+        fallback: 4,
+      });
+      data.campaignWeeks = parsedWeeks.ok ? parsedWeeks.value : 4;
     }
     if (body.contentPillarsJson !== undefined && Array.isArray(body.contentPillarsJson)) {
       data.contentPillarsJson = body.contentPillarsJson

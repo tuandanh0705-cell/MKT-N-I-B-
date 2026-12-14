@@ -19,6 +19,31 @@ function parseDispatchStatus(val: unknown): GroupDispatchStatus {
   return VALID_DISPATCH_STATUSES.has(s) ? s : "PENDING";
 }
 
+async function filterLinkedGroupIds(
+  projectId: string,
+  groupIds: string[]
+): Promise<string[]> {
+  if (groupIds.length === 0) return [];
+  const links = await prisma.projectCommunityGroup.findMany({
+    where: { projectId, groupId: { in: groupIds } },
+    select: { groupId: true },
+  });
+  const allowed = new Set(links.map((l) => l.groupId));
+  return groupIds.filter((gid) => allowed.has(gid));
+}
+
+async function verifyTaskBelongsToProject(
+  projectId: string,
+  taskId: string | null
+): Promise<boolean> {
+  if (!taskId) return true;
+  const found = await prisma.task.findFirst({
+    where: { id: taskId, projectId, deletedAt: null },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
 export async function POST(
   request: Request,
   context: { params: Promise<{ id: string }> }
@@ -88,8 +113,22 @@ export async function POST(
           ? body.picId.trim()
           : user.id;
 
+      const linkedGroupIds = await filterLinkedGroupIds(projectId, groupIds);
+      if (linkedGroupIds.length === 0) {
+        return NextResponse.json(
+          { error: "Group đã chọn không thuộc dự án này." },
+          { status: 400 }
+        );
+      }
+      if (!(await verifyTaskBelongsToProject(projectId, taskId))) {
+        return NextResponse.json(
+          { error: "Bài viết liên kết không thuộc dự án này." },
+          { status: 400 }
+        );
+      }
+
       await prisma.groupSeedingCommentLog.createMany({
-        data: groupIds.map((groupId) => ({
+        data: linkedGroupIds.map((groupId) => ({
           projectId,
           groupId,
           taskId,
@@ -104,7 +143,7 @@ export async function POST(
 
       const bundle = await loadProjectGroupSeedingBundle(projectId);
       return NextResponse.json(
-        { createdCount: groupIds.length, bundle },
+        { createdCount: linkedGroupIds.length, bundle },
         { status: 201 }
       );
     }
@@ -124,6 +163,16 @@ export async function POST(
       if (!groupId || (!taskId && !customTitle)) {
         return NextResponse.json(
           { error: "Thiếu groupId hoặc bài viết cho ô ma trận." },
+          { status: 400 }
+        );
+      }
+      const [validGroupIds, validTask] = await Promise.all([
+        filterLinkedGroupIds(projectId, [groupId]),
+        verifyTaskBelongsToProject(projectId, taskId),
+      ]);
+      if (validGroupIds.length === 0 || !validTask) {
+        return NextResponse.json(
+          { error: "Group hoặc bài viết không thuộc dự án hiện tại." },
           { status: 400 }
         );
       }
@@ -260,19 +309,29 @@ export async function POST(
           { status: 400 }
         );
       }
+      const [linkedGroupIds, validTask] = await Promise.all([
+        filterLinkedGroupIds(projectId, groupIds),
+        verifyTaskBelongsToProject(projectId, taskId),
+      ]);
+      if (linkedGroupIds.length === 0 || !validTask) {
+        return NextResponse.json(
+          { error: "Group hoặc bài viết không thuộc dự án hiện tại." },
+          { status: 400 }
+        );
+      }
 
       const nextStatus = parseDispatchStatus(body.status);
       const now = new Date();
       const existing = await prisma.groupPostDispatch.findMany({
         where: taskId
-          ? { projectId, taskId, groupId: { in: groupIds } }
-          : { projectId, taskId: null, customTitle, groupId: { in: groupIds } },
+          ? { projectId, taskId, groupId: { in: linkedGroupIds } }
+          : { projectId, taskId: null, customTitle, groupId: { in: linkedGroupIds } },
         select: { id: true, groupId: true },
       });
       const existingByGroup = new Map(existing.map((e) => [e.groupId, e.id]));
 
       const toUpdateIds = existing.map((e) => e.id);
-      const toCreateGroupIds = groupIds.filter((gid) => !existingByGroup.has(gid));
+      const toCreateGroupIds = linkedGroupIds.filter((gid) => !existingByGroup.has(gid));
 
       if (toUpdateIds.length > 0) {
         await prisma.groupPostDispatch.updateMany({
@@ -301,14 +360,14 @@ export async function POST(
 
       if (nextStatus === "PUBLISHED") {
         await prisma.communityGroup.updateMany({
-          where: { id: { in: groupIds } },
+          where: { id: { in: linkedGroupIds } },
           data: { lastPostedAt: now },
         });
       }
 
       const bundle = await loadProjectGroupSeedingBundle(projectId);
       return NextResponse.json(
-        { affectedCount: groupIds.length, bundle },
+        { affectedCount: linkedGroupIds.length, bundle },
         { status: 200 }
       );
     }
@@ -353,6 +412,17 @@ export async function POST(
       );
     }
 
+    const [linkedGroupIds, validTask] = await Promise.all([
+      filterLinkedGroupIds(projectId, groupIds),
+      verifyTaskBelongsToProject(projectId, taskId),
+    ]);
+    if (linkedGroupIds.length === 0 || !validTask) {
+      return NextResponse.json(
+        { error: "Group đích hoặc bài viết gốc không thuộc dự án hiện tại." },
+        { status: 400 }
+      );
+    }
+
     const picId =
       typeof body.picId === "string" && body.picId.trim()
         ? body.picId.trim()
@@ -371,20 +441,20 @@ export async function POST(
       scheduledAt && !Number.isNaN(scheduledAt.getTime()) ? scheduledAt : null;
 
     // Tránh tạo trùng nếu cùng 1 bài gốc đã phân phối vào group đó trong cùng dự án
-    let filteredGroupIds = groupIds;
+    let filteredGroupIds = linkedGroupIds;
     let skippedCount = 0;
     if (taskId && body.skipExisting !== false) {
       const existing = await prisma.groupPostDispatch.findMany({
         where: {
           projectId,
           taskId,
-          groupId: { in: groupIds },
+          groupId: { in: linkedGroupIds },
         },
         select: { groupId: true },
       });
       const existingSet = new Set(existing.map((e) => e.groupId));
-      filteredGroupIds = groupIds.filter((gid) => !existingSet.has(gid));
-      skippedCount = groupIds.length - filteredGroupIds.length;
+      filteredGroupIds = linkedGroupIds.filter((gid) => !existingSet.has(gid));
+      skippedCount = linkedGroupIds.length - filteredGroupIds.length;
     }
 
     const now = new Date();

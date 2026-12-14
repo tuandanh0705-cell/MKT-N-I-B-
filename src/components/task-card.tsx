@@ -1,10 +1,11 @@
 "use client";
 
-import { Calendar, ExternalLink, RotateCcw } from "lucide-react";
+import { Calendar, ExternalLink, Image as ImageIcon, RotateCcw } from "lucide-react";
 import { TaskStatusBadge } from "@/components/status-badge";
 import { TaskAssigneesBadges } from "@/components/task-assignees-badges";
 import { PlatformLogo } from "@/components/platform-logo";
 import { TASK_TYPE_META, isTaskOverdue } from "@/lib/constants";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getPlatformChannelMeta } from "@/lib/platform-meta";
 import { formatVnDateTime } from "@/lib/dates";
 import type { TaskItem } from "@/types/crm";
@@ -111,18 +112,24 @@ export function TaskCard({
         </div>
 
         <div className="flex items-center gap-2.5 shrink-0">
-          {latestAsset && (
-            <a
-              href={latestAsset.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="inline-flex items-center gap-1 text-sky-600 hover:underline font-semibold"
-            >
-              <ExternalLink className="w-3 h-3" />
-              Link
-            </a>
-          )}
+          {latestAsset &&
+            (isInlineUploadedMedia(latestAsset.url) ? (
+              <span className="inline-flex items-center gap-1 text-amber-700 font-semibold">
+                <ImageIcon className="w-3 h-3" />
+                Ảnh
+              </span>
+            ) : (
+              <a
+                href={latestAsset.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 text-sky-600 hover:underline font-semibold"
+              >
+                <ExternalLink className="w-3 h-3" />
+                Link
+              </a>
+            ))}
           <span
             className={`inline-flex items-center gap-1 ${
               overdue ? "text-rose-600 font-bold" : ""

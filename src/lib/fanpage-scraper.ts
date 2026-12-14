@@ -1,4 +1,5 @@
 import type { ParsedTopPost } from "@/lib/meta-csv-parser";
+import { isSafePublicOutboundUrl } from "@/lib/workflow-server";
 
 export interface ScrapedFanpageResult {
   ok: boolean;
@@ -363,13 +364,48 @@ export async function syncFanpageFromMeta({
     }
   }
 
-  // 2. Public Meta Scrape (chỉ đọc thẻ công khai, không vượt login/CAPTCHA)
+  // 2. Public Meta Scrape (chỉ đọc thẻ công khai của facebook.com / fb.com, không vượt login/CAPTCHA)
   try {
     const cleanUrl = pageUrl.startsWith("http")
-      ? pageUrl
+      ? pageUrl.trim()
       : `https://www.facebook.com/${targetId}`;
+    if (
+      !isSafePublicOutboundUrl(cleanUrl, {
+        allowedDomains: ["facebook.com", "fb.com"],
+        requireHttps: true,
+      })
+    ) {
+      return {
+        ok: false,
+        source: "PUBLIC_SCRAPE",
+        followers: previousFollowers,
+        likesCount: 0,
+        newFollowers: 0,
+        unfollows: 0,
+        reach: 0,
+        impressions: 0,
+        pageViews: 0,
+        videoViews: 0,
+        linkClicks: 0,
+        inboxMessages: 0,
+        engagement: 0,
+        engagementRate: 0,
+        reactions: 0,
+        comments: 0,
+        shares: 0,
+        postsCount: 0,
+        topPostTitle: null,
+        topPostUrl: null,
+        topPostReach: 0,
+        topPostEngagement: 0,
+        topPosts: [],
+        statusMessage:
+          "Đường dẫn Fanpage phải thuộc tên miền https://facebook.com hoặc https://fb.com hợp lệ.",
+      };
+    }
     const res = await fetch(cleanUrl, {
       cache: "no-store",
+      signal: AbortSignal.timeout(8_000),
       headers: {
         "User-Agent":
           "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",

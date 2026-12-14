@@ -136,6 +136,15 @@ export function AppShell({
     new Set(initialNotifications.map((n) => n.id))
   );
   const lastChatUnreadRef = useRef<number>(initialChatUnreadCount);
+  const baseChatUnreadRef = useRef<number>(initialChatUnreadCount);
+  const basePendingReviewsRef = useRef<number>(pendingReviewsCount);
+  const basePendingExternalRef = useRef<number>(pendingExternalOrdersCount);
+
+  useEffect(() => {
+    baseChatUnreadRef.current = initialChatUnreadCount;
+    basePendingReviewsRef.current = pendingReviewsCount;
+    basePendingExternalRef.current = pendingExternalOrdersCount;
+  }, [initialChatUnreadCount, pendingReviewsCount, pendingExternalOrdersCount]);
 
   useEffect(() => {
     let active = true;
@@ -143,6 +152,7 @@ export function AppShell({
     let backgroundPollCounter = 0;
     let lastInteractionAt = Date.now();
     let lastSyncAt = Date.now();
+    let lastReviewsEventAt = 0;
     const ACTIVE_POLL_MS = 90_000; // 90s khi đang dùng (giảm 3x truy vấn Neon)
     const IDLE_PAUSE_MS = 12 * 60_000; // Tạm ngưng sau 12 phút không thao tác để Neon auto-suspend
     const HIDDEN_IDLE_CUTOFF_MS = 30 * 60_000; // Dừng hẳn poll nền sau 30 phút không dùng máy
@@ -241,19 +251,19 @@ export function AppShell({
           if (data.notifications) setNotifications(data.notifications);
           if (typeof data.chatUnreadCount === "number") {
             setChatUnreadOverride({
-              base: initialChatUnreadCount,
+              base: baseChatUnreadRef.current,
               value: data.chatUnreadCount,
             });
           }
           if (typeof data.pendingReviewsCount === "number") {
             setPendingReviewsOverride({
-              base: pendingReviewsCount,
+              base: basePendingReviewsRef.current,
               value: data.pendingReviewsCount,
             });
           }
           if (typeof data.pendingExternalOrdersCount === "number") {
             setPendingExternalOverride({
-              base: pendingExternalOrdersCount,
+              base: basePendingExternalRef.current,
               value: data.pendingExternalOrdersCount,
             });
           }
@@ -278,7 +288,7 @@ export function AppShell({
       if (typeof detail?.unreadCount === "number") {
         lastChatUnreadRef.current = detail.unreadCount;
         setChatUnreadOverride({
-          base: initialChatUnreadCount,
+          base: baseChatUnreadRef.current,
           value: detail.unreadCount,
         });
       } else {
@@ -286,6 +296,9 @@ export function AppShell({
       }
     };
     const onReviewsSync = () => {
+      const now = Date.now();
+      if (now - lastReviewsEventAt < 3_000) return;
+      lastReviewsEventAt = now;
       syncUnread(false, true);
     };
     const onVisibilityChange = () => {
@@ -325,12 +338,7 @@ export function AppShell({
       window.removeEventListener("keydown", onUserActivity);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [
-    initialChatUnreadCount,
-    pendingReviewsCount,
-    pendingExternalOrdersCount,
-    router,
-  ]);
+  }, [router]);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -418,9 +426,11 @@ export function AppShell({
           label:
             user.role === "LEADER"
               ? "Kiểm Tra & Duyệt Output"
-              : "Output Của Tôi",
+              : isMediaProduction
+                ? "Output Của Tôi"
+                : "Kiểm Tra & Output",
           icon: FolderCheck,
-          badge: user.role === "LEADER" ? livePendingReviews : 0,
+          badge: !isMediaProduction ? livePendingReviews : 0,
         },
         {
           href: "/reports",

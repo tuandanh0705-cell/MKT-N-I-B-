@@ -49,6 +49,7 @@ enum TaskStatus {
   DRAFT
   BRIEF_REVIEW
   IN_PROGRESS
+  REQUESTER_REVIEW
   WAITING_APPROVAL
   REVISION_NEEDED
   APPROVED_FINAL
@@ -285,6 +286,8 @@ model User {
   managedGroups          CommunityGroup[]          @relation("CommunityGroupPic")
   groupDispatches        GroupPostDispatch[]       @relation("GroupDispatchPic")
   groupCommentLogs       GroupSeedingCommentLog[]  @relation("GroupCommentLogPic")
+
+  @@index([isActive, role])
 }
 
 model Project {
@@ -338,6 +341,7 @@ model ProjectMember {
   user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, userId])
+  @@index([userId, scope])
 }
 
 model Task {
@@ -360,8 +364,12 @@ model Task {
   scheduledPublishAt   DateTime?
   dueAt                DateTime?
   plannedDate          String?
-  submittedAt          DateTime?
-  approvedAt           DateTime?
+  submittedAt            DateTime?
+  requesterCheckedAt     DateTime?
+  requesterCheckedById   String?
+  requesterCheckedByName String?
+  requesterCheckNote     String?
+  approvedAt             DateTime?
   completedAt          DateTime?
   wasLate               Boolean        @default(false)
   qcChecklistJson       Json?
@@ -427,11 +435,17 @@ model Task {
 
   @@index([projectId, status])
   @@index([projectId, sortOrder])
+  @@index([projectId, deletedAt, archivedAt, sortOrder])
   @@index([deletedAt, projectId, status])
   @@index([archivedAt, projectId, status])
+  @@index([deletedAt, archivedAt, status])
+  @@index([deletedAt, archivedAt, isOutsideDepartment, status])
+  @@index([requesterId, status])
   @@index([assigneeId, dueAt])
   @@index([assigneeId, plannedDate])
   @@index([status, dueAt])
+  @@index([deletedAt, completedAt])
+  @@index([deletedAt, scheduledPublishAt])
   @@index([parentTaskId])
   @@index([sourceTaskId])
 }
@@ -534,6 +548,7 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead, createdAt])
+  @@index([userId, createdAt])
 }
 
 model CronRunLog {
@@ -570,6 +585,8 @@ model BudgetRequest {
   reviewer  User?   @relation("BudgetReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
 
   @@index([projectId, status])
+  @@index([requesterId, createdAt])
+  @@index([status, createdAt])
 }
 
 model ChatRoom {
@@ -632,6 +649,7 @@ model ChatMessage {
   reactions ChatMessageReaction[]
 
   @@index([roomId, createdAt])
+  @@index([roomId, isDeleted, createdAt])
   @@index([replyToId])
 }
 
@@ -646,7 +664,7 @@ model ChatMessageReaction {
   user    User        @relation("ChatMessageReactions", fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([messageId, userId, emoji])
-  @@index([messageId])
+  @@index([messageId, createdAt])
   @@index([userId])
 }
 
@@ -996,6 +1014,7 @@ model KnowledgeLessonProgress {
   @@unique([lessonId, userId])
   @@index([userId, status])
   @@index([courseId, userId])
+  @@index([status, courseId])
 }
 
 model CommunityGroup {

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { canAccessProject } from "@/lib/permissions";
 import { getKnowledgeWorkspaceData, KNOWLEDGE_COURSE_INCLUDE } from "@/lib/knowledge-data";
 import { normalizeCourseUrl } from "@/lib/knowledge";
 import { createNotification } from "@/lib/notifications";
@@ -64,6 +65,13 @@ export async function POST(request: Request) {
       typeof body.projectId === "string" && body.projectId.trim()
         ? body.projectId.trim()
         : null;
+
+    if (projectId && !(await canAccessProject(user, projectId))) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền gắn khóa học vào dự án này." },
+        { status: 403 }
+      );
+    }
 
     const estimatedMinutes = Math.max(
       5,

@@ -91,6 +91,7 @@ export function getPublicOrderStage(status: TaskStatus): PublicOrderStageInfo {
           "Team Marketing đã duyệt yêu cầu và đang thực hiện thiết kế / quay dựng / soạn nội dung.",
         isCompleted: false,
       };
+    case "REQUESTER_REVIEW":
     case "WAITING_APPROVAL":
     case "REVISION_NEEDED":
       return {

@@ -36,6 +36,8 @@ interface BeforeInstallPromptEvent extends Event {
 type GuideTab = "MAC" | "WINDOWS" | "MOBILE";
 
 const emptySubscribe = () => () => {};
+const PUSH_STATUS_CACHE_TTL_MS = 5 * 60_000;
+let cachedPushSubCount: { fetchedAt: number; count: number } | null = null;
 
 function useHasNotificationApi(): boolean {
   return useSyncExternalStore(
@@ -106,7 +108,9 @@ export function PushNotificationButton({ compact = false }: { compact?: boolean 
   const soundEnabled =
     soundOverride ?? (isHydrated ? isNotifySoundEnabled() : true);
 
-  const [subCount, setSubCount] = useState(0);
+  const [subCount, setSubCount] = useState(
+    () => cachedPushSubCount?.count ?? 0
+  );
   const [loading, setLoading] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [manualGuideTab, setManualGuideTab] = useState<GuideTab | null>(null);
@@ -138,14 +142,23 @@ export function PushNotificationButton({ compact = false }: { compact?: boolean 
         .catch(() => {});
     }
 
-    fetch("/api/push/subscribe")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data && typeof data.subscribedCount === "number") {
-          setSubCount(data.subscribedCount);
-        }
-      })
-      .catch(() => {});
+    if (
+      !cachedPushSubCount ||
+      Date.now() - cachedPushSubCount.fetchedAt >= PUSH_STATUS_CACHE_TTL_MS
+    ) {
+      fetch("/api/push/subscribe")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (data && typeof data.subscribedCount === "number") {
+            cachedPushSubCount = {
+              fetchedAt: Date.now(),
+              count: data.subscribedCount,
+            };
+            setSubCount(data.subscribedCount);
+          }
+        })
+        .catch(() => {});
+    }
 
     const onBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -225,7 +238,9 @@ export function PushNotificationButton({ compact = false }: { compact?: boolean 
               webPushOk = true;
               setPushSubscribed(true);
               setWebPushMarkedActive(true);
-              setSubCount(saveData.subscribedCount || 1);
+              const nextCount = saveData.subscribedCount || 1;
+              cachedPushSubCount = { fetchedAt: Date.now(), count: nextCount };
+              setSubCount(nextCount);
             }
           }
         } catch (pushErr) {
@@ -291,7 +306,11 @@ export function PushNotificationButton({ compact = false }: { compact?: boolean 
       setDesktopDirectOverride(false);
       setWebPushMarkedActive(false);
       setDesktopNotifyOptedIn(false);
-      setSubCount((c) => Math.max(0, c - 1));
+      setSubCount((c) => {
+        const nextCount = Math.max(0, c - 1);
+        cachedPushSubCount = { fetchedAt: Date.now(), count: nextCount };
+        return nextCount;
+      });
       showToast("Đã tắt thông báo trên thiết bị này.");
     } finally {
       setLoading(false);

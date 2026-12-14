@@ -117,6 +117,7 @@ export async function POST(request: Request) {
         projectDescription: task.project.description,
         extraImageUrls: demoAssetUrls,
         viewerRole: user.role,
+        viewerUser: user,
       });
 
       // Lưu kết quả AI QC gần nhất trực tiếp vào Task (loại bỏ standardsNames để bảo mật tài liệu Leader)
@@ -233,6 +234,7 @@ export async function POST(request: Request) {
       projectDescription: project.description,
       extraImageUrls: demoAssetUrls,
       viewerRole: user.role,
+      viewerUser: user,
     });
 
     return NextResponse.json(checkResult);

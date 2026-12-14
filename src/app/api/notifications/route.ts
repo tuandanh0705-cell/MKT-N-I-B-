@@ -5,7 +5,7 @@ import {
   dispatchDueChatReminders,
   getChatUnreadCountForUser,
 } from "@/lib/chat";
-import { buildTaskVisibilityWhere } from "@/lib/permissions";
+import { getSidebarBadgeCounts } from "@/lib/workflow-server";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -17,44 +17,16 @@ export async function GET() {
     await dispatchDueChatReminders().catch(() => 0);
   });
 
-  const [
-    notifications,
-    chatUnreadCount,
-    pendingReviewsCount,
-    pendingExternalOrdersCount,
-  ] = await Promise.all([
+  const [notifications, chatUnreadCount, badgeCounts] = await Promise.all([
     prisma.notification.findMany({
       where: { userId: user.id },
       orderBy: { createdAt: "desc" },
       take: 30,
     }),
     getChatUnreadCountForUser(user.id),
-    user.role === "LEADER"
-      ? prisma.task.count({
-          where: {
-            AND: [
-              buildTaskVisibilityWhere(user),
-              { archivedAt: null },
-              { status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] } },
-            ],
-          },
-        })
-      : Promise.resolve(0),
-    user.role === "LEADER"
-      ? prisma.task.count({
-          where: {
-            deletedAt: null,
-            archivedAt: null,
-            isOutsideDepartment: true,
-            status: { notIn: ["DONE", "PUBLISHED"] },
-            OR: [
-              { status: "BRIEF_REVIEW" },
-              { AND: [{ assigneeId: null }, { assignees: { none: {} } }] },
-            ],
-          },
-        })
-      : Promise.resolve(0),
+    getSidebarBadgeCounts(user),
   ]);
+  const { pendingReviewsCount, pendingExternalOrdersCount } = badgeCounts;
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
 
@@ -73,23 +45,30 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
 
-  const body = await request.json();
+  try {
+    const body = await request.json();
 
-  if (body.markAllRead) {
-    await prisma.notification.updateMany({
-      where: { userId: user.id, isRead: false },
-      data: { isRead: true },
-    });
-    return NextResponse.json({ ok: true });
+    if (body.markAllRead) {
+      await prisma.notification.updateMany({
+        where: { userId: user.id, isRead: false },
+        data: { isRead: true },
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (body.id) {
+      await prisma.notification.updateMany({
+        where: { id: String(body.id), userId: user.id },
+        data: { isRead: true },
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    return NextResponse.json({ error: "Thiếu tham số" }, { status: 400 });
+  } catch {
+    return NextResponse.json(
+      { error: "Dữ liệu yêu cầu không hợp lệ." },
+      { status: 400 }
+    );
   }
-
-  if (body.id) {
-    await prisma.notification.updateMany({
-      where: { id: String(body.id), userId: user.id },
-      data: { isRead: true },
-    });
-    return NextResponse.json({ ok: true });
-  }
-
-  return NextResponse.json({ error: "Thiếu tham số" }, { status: 400 });
 }

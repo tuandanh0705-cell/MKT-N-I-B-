@@ -1,3 +1,4 @@
+import { cache } from "react";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
@@ -49,8 +50,9 @@ export async function verifyPassword(
 /**
  * Lấy user hiện tại từ HTTP-only cookie và xác thực lại trên DB
  * (đảm bảo thay đổi role hoặc khóa tài khoản có hiệu lực ngay lập tức).
+ * Được memoize bằng React `cache()` để mỗi SSR request chỉ truy vấn DB 1 lần thay vì lặp lại ở layout + page.
  */
-export async function getCurrentUser(): Promise<AuthUser | null> {
+export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!token) return null;
@@ -84,4 +86,4 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
 
   if (!user || !user.isActive) return null;
   return user;
-}
+});

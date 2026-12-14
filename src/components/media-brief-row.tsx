@@ -36,6 +36,7 @@ import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import {
   getTaskAssigneeIds,
 } from "@/lib/task-assignees";
+import { canUserReviewRound1 } from "@/lib/workflow";
 import type { SimpleUser, TaskItem } from "@/types/crm";
 import type { TaskStatus, UserRole } from "@/generated/prisma/client";
 
@@ -227,10 +228,22 @@ export function MediaBriefRow({
             onChange={(e) => {
               const nextStatus = e.target.value as TaskStatus;
               let payload: Record<string, unknown> = { status: nextStatus };
-              if (nextStatus === "WAITING_APPROVAL") {
+              if (nextStatus === "REQUESTER_REVIEW") {
                 payload = { action: "SUBMIT_FOR_REVIEW" };
+              } else if (nextStatus === "WAITING_APPROVAL") {
+                payload =
+                  t.status === "REQUESTER_REVIEW" &&
+                  canUserReviewRound1(t, {
+                    id: currentUserId,
+                    role: currentUserRole,
+                  })
+                    ? { action: "REQUESTER_ESCALATE_TO_LEADER" }
+                    : { action: "SUBMIT_FOR_REVIEW" };
               } else if (nextStatus === "APPROVED_FINAL") {
-                payload = { action: "APPROVE" };
+                payload =
+                  currentUserRole === "LEADER"
+                    ? { action: "APPROVE" }
+                    : { action: "REQUESTER_APPROVE_FINAL" };
               } else if (nextStatus === "REVISION_NEEDED") {
                 payload = { action: "REQUEST_REVISION" };
               } else if (nextStatus === "PUBLISHED") {
@@ -256,10 +269,20 @@ export function MediaBriefRow({
               const memberCanFinalizeApproved =
                 t.status === "APPROVED_FINAL" &&
                 (st === "PUBLISHED" || st === "DONE");
+              const memberCanRound1Act =
+                t.status === "REQUESTER_REVIEW" &&
+                canUserReviewRound1(t, {
+                  id: currentUserId,
+                  role: currentUserRole,
+                }) &&
+                (st === "WAITING_APPROVAL" ||
+                  st === "APPROVED_FINAL" ||
+                  st === "REVISION_NEEDED");
               const disabledOpt =
                 currentUserRole !== "LEADER" &&
                 !memberEditableStatuses.has(st) &&
                 !memberCanFinalizeApproved &&
+                !memberCanRound1Act &&
                 st !== t.status;
               return (
                 <option key={st} value={st} disabled={disabledOpt}>

@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ExternalLink,
   Eye,
+  FileText,
   Film,
   Image as ImageIcon,
   Link2,
@@ -15,22 +16,29 @@ import {
   VIDEO_ORDER_KIND_META,
   getTaskPrimaryVideoKind,
 } from "@/lib/media-brief";
-import { analyzeTaskOutputs, getAssetDomainLabel } from "@/lib/output-helpers";
+import {
+  OUTPUT_CATEGORY_META,
+  analyzeTaskOutputs,
+  getAssetDomainLabel,
+} from "@/lib/output-helpers";
 import { isInlineUploadedMedia } from "@/lib/inline-media";
 import type { TaskItem } from "@/types/crm";
 
 interface OutputsCompactCardProps {
   task: TaskItem;
+  analyzed?: ReturnType<typeof analyzeTaskOutputs>;
   onInspect: () => void;
   onOpenDrawer: () => void;
 }
 
 export function OutputsCompactCard({
   task: t,
+  analyzed,
   onInspect,
   onOpenDrawer,
 }: OutputsCompactCardProps) {
-  const a = analyzeTaskOutputs(t);
+  const a = analyzed ?? analyzeTaskOutputs(t);
+  const catMeta = OUTPUT_CATEGORY_META[a.category];
   const statusMeta = TASK_STATUS_META[t.status];
   const primaryVideoKind =
     t.taskType === "MEDIA_VIDEO"
@@ -38,7 +46,8 @@ export function OutputsCompactCard({
       : null;
 
   const deliverables = a.deliverableAssets;
-  const primaryAsset = deliverables[deliverables.length - 1] ?? null;
+  const primaryAsset =
+    deliverables.find((d) => d.kind === "FINAL") ?? deliverables[0] ?? null;
   const extraAssetCount = Math.max(0, deliverables.length - 1);
   const finishedAt = t.completedAt ?? t.approvedAt ?? t.submittedAt ?? t.createdAt;
 
@@ -81,14 +90,12 @@ export function OutputsCompactCard({
         {/* Hàng 3: Số lượng + Loại video + Ngày hoàn thành */}
         <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
           <span
-            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${
-              a.category === "VIDEO"
-                ? "bg-violet-50 border-violet-200 text-violet-800"
-                : "bg-amber-50 border-amber-200 text-amber-900"
-            }`}
+            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-bold ${catMeta.badgeClass}`}
           >
             {a.category === "VIDEO" ? (
               <Film className="w-3 h-3" />
+            ) : a.category === "CONTENT" ? (
+              <FileText className="w-3 h-3" />
             ) : (
               <ImageIcon className="w-3 h-3" />
             )}

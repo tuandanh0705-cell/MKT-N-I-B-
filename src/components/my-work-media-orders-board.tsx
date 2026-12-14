@@ -41,6 +41,7 @@ import {
   extractAssetPreviewImageUrl,
   splitMediaOrderAssets,
 } from "@/lib/output-helpers";
+import { getSubmitReviewButtonLabel } from "@/lib/workflow";
 import type { TaskItem } from "@/types/crm";
 
 type OrderStatusFilter =
@@ -75,6 +76,7 @@ function getStatusSortRank(status: string): number {
     case "BRIEF_REVIEW":
     case "DRAFT":
       return 1;
+    case "REQUESTER_REVIEW":
     case "WAITING_APPROVAL":
       return 2;
     case "APPROVED_FINAL":
@@ -209,7 +211,10 @@ export function MyWorkMediaOrdersBoard({
         workingCount += 1;
         workingUnits += qty;
         if (isTaskOverdue(t)) overdueCount += 1;
-      } else if (t.status === "WAITING_APPROVAL") {
+      } else if (
+        t.status === "WAITING_APPROVAL" ||
+        t.status === "REQUESTER_REVIEW"
+      ) {
         waitingCount += 1;
       } else if (t.status === "APPROVED_FINAL") {
         completedCount += 1;
@@ -257,7 +262,12 @@ export function MyWorkMediaOrdersBoard({
           return false;
         }
       } else if (statusFilter === "WAITING") {
-        if (t.status !== "WAITING_APPROVAL") return false;
+        if (
+          t.status !== "WAITING_APPROVAL" &&
+          t.status !== "REQUESTER_REVIEW"
+        ) {
+          return false;
+        }
       } else if (statusFilter === "COMPLETED") {
         if (
           t.status !== "APPROVED_FINAL" &&
@@ -389,6 +399,21 @@ export function MyWorkMediaOrdersBoard({
       );
     }
 
+    if (t.status === "REQUESTER_REVIEW") {
+      return (
+        <button
+          type="button"
+          onClick={() => onOpenTask(t.id, false, "OUTPUT_QC")}
+          className="rounded-xl border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-900 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+        >
+          <Upload className="w-3.5 h-3.5" />
+          {compact
+            ? "Chờ check"
+            : `Chờ ${t.requester?.name || "Order"} check • Sửa file`}
+        </button>
+      );
+    }
+
     if (t.status === "WAITING_APPROVAL") {
       return (
         <button
@@ -397,7 +422,7 @@ export function MyWorkMediaOrdersBoard({
           className="rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
         >
           <Upload className="w-3.5 h-3.5" />
-          {compact ? "Cập nhật" : "Chờ duyệt • Sửa file"}
+          {compact ? "Cập nhật" : "Chờ Leader duyệt • Sửa file"}
         </button>
       );
     }
@@ -406,20 +431,26 @@ export function MyWorkMediaOrdersBoard({
     if (requiresApproval) {
       const deliverables = getDeliverableAssets(t);
       const hasDeliverable = deliverables.length > 0;
+      const submitMeta = getSubmitReviewButtonLabel(t, undefined, "MEMBER");
       return (
         <button
           type="button"
+          data-testid={`media-board-submit-btn-${t.code}`}
           disabled={busy}
           onClick={() => onSubmitForReview(t)}
           className={`rounded-xl px-3 py-1.5 text-xs font-bold text-white inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50 ${
             t.status === "REVISION_NEEDED"
               ? "bg-rose-600 hover:bg-rose-700"
-              : "bg-indigo-600 hover:bg-indigo-700"
+              : submitMeta.routesToRequester
+                ? "bg-cyan-600 hover:bg-cyan-700"
+                : "bg-indigo-600 hover:bg-indigo-700"
           }`}
           title={
             hasDeliverable
-              ? "Gửi thành phẩm đã nộp lên Leader duyệt"
-              : "Mở tab Output để dán link thành phẩm và gửi duyệt"
+              ? submitMeta.shortHint
+              : submitMeta.routesToRequester
+                ? `Mở tab Output để dán link thành phẩm và gửi ${t.requester?.name || "người Order"} check`
+                : "Mở tab Output để dán link thành phẩm và gửi Leader duyệt"
           }
         >
           {hasDeliverable ? (
@@ -429,13 +460,17 @@ export function MyWorkMediaOrdersBoard({
           )}
           {compact
             ? hasDeliverable
-              ? "Gửi duyệt"
+              ? submitMeta.routesToRequester
+                ? "Gửi check"
+                : "Gửi duyệt"
               : "Nộp bài"
             : t.status === "REVISION_NEEDED"
-              ? "Nộp bản sửa"
+              ? submitMeta.revisionLabel
               : hasDeliverable
-                ? "Gửi duyệt"
-                : "Nộp bài & Gửi duyệt"}
+                ? submitMeta.label
+                : submitMeta.routesToRequester
+                  ? `Nộp & ${submitMeta.label}`
+                  : "Nộp bài & Gửi duyệt"}
         </button>
       );
     }
@@ -808,13 +843,15 @@ export function MyWorkMediaOrdersBoard({
             const leftAccent =
               t.status === "REVISION_NEEDED" || overdue
                 ? "border-l-rose-500"
-                : t.status === "WAITING_APPROVAL"
-                  ? "border-l-violet-500"
-                  : t.status === "APPROVED_FINAL" ||
-                      t.status === "DONE" ||
-                      t.status === "PUBLISHED"
-                    ? "border-l-emerald-500"
-                    : "border-l-sky-500";
+                : t.status === "REQUESTER_REVIEW"
+                  ? "border-l-cyan-500"
+                  : t.status === "WAITING_APPROVAL"
+                    ? "border-l-violet-500"
+                    : t.status === "APPROVED_FINAL" ||
+                        t.status === "DONE" ||
+                        t.status === "PUBLISHED"
+                      ? "border-l-emerald-500"
+                      : "border-l-sky-500";
 
             return (
               <div

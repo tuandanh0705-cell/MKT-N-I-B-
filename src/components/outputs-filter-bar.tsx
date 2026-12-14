@@ -60,6 +60,7 @@ interface OutputsFilterBarProps {
   currentUserName: string;
   aiConfig: GeminiConfigInfo;
   projects: SimpleProject[];
+  hasNoProjectTasks?: boolean;
   users: SimpleUser[];
   scopedTotalCount: number;
   memberStats: {
@@ -95,6 +96,7 @@ export function OutputsFilterBar({
   currentUserName,
   aiConfig,
   projects,
+  hasNoProjectTasks = false,
   users,
   scopedTotalCount,
   memberStats,
@@ -146,7 +148,7 @@ export function OutputsFilterBar({
   }> = [
     {
       id: "NEEDS_REVIEW",
-      label: "Cần duyệt ngay",
+      label: isLeader ? "Cần duyệt ngay" : "Chờ tôi check (V1)",
       count: summaryCounts.needsReview,
       highlight: true,
     },
@@ -167,7 +169,11 @@ export function OutputsFilterBar({
           </div>
           <div className="flex flex-wrap items-center gap-2 min-w-0">
             <h1 className="font-display text-lg sm:text-2xl font-black text-slate-900">
-              {isLeader ? "Kiểm Tra & Duyệt Output" : "Kho Output Của Tôi"}
+              {isLeader
+                ? "Kiểm Tra & Duyệt Output"
+                : isMediaProduction
+                  ? "Kho Output Của Tôi"
+                  : "Kiểm Tra & Output"}
             </h1>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold border bg-white/90 shadow-sm ${
@@ -401,7 +407,7 @@ export function OutputsFilterBar({
                   { value: "CONTENT", label: `Content (${summaryCounts.contentTasks})` },
                   { value: "IMAGE", label: `Ảnh (${summaryCounts.imageTasks})` },
                   { value: "VIDEO", label: `Video (${summaryCounts.videoTasks})` },
-                  { value: "OTHER", label: `Web / Seeding (${summaryCounts.otherTasks})` },
+                  { value: "OTHER", label: `Web / Việc ngoài (${summaryCounts.otherTasks})` },
                 ]}
               />
             </div>
@@ -415,6 +421,9 @@ export function OutputsFilterBar({
                 options={[
                   { value: "ALL", label: `Tất cả dự án (${projects.length})` },
                   ...projects.map((p) => ({ value: p.id, label: p.name })),
+                  ...(hasNoProjectTasks || projectFilter === "__NO_PROJECT__"
+                    ? [{ value: "__NO_PROJECT__", label: "Không thuộc dự án" }]
+                    : []),
                 ]}
               />
             </div>

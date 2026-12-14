@@ -296,6 +296,7 @@ export function ContentCalendarRow({
 
   const canSubmitReview =
     t.status !== "WAITING_APPROVAL" &&
+    t.status !== "REQUESTER_REVIEW" &&
     t.status !== "APPROVED_FINAL" &&
     t.status !== "PUBLISHED" &&
     t.status !== "DONE";
@@ -801,6 +802,7 @@ export function ContentCalendarRow({
                 m.status === "APPROVED_FINAL" ||
                 m.status === "PUBLISHED" ||
                 m.status === "DONE";
+              const isRequesterCheck = m.status === "REQUESTER_REVIEW";
               const isWaiting = m.status === "WAITING_APPROVAL";
               const isRev = m.status === "REVISION_NEEDED";
               const finalAsset =
@@ -814,20 +816,24 @@ export function ContentCalendarRow({
                     className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap cursor-pointer ${
                       isDone
                         ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                        : isWaiting
-                          ? "bg-sky-50 text-sky-800 border-sky-200"
-                          : isRev
-                            ? "bg-rose-50 text-rose-700 border-rose-200"
-                            : "bg-amber-50 text-amber-900 border-amber-200"
+                        : isRequesterCheck
+                          ? "bg-cyan-50 text-cyan-900 border-cyan-300 ring-1 ring-cyan-200"
+                          : isWaiting
+                            ? "bg-sky-50 text-sky-800 border-sky-200"
+                            : isRev
+                              ? "bg-rose-50 text-rose-700 border-rose-200"
+                              : "bg-amber-50 text-amber-900 border-amber-200"
                     }`}
                   >
                     {isDone
                       ? "✅ Media Final"
-                      : isWaiting
-                        ? "👀 Media chờ duyệt"
-                        : isRev
-                          ? "🔧 Media sửa"
-                          : "🎨 Media đang làm"}
+                      : isRequesterCheck
+                        ? "👁️ Media nộp • Chờ check"
+                        : isWaiting
+                          ? "👀 Media chờ Leader"
+                          : isRev
+                            ? "🔧 Media sửa"
+                            : "🎨 Media đang làm"}
                   </button>
                   {finalAsset &&
                     (isInlineUploadedMedia(finalAsset.url) ? (
@@ -867,15 +873,25 @@ export function ContentCalendarRow({
             <ExternalLink className="w-3 h-3" />
           </a>
         ) : t.assets[0] ? (
-          <a
-            href={t.assets[0].url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline whitespace-nowrap"
-          >
-            Ảnh/File
-            <ExternalLink className="w-3 h-3" />
-          </a>
+          isInlineUploadedMedia(t.assets[0].url) ? (
+            <button
+              type="button"
+              onClick={() => onOpenEditor(t)}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline whitespace-nowrap cursor-pointer"
+            >
+              Xem ảnh ({t.assets.length})
+            </button>
+          ) : (
+            <a
+              href={t.assets[0].url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+            >
+              Ảnh/File
+              <ExternalLink className="w-3 h-3" />
+            </a>
+          )
         ) : linkedMediaOrders.length === 0 ? (
           <button
             type="button"

@@ -68,17 +68,24 @@ export function computeBirthdayInfo(
   return { todayBirthdays, upcomingBirthdays };
 }
 
+let lastCheckedBirthdayDate: string | null = null;
+
 /**
  * Tự động gửi lời chúc sinh nhật qua Thông báo, Web Push ĐT & Chat chung
- * tối đa 1 lần mỗi ngày (dùng CronRunLog slot BIRTHDAY_WISH để chống lặp).
+ * tối đa 1 lần mỗi ngày (dùng CronRunLog slot BIRTHDAY_WISH + bộ nhớ đệm trong ngày để tránh truy vấn DB lặp).
  */
 export async function ensureDailyBirthdayCelebrations(): Promise<void> {
   const todayStr = getVnDateString();
+  if (lastCheckedBirthdayDate === todayStr) return;
 
   const existingLog = await prisma.cronRunLog.findUnique({
     where: { slot_runDate: { slot: "BIRTHDAY_WISH", runDate: todayStr } },
+    select: { id: true },
   });
-  if (existingLog) return;
+  if (existingLog) {
+    lastCheckedBirthdayDate = todayStr;
+    return;
+  }
 
   const activeUsers = await prisma.user.findMany({
     where: { isActive: true },
@@ -94,7 +101,10 @@ export async function ensureDailyBirthdayCelebrations(): Promise<void> {
   });
 
   const { todayBirthdays } = computeBirthdayInfo(activeUsers, todayStr);
-  if (todayBirthdays.length === 0) return;
+  if (todayBirthdays.length === 0) {
+    lastCheckedBirthdayDate = todayStr;
+    return;
+  }
 
   // Khóa slot hôm nay trước khi bắn thông báo (tránh race condition 2 request đồng thời)
   try {
@@ -108,26 +118,30 @@ export async function ensureDailyBirthdayCelebrations(): Promise<void> {
       },
     });
   } catch {
+    lastCheckedBirthdayDate = todayStr;
     return;
   }
+  lastCheckedBirthdayDate = todayStr;
 
   const namesList = todayBirthdays.map((b) => b.name).join(", ");
   const birthdayIds = new Set(todayBirthdays.map((b) => b.id));
 
-  for (const u of activeUsers) {
-    const isBirthdayPerson = birthdayIds.has(u.id);
-    await createNotification({
-      userId: u.id,
-      type: "BIRTHDAY",
-      title: isBirthdayPerson
-        ? `🎂 Chúc mừng sinh nhật bạn ${u.name}!`
-        : `🎉 Hôm nay là sinh nhật của ${namesList}!`,
-      message: isBirthdayPerson
-        ? "Băng Mũ Rơm chúc bạn tuổi mới thật nhiều sức khỏe, năng lượng và bùng nổ KPI!"
-        : `Đừng quên gửi lời chúc mừng sinh nhật tới ${namesList} trong Lịch Hoạt Động Băng hoặc Chat nhé!`,
-      linkUrl: "/schedule",
-    });
-  }
+  await Promise.allSettled(
+    activeUsers.map((u) => {
+      const isBirthdayPerson = birthdayIds.has(u.id);
+      return createNotification({
+        userId: u.id,
+        type: "BIRTHDAY",
+        title: isBirthdayPerson
+          ? `🎂 Chúc mừng sinh nhật bạn ${u.name}!`
+          : `🎉 Hôm nay là sinh nhật của ${namesList}!`,
+        message: isBirthdayPerson
+          ? "Băng Mũ Rơm chúc bạn tuổi mới thật nhiều sức khỏe, năng lượng và bùng nổ KPI!"
+          : `Đừng quên gửi lời chúc mừng sinh nhật tới ${namesList} trong Lịch Hoạt Động Băng hoặc Chat nhé!`,
+        linkUrl: "/schedule",
+      });
+    })
+  );
 
   // Thả 1 lời chúc lên kênh chat chung của Băng (nếu có)
   const teamRoom = await prisma.chatRoom.findFirst({

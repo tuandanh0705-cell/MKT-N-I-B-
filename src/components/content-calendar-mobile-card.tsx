@@ -37,9 +37,15 @@ function getMediaPillMeta(mediaTask: TaskItem) {
       cls: "bg-emerald-50 text-emerald-800 border-emerald-200",
     };
   }
+  if (mediaTask.status === "REQUESTER_REVIEW") {
+    return {
+      label: "👁️ Media nộp • Chờ check",
+      cls: "bg-cyan-50 text-cyan-900 border-cyan-300",
+    };
+  }
   if (mediaTask.status === "WAITING_APPROVAL") {
     return {
-      label: "👀 Media chờ duyệt",
+      label: "👀 Media chờ Leader",
       cls: "bg-sky-50 text-sky-800 border-sky-200",
     };
   }
@@ -130,6 +136,7 @@ export function ContentCalendarMobileCard({
 
   const canSubmitReview =
     t.status !== "WAITING_APPROVAL" &&
+    t.status !== "REQUESTER_REVIEW" &&
     t.status !== "APPROVED_FINAL" &&
     t.status !== "PUBLISHED" &&
     t.status !== "DONE";

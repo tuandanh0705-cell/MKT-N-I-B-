@@ -8,11 +8,16 @@ import {
   OUTPUT_CATEGORY_META,
   analyzeTaskOutputs,
 } from "@/lib/output-helpers";
+import { canUserReviewRound1 } from "@/lib/workflow";
 import type { GeminiQcCheckResponse } from "@/lib/gemini-shared";
+import type { UserRole } from "@/generated/prisma/client";
 import type { TaskItem } from "@/types/crm";
 
 interface OutputsTableViewProps {
   tasks: TaskItem[];
+  analyzedById?: Map<string, ReturnType<typeof analyzeTaskOutputs>>;
+  currentUserId?: string;
+  currentUserRole?: UserRole;
   isLeader: boolean;
   aiCheckingTaskId: string | null;
   quickApprovingId: string | null;
@@ -20,10 +25,17 @@ interface OutputsTableViewProps {
   onInspect: (taskId: string) => void;
   onRunAiCheck: (taskId: string) => void;
   onQuickApprove: (task: TaskItem) => void;
+  onQuickRound1?: (
+    task: TaskItem,
+    action: "REQUESTER_APPROVE_FINAL" | "REQUESTER_ESCALATE_TO_LEADER"
+  ) => void;
 }
 
 export function OutputsTableView({
   tasks,
+  analyzedById,
+  currentUserId,
+  currentUserRole,
   isLeader,
   aiCheckingTaskId,
   quickApprovingId,
@@ -31,6 +43,7 @@ export function OutputsTableView({
   onInspect,
   onRunAiCheck,
   onQuickApprove,
+  onQuickRound1,
 }: OutputsTableViewProps) {
   return (
     <div className="bg-white rounded-2xl border-2 border-sky-200/80 shadow-sm overflow-x-auto">
@@ -49,9 +62,17 @@ export function OutputsTableView({
         </thead>
         <tbody className="divide-y divide-slate-100">
           {tasks.map((t) => {
-            const a = analyzeTaskOutputs(t);
+            const a = analyzedById?.get(t.id) ?? analyzeTaskOutputs(t);
             const catMeta = OUTPUT_CATEGORY_META[a.category];
             const savedAi = getAiResultForTask(t);
+            const canRound1 =
+              !isLeader &&
+              Boolean(currentUserId && currentUserRole) &&
+              t.status === "REQUESTER_REVIEW" &&
+              canUserReviewRound1(t, {
+                id: currentUserId!,
+                role: currentUserRole!,
+              });
             return (
               <tr key={t.id} className="hover:bg-sky-50/40">
                 <td className="py-3 px-4 whitespace-nowrap">
@@ -107,7 +128,7 @@ export function OutputsTableView({
                   )}
                 </td>
                 <td className="py-3 px-4 whitespace-nowrap">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {savedAi && (
                       <button
                         type="button"
@@ -125,6 +146,16 @@ export function OutputsTableView({
                       </button>
                     )}
                     <TaskStatusBadge status={t.status} />
+                    {t.requesterCheckedAt && (
+                      <span
+                        title={`${t.requesterCheckedByName || t.requester?.name || "Người Order"} đã check V1${
+                          t.requesterCheckNote ? `: ${t.requesterCheckNote}` : ""
+                        }`}
+                        className="inline-flex items-center rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800"
+                      >
+                        ✅ V1
+                      </span>
+                    )}
                   </div>
                 </td>
                 <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -161,6 +192,27 @@ export function OutputsTableView({
                           Duyệt
                         </button>
                       )}
+                    {canRound1 && onQuickRound1 && (
+                      <button
+                        type="button"
+                        disabled={quickApprovingId === t.id}
+                        onClick={() =>
+                          onQuickRound1(
+                            t,
+                            t.parentTask
+                              ? "REQUESTER_APPROVE_FINAL"
+                              : "REQUESTER_ESCALATE_TO_LEADER"
+                          )
+                        }
+                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-60 ${
+                          t.parentTask
+                            ? "bg-emerald-600 hover:bg-emerald-700"
+                            : "bg-amber-500 hover:bg-amber-600"
+                        }`}
+                      >
+                        {t.parentTask ? "Chốt vào bài" : "Gửi Leader"}
+                      </button>
+                    )}
                   </div>
                 </td>
               </tr>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -35,13 +36,22 @@ import {
 } from "@/lib/task-assignees";
 import { DenDenMushiIcon, LogPose3DIcon, Pirate3DCharacterCutout, PirateAvatar, SunnyShipIllustration } from "@/components/pirate-art";
 import { FilterSelectDropdown } from "@/components/filter-select-dropdown";
-import {
-  Pirate3DCrewCardGrid,
-  Pirate3DCrewStage,
-  type Pirate3DCardItem,
-  type Pirate3DCrewMemberInput,
+import type {
+  Pirate3DCardItem,
+  Pirate3DCrewMemberInput,
 } from "@/components/pirate-3d-stage";
 import { MotivationalQuoteWidget } from "@/components/motivational-quote-widget";
+
+const Pirate3DCrewCardGrid = dynamic(
+  () =>
+    import("@/components/pirate-3d-stage").then((m) => m.Pirate3DCrewCardGrid),
+  { ssr: false }
+);
+const Pirate3DCrewStage = dynamic(
+  () =>
+    import("@/components/pirate-3d-stage").then((m) => m.Pirate3DCrewStage),
+  { ssr: false }
+);
 import { BirthdayCelebrationBanner } from "@/components/birthday-banner";
 import {
   NO_PROJECT_LABEL,
@@ -1154,6 +1164,7 @@ export function LeaderDashboard({
 
       <TaskDrawer
         taskId={activeTaskId}
+        currentUserId={currentUserId}
         currentUserRole="LEADER"
         onClose={() => setActiveTaskId(null)}
         onUpdated={handleTaskUpdated}

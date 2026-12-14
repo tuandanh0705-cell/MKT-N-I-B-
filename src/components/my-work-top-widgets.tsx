@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { ArrowRight, GraduationCap, Plus, Sparkles } from "lucide-react";
 import {
@@ -13,9 +14,14 @@ import {
   TreasureChest3DIcon,
   getPirateCharacter,
 } from "@/components/pirate-art";
-import { Pirate3DSoloStage } from "@/components/pirate-3d-stage";
 import { MotivationalQuoteWidget } from "@/components/motivational-quote-widget";
 import { BirthdayCelebrationBanner } from "@/components/birthday-banner";
+
+const Pirate3DSoloStage = dynamic(
+  () =>
+    import("@/components/pirate-3d-stage").then((m) => m.Pirate3DSoloStage),
+  { ssr: false }
+);
 import { getToneCopy } from "@/lib/tone";
 import type { PendingMandatoryCourseSummary } from "@/lib/knowledge-data";
 import type {

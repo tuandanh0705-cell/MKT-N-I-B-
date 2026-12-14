@@ -61,6 +61,9 @@ export async function GET(
   const { searchParams } = new URL(request.url);
   const markRead = searchParams.get("peek") !== "1";
   const forceMarkRead = searchParams.get("markRead") === "1";
+  const includeReactionsParam = searchParams.get("includeReactions");
+  const shouldIncludeReactions =
+    includeReactionsParam === null || includeReactionsParam === "1";
   const afterParam = searchParams.get("after");
   const afterDate =
     afterParam && !Number.isNaN(new Date(afterParam).getTime())
@@ -68,7 +71,7 @@ export async function GET(
       : null;
 
   if (afterDate) {
-    // Polling tăng tốc: lấy tin mới sau mốc `after` + ID tin thu hồi + bảng cảm xúc hiện tại
+    // Polling tăng tốc: lấy tin mới sau mốc `after` + ID tin thu hồi (+ cảm xúc khi client yêu cầu đồng bộ)
     const [newMessagesRaw, deletedRows, reactionsByMessageId] = await Promise.all([
       prisma.chatMessage.findMany({
         where: { roomId: id, createdAt: { gt: afterDate } },
@@ -82,7 +85,9 @@ export async function GET(
         take: 40,
         select: { id: true },
       }),
-      getRecentRoomReactionsMap(id, user.id, msgSerializeOpts),
+      shouldIncludeReactions
+        ? getRecentRoomReactionsMap(id, user.id, msgSerializeOpts)
+        : Promise.resolve(null),
     ]);
 
     // Quan trọng: nếu client đã có tin mới nhất từ SSR/cache (`newMessagesRaw.length === 0`)
@@ -103,7 +108,7 @@ export async function GET(
         serializeChatMessage(m, user.id, msgSerializeOpts)
       ),
       deletedIds: deletedRows.map((d) => d.id),
-      reactionsByMessageId,
+      ...(reactionsByMessageId ? { reactionsByMessageId } : {}),
     });
   }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { canAccessProject } from "@/lib/permissions";
 import { KNOWLEDGE_COURSE_INCLUDE } from "@/lib/knowledge-data";
 import { normalizeCourseUrl } from "@/lib/knowledge";
 import type { DepartmentScope } from "@/generated/prisma/client";
@@ -85,6 +86,23 @@ export async function PATCH(
         ? body.category
         : existing.category;
 
+    const nextProjectId =
+      body.projectId !== undefined
+        ? typeof body.projectId === "string" && body.projectId.trim()
+          ? body.projectId.trim()
+          : null
+        : existing.projectId;
+    if (
+      nextProjectId &&
+      nextProjectId !== existing.projectId &&
+      !(await canAccessProject(user, nextProjectId))
+    ) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền gắn khóa học vào dự án này." },
+        { status: 403 }
+      );
+    }
+
     const updated = await prisma.$transaction(async (tx) => {
       await tx.knowledgeCourse.update({
         where: { id },
@@ -112,12 +130,7 @@ export async function PATCH(
             body.estimatedMinutes !== undefined
               ? Math.max(5, Math.min(2000, Number(body.estimatedMinutes) || 30))
               : existing.estimatedMinutes,
-          projectId:
-            body.projectId !== undefined
-              ? typeof body.projectId === "string" && body.projectId.trim()
-                ? body.projectId.trim()
-                : null
-              : existing.projectId,
+          projectId: nextProjectId,
         },
       });
 
@@ -236,6 +249,21 @@ export async function DELETE(
     );
   }
 
-  await prisma.knowledgeCourse.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  try {
+    await prisma.knowledgeCourse.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json(
+        { error: "Khóa học không tồn tại hoặc đã bị xóa." },
+        { status: 404 }
+      );
+    }
+    console.error("DELETE /api/knowledge/[id] error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa khóa học." },
+      { status: 500 }
+    );
+  }
 }

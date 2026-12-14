@@ -41,6 +41,7 @@ import {
   ASSET_KIND_LABEL,
   TASK_STATUS_META,
   isMediaProductionUser,
+  isNoProjectSlug,
 } from "@/lib/constants";
 import { downloadCsv } from "@/lib/csv";
 import {
@@ -56,6 +57,7 @@ import {
   type OutputCategoryFilter,
   type OutputReadinessFilter,
 } from "@/lib/output-helpers";
+import { canUserReviewRound1 } from "@/lib/workflow";
 import type { GeminiConfigInfo } from "@/lib/gemini-shared";
 import type { UserRole } from "@/generated/prisma/client";
 import type { SimpleProject, SimpleUser, TaskItem } from "@/types/crm";
@@ -236,10 +238,24 @@ export function OutputsHubView({
 
   const sortedTasks = useMemo(() => sortTasksForOutputCheck(tasks), [tasks]);
 
+  const analyzedById = useMemo(
+    () => new Map(tasks.map((t) => [t.id, analyzeTaskOutputs(t)])),
+    [tasks]
+  );
+
+  const hasNoProjectTasks = useMemo(
+    () => tasks.some((t) => isNoProjectSlug(t.project.slug)),
+    [tasks]
+  );
+
   const scopedBaseTasks = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return sortedTasks.filter((t) => {
-      if (projectFilter !== "ALL" && t.project.id !== projectFilter) return false;
+      if (projectFilter === "__NO_PROJECT__") {
+        if (!isNoProjectSlug(t.project.slug)) return false;
+      } else if (projectFilter !== "ALL" && t.project.id !== projectFilter) {
+        return false;
+      }
 
       if (periodFilter !== "ALL") {
         const refDate = new Date(
@@ -323,7 +339,7 @@ export function OutputsHubView({
         unassignedTotal += 1;
         continue;
       }
-      const analyzed = analyzeTaskOutputs(t);
+      const analyzed = analyzedById.get(t.id) ?? analyzeTaskOutputs(t);
       for (const u of taskAssignees) {
         const entry = map.get(u.id) ?? {
           total: 0,
@@ -348,7 +364,7 @@ export function OutputsHubView({
     }
 
     return { map, unassignedTotal };
-  }, [scopedBaseTasks, users]);
+  }, [scopedBaseTasks, users, analyzedById]);
 
   const memberScopedTasks = useMemo(() => {
     if (!isLeader) return scopedBaseTasks;
@@ -377,11 +393,16 @@ export function OutputsHubView({
 
     for (const t of memberScopedTasks) {
       total += 1;
-      const a = analyzeTaskOutputs(t);
+      const a = analyzedById.get(t.id) ?? analyzeTaskOutputs(t);
       if (a.hasSubmittedOutput) withOutput += 1;
       else missingOutput += 1;
 
-      if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
+      const isNeedsReviewForViewer = isLeader
+        ? t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW"
+        : t.status === "REQUESTER_REVIEW" &&
+          canUserReviewRound1(t, { id: currentUserId, role: currentUserRole });
+
+      if (isNeedsReviewForViewer) {
         needsReview += 1;
       } else if (
         t.status === "APPROVED_FINAL" ||
@@ -420,11 +441,11 @@ export function OutputsHubView({
       videoTasks,
       otherTasks,
     };
-  }, [memberScopedTasks]);
+  }, [memberScopedTasks, isLeader, currentUserId, currentUserRole, analyzedById]);
 
   const filteredTasks = useMemo(() => {
     return memberScopedTasks.filter((t) => {
-      const a = analyzeTaskOutputs(t);
+      const a = analyzedById.get(t.id) ?? analyzeTaskOutputs(t);
 
       if (categoryFilter !== "ALL" && a.category !== categoryFilter) {
         return false;
@@ -432,12 +453,12 @@ export function OutputsHubView({
 
       if (readinessFilter === "HAS_OUTPUT" && !a.hasSubmittedOutput) return false;
       if (readinessFilter === "MISSING_OUTPUT" && a.hasSubmittedOutput) return false;
-      if (
-        readinessFilter === "NEEDS_REVIEW" &&
-        t.status !== "WAITING_APPROVAL" &&
-        t.status !== "BRIEF_REVIEW"
-      ) {
-        return false;
+      if (readinessFilter === "NEEDS_REVIEW") {
+        const matchesNeedsReview = isLeader
+          ? t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW"
+          : t.status === "REQUESTER_REVIEW" &&
+            canUserReviewRound1(t, { id: currentUserId, role: currentUserRole });
+        if (!matchesNeedsReview) return false;
       }
       if (
         readinessFilter === "APPROVED_OR_DONE" &&
@@ -465,7 +486,16 @@ export function OutputsHubView({
 
       return true;
     });
-  }, [memberScopedTasks, categoryFilter, readinessFilter, viewMode]);
+  }, [
+    memberScopedTasks,
+    categoryFilter,
+    readinessFilter,
+    viewMode,
+    isLeader,
+    currentUserId,
+    currentUserRole,
+    analyzedById,
+  ]);
 
   const inspectingTask = useMemo(
     () => tasks.find((t) => t.id === inspectTaskId) ?? null,
@@ -561,6 +591,37 @@ export function OutputsHubView({
     }
   }
 
+  async function handleQuickRound1(
+    task: TaskItem,
+    action: "REQUESTER_APPROVE_FINAL" | "REQUESTER_ESCALATE_TO_LEADER"
+  ) {
+    setQuickApprovingId(task.id);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không thể xử lý vòng 1.", "error");
+        return;
+      }
+      if (data.task) handleTaskUpdated(data.task as TaskItem);
+      showToast(
+        action === "REQUESTER_APPROVE_FINAL"
+          ? task.parentTask
+            ? `Đã chốt nhận Media ${task.code} & ghép vào bài ${task.parentTask.code}!`
+            : `Đã chốt nhận hoàn tất ${task.code}!`
+          : `Đã check đạt vòng 1 & gửi Leader duyệt ${task.code}!`
+      );
+    } catch {
+      showToast("Lỗi kết nối máy chủ.", "error");
+    } finally {
+      setQuickApprovingId(null);
+    }
+  }
+
   const visibleSelectedIds = useMemo(() => {
     const visibleSet = new Set(filteredTasks.map((t) => t.id));
     return selectedTaskIds.filter((id) => visibleSet.has(id));
@@ -591,7 +652,7 @@ export function OutputsHubView({
   const selectedPublishableTasks = useMemo(() => {
     const sel = new Set(visibleSelectedIds);
     return filteredTasks.filter(
-      (t) => sel.has(t.id) && t.status !== "PUBLISHED"
+      (t) => sel.has(t.id) && t.status === "APPROVED_FINAL"
     );
   }, [filteredTasks, visibleSelectedIds]);
 
@@ -691,7 +752,7 @@ export function OutputsHubView({
       "Thời gian nộp/cập nhật",
     ];
     const rows = filteredTasks.map((t) => {
-      const a = analyzeTaskOutputs(t);
+      const a = analyzedById.get(t.id) ?? analyzeTaskOutputs(t);
       const links = a.deliverableAssets
         .map((asset) => {
           const displayUrl = isInlineUploadedMedia(asset.url)
@@ -728,6 +789,7 @@ export function OutputsHubView({
         currentUserName={currentUserName}
         aiConfig={aiConfig}
         projects={projects}
+        hasNoProjectTasks={hasNoProjectTasks}
         users={users}
         scopedTotalCount={scopedBaseTasks.length}
         memberStats={memberStats}
@@ -878,7 +940,9 @@ export function OutputsHubView({
             {isMediaProduction
               ? "Bạn chưa có task nào hoàn thành."
               : readinessFilter === "NEEDS_REVIEW"
-                ? "Tuyệt vời — Hiện không còn đầu việc nào chờ Leader duyệt!"
+                ? isLeader
+                  ? "Tuyệt vời — Hiện không còn đầu việc nào chờ Leader duyệt!"
+                  : "Tuyệt vời — Hiện không còn đơn Media nào chờ bạn kiểm tra vòng 1!"
                 : "Không tìm thấy đầu việc Output nào khớp bộ lọc hiện tại."}
           </div>
           {isMediaProduction ? (
@@ -905,6 +969,7 @@ export function OutputsHubView({
             <OutputsCompactCard
               key={t.id}
               task={t}
+              analyzed={analyzedById.get(t.id)}
               onInspect={() => {
                 setDrawerInitialTab("OUTPUT_QC");
                 setDrawerTaskId(t.id);
@@ -918,44 +983,63 @@ export function OutputsHubView({
         </div>
       ) : viewMode === "CARDS" ? (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {filteredTasks.map((t) => (
-            <OutputsCardItem
-              key={t.id}
-              task={t}
-              isLeader={isLeader}
-              isSelected={selectedTaskIds.includes(t.id)}
-              isExpanded={Boolean(expandedCaptionIds[t.id])}
-              copied={copiedId === t.id}
-              aiChecking={aiCheckingTaskId === t.id}
-              quickApproving={quickApprovingId === t.id}
-              savedAiResult={getAiResultForTask(t)}
-              onToggleSelect={
-                isLeader ? () => toggleTaskSelected(t.id) : undefined
-              }
-              onToggleExpand={() =>
-                setExpandedCaptionIds((prev) => ({
-                  ...prev,
-                  [t.id]: !prev[t.id],
-                }))
-              }
-              onCopyCaption={() => {
-                void handleCopyCaption(t);
-              }}
-              onInspect={() => setInspectTaskId(t.id)}
-              onRunAiCheck={() => {
-                void handleRunAiCheck(t.id);
-              }}
-              onOpenDrawer={() => setDrawerTaskId(t.id)}
-              onQuickApprove={() => {
-                void handleQuickApprove(t);
-              }}
-            />
-          ))}
+          {filteredTasks.map((t) => {
+            const canRound1 =
+              !isLeader &&
+              t.status === "REQUESTER_REVIEW" &&
+              canUserReviewRound1(t, { id: currentUserId, role: currentUserRole });
+            return (
+              <OutputsCardItem
+                key={t.id}
+                task={t}
+                analyzed={analyzedById.get(t.id)}
+                isLeader={isLeader}
+                canRound1Review={canRound1}
+                isSelected={selectedTaskIds.includes(t.id)}
+                isExpanded={Boolean(expandedCaptionIds[t.id])}
+                copied={copiedId === t.id}
+                aiChecking={aiCheckingTaskId === t.id}
+                quickApproving={quickApprovingId === t.id}
+                savedAiResult={getAiResultForTask(t)}
+                onToggleSelect={
+                  isLeader ? () => toggleTaskSelected(t.id) : undefined
+                }
+                onToggleExpand={() =>
+                  setExpandedCaptionIds((prev) => ({
+                    ...prev,
+                    [t.id]: !prev[t.id],
+                  }))
+                }
+                onCopyCaption={() => {
+                  void handleCopyCaption(t);
+                }}
+                onInspect={() => setInspectTaskId(t.id)}
+                onRunAiCheck={() => {
+                  void handleRunAiCheck(t.id);
+                }}
+                onOpenDrawer={() => setDrawerTaskId(t.id)}
+                onQuickApprove={() => {
+                  void handleQuickApprove(t);
+                }}
+                onQuickRound1Approve={
+                  canRound1
+                    ? () => void handleQuickRound1(t, "REQUESTER_APPROVE_FINAL")
+                    : undefined
+                }
+                onQuickRound1Escalate={
+                  canRound1
+                    ? () =>
+                        void handleQuickRound1(t, "REQUESTER_ESCALATE_TO_LEADER")
+                    : undefined
+                }
+              />
+            );
+          })}
         </div>
       ) : viewMode === "GALLERY" ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredTasks.map((t) => {
-            const a = analyzeTaskOutputs(t);
+            const a = analyzedById.get(t.id) ?? analyzeTaskOutputs(t);
             const cover = a.imagePreviews[0];
             const savedAi = getAiResultForTask(t);
             return (
@@ -1032,6 +1116,9 @@ export function OutputsHubView({
       ) : (
         <OutputsTableView
           tasks={filteredTasks}
+          analyzedById={analyzedById}
+          currentUserId={currentUserId}
+          currentUserRole={currentUserRole}
           isLeader={isLeader}
           aiCheckingTaskId={aiCheckingTaskId}
           quickApprovingId={quickApprovingId}
@@ -1042,6 +1129,9 @@ export function OutputsHubView({
           }}
           onQuickApprove={(t) => {
             void handleQuickApprove(t);
+          }}
+          onQuickRound1={(t, action) => {
+            void handleQuickRound1(t, action);
           }}
         />
       )}
@@ -1092,9 +1182,9 @@ export function OutputsHubView({
 
       <TaskDrawer
         taskId={drawerTaskId}
+        currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         currentUserScope={currentUserScope}
-        centeredModal={isMediaProduction}
         initialTab={drawerInitialTab}
         onClose={() => {
           setDrawerTaskId(null);

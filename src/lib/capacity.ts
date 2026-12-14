@@ -36,48 +36,49 @@ export async function getAnonymizedTeamCapacity(
   const { weekStart, weekEnd } = getVnWeekBounds(targetDate);
   const { start: dayStart, end: dayEnd } = getVnDayBounds(targetDate);
 
-  const users = await prisma.user.findMany({
-    where: { isActive: true, role: "MEMBER" },
-    orderBy: [{ departmentScope: "asc" }, { name: "asc" }],
-    select: {
-      id: true,
-      name: true,
-      title: true,
-      departmentScope: true,
-      employmentType: true,
-      avatarColor: true,
-      pirateCharacter: true,
-      weeklyImageLimit: true,
-      dailyVideoLimit: true,
-    },
-  });
-
-  const activeTasks = await prisma.task.findMany({
-    where: {
-      deletedAt: null,
-      dailyKpiKey: null,
-      status: { notIn: ["DRAFT"] },
-      AND: [
-        { OR: [{ assigneeId: { not: null } }, { assignees: { some: {} } }] },
-        {
-          OR: [
-            { status: { notIn: ["DONE", "PUBLISHED"] } },
-            { dueAt: { gte: weekStart, lte: weekEnd } },
-            { dueAt: null, createdAt: { gte: weekStart, lte: weekEnd } },
-          ],
-        },
-      ],
-    },
-    select: {
-      assigneeId: true,
-      assignees: { select: { userId: true } },
-      taskType: true,
-      quantity: true,
-      status: true,
-      dueAt: true,
-      createdAt: true,
-    },
-  });
+  const [users, activeTasks] = await Promise.all([
+    prisma.user.findMany({
+      where: { isActive: true, role: "MEMBER" },
+      orderBy: [{ departmentScope: "asc" }, { name: "asc" }],
+      select: {
+        id: true,
+        name: true,
+        title: true,
+        departmentScope: true,
+        employmentType: true,
+        avatarColor: true,
+        pirateCharacter: true,
+        weeklyImageLimit: true,
+        dailyVideoLimit: true,
+      },
+    }),
+    prisma.task.findMany({
+      where: {
+        deletedAt: null,
+        dailyKpiKey: null,
+        status: { notIn: ["DRAFT"] },
+        AND: [
+          { OR: [{ assigneeId: { not: null } }, { assignees: { some: {} } }] },
+          {
+            OR: [
+              { status: { notIn: ["DONE", "PUBLISHED"] } },
+              { dueAt: { gte: weekStart, lte: weekEnd } },
+              { dueAt: null, createdAt: { gte: weekStart, lte: weekEnd } },
+            ],
+          },
+        ],
+      },
+      select: {
+        assigneeId: true,
+        assignees: { select: { userId: true } },
+        taskType: true,
+        quantity: true,
+        status: true,
+        dueAt: true,
+        createdAt: true,
+      },
+    }),
+  ]);
 
   return users.map((user) => {
     const userTasks = activeTasks.filter(

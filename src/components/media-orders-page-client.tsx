@@ -128,6 +128,7 @@ export function MediaOrdersPageClient({
 
       <TaskDrawer
         taskId={activeTaskId}
+        currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         centeredModal
         initialTab={drawerInitialTab}

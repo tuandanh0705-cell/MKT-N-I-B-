@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Send,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Trash2,
   X,
@@ -49,6 +50,7 @@ import { TaskFeedbackChat } from "@/components/task-feedback-chat";
 import { useToast } from "@/components/toast-provider";
 import { useGeminiQcRunner } from "@/hooks/use-gemini-qc";
 import {
+  buildTaskAppUrl,
   isMediaProductionUser,
   isNoProjectSlug,
   isTaskOverdue,
@@ -66,13 +68,76 @@ import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
+import {
+  canUserReviewRound1,
+  getSubmitReviewButtonLabel,
+} from "@/lib/workflow";
 import type { SimpleProject, SimpleUser, TaskItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
 export type DrawerTab = "OVERVIEW" | "CHAT" | "OUTPUT_QC" | "SUBTASKS_LOG";
 
+// Bộ nhớ đệm nhẹ 5 phút cho danh mục tĩnh (users, projects, aiConfig, currentUserId) để mở TaskDrawer chỉ cần 1 request thay vì 5
+const DRAWER_CACHE_TTL_MS = 5 * 60_000;
+interface DrawerStaticCache {
+  fetchedAt: number;
+  users: SimpleUser[];
+  projects: SimpleProject[];
+  aiConfig?: GeminiConfigInfo;
+  meId?: string;
+}
+let drawerStaticCache: DrawerStaticCache | null = null;
+let drawerStaticPromise: Promise<DrawerStaticCache> | null = null;
+
+function loadDrawerStaticLookups(
+  hasKnownUserId: boolean
+): Promise<DrawerStaticCache> {
+  const now = Date.now();
+  if (
+    drawerStaticCache &&
+    now - drawerStaticCache.fetchedAt < DRAWER_CACHE_TTL_MS &&
+    (hasKnownUserId || Boolean(drawerStaticCache.meId))
+  ) {
+    return Promise.resolve(drawerStaticCache);
+  }
+  if (drawerStaticPromise) return drawerStaticPromise;
+  const inflight: Promise<DrawerStaticCache> = Promise.all([
+    fetch("/api/users")
+      .then((r) => (r.ok ? r.json() : { users: [] }))
+      .catch(() => ({ users: [] })),
+    fetch("/api/projects?light=1")
+      .then((r) => (r.ok ? r.json() : { projects: [] }))
+      .catch(() => ({ projects: [] })),
+    fetch("/api/outputs/ai-settings")
+      .then((r) => (r.ok ? r.json() : undefined))
+      .catch(() => undefined),
+    hasKnownUserId
+      ? Promise.resolve(null)
+      : fetch("/api/auth/me")
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+  ])
+    .then(([usersData, projectsData, loadedAi, meData]): DrawerStaticCache => {
+      const next: DrawerStaticCache = {
+        fetchedAt: Date.now(),
+        users: (usersData?.users || []) as SimpleUser[],
+        projects: (projectsData?.projects || []) as SimpleProject[],
+        aiConfig: loadedAi as GeminiConfigInfo | undefined,
+        meId: meData?.user?.id ? String(meData.user.id) : drawerStaticCache?.meId,
+      };
+      drawerStaticCache = next;
+      return next;
+    })
+    .finally(() => {
+      drawerStaticPromise = null;
+    });
+  drawerStaticPromise = inflight;
+  return inflight;
+}
+
 interface TaskDrawerProps {
   taskId: string | null;
+  currentUserId?: string;
   currentUserRole: UserRole;
   currentUserScope?: string;
   centeredModal?: boolean;
@@ -96,9 +161,10 @@ export function TaskDrawer(props: TaskDrawerProps) {
 
 function TaskDrawerInner({
   taskId,
+  currentUserId,
   currentUserRole,
   currentUserScope,
-  centeredModal = false,
+  centeredModal = true,
   initialTab,
   onClose,
   onUpdated,
@@ -109,6 +175,9 @@ function TaskDrawerInner({
   const { showToast } = useToast();
 
   const [task, setTask] = useState<TaskItem | null>(null);
+  const [resolvedUserId, setResolvedUserId] = useState<string>(
+    currentUserId || ""
+  );
   const [users, setUsers] = useState<SimpleUser[]>([]);
   const [projects, setProjects] = useState<SimpleProject[]>([]);
   const [aiConfig, setAiConfig] = useState<GeminiConfigInfo | undefined>(
@@ -131,6 +200,7 @@ function TaskDrawerInner({
   const [showQcReference, setShowQcReference] = useState(false);
   const [selectedQcFlags, setSelectedQcFlags] = useState<string[]>([]);
   const [feedbackText, setFeedbackText] = useState("");
+  const [handoverNote, setHandoverNote] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const {
@@ -175,23 +245,18 @@ function TaskDrawerInner({
         if (!r.ok) throw new Error(data.error || "Không tải được chi tiết");
         return data.task as TaskItem;
       }),
-      fetch("/api/users")
-        .then((r) => (r.ok ? r.json() : { users: [] }))
-        .catch(() => ({ users: [] })),
-      fetch("/api/projects?light=1")
-        .then((r) => (r.ok ? r.json() : { projects: [] }))
-        .catch(() => ({ projects: [] })),
-      fetch("/api/outputs/ai-settings")
-        .then((r) => (r.ok ? r.json() : undefined))
-        .catch(() => undefined),
+      loadDrawerStaticLookups(Boolean(currentUserId)),
     ])
-      .then(([loadedTask, usersData, projectsData, loadedAi]) => {
+      .then(([loadedTask, staticData]) => {
         if (!active) return;
         setTask(loadedTask);
         syncDrafts(loadedTask);
-        setUsers(usersData.users || []);
-        setProjects(projectsData.projects || []);
-        if (loadedAi) setAiConfig(loadedAi as GeminiConfigInfo);
+        setUsers(staticData.users);
+        setProjects(staticData.projects);
+        if (staticData.aiConfig) setAiConfig(staticData.aiConfig);
+        if (!currentUserId && staticData.meId) {
+          setResolvedUserId(staticData.meId);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -203,11 +268,37 @@ function TaskDrawerInner({
     return () => {
       active = false;
     };
-  }, [taskId]);
+  }, [taskId, currentUserId]);
+
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape" && !confirmDeleteOpen) {
+        onClose();
+      }
+    }
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [confirmDeleteOpen, onClose]);
 
   const qcCriteria = task ? getQcCriteriaForTaskType(task.taskType) : [];
   const overdue = task ? isTaskOverdue(task) : false;
   const savedAiResult = task ? getAiResultForTask(task) : null;
+  const effectiveUserId = currentUserId || resolvedUserId;
+  const submitReviewMeta = task
+    ? getSubmitReviewButtonLabel(task, effectiveUserId, currentUserRole)
+    : null;
+  const canRound1Check = Boolean(
+    task &&
+      currentUserRole !== "LEADER" &&
+      effectiveUserId &&
+      task.status === "REQUESTER_REVIEW" &&
+      canUserReviewRound1(task, {
+        id: effectiveUserId,
+        role: currentUserRole,
+      })
+  );
+  const canOpenRevisionPanel =
+    currentUserRole === "LEADER" || canRound1Check;
 
   async function runPatch(
     payload: Record<string, unknown>,
@@ -232,6 +323,12 @@ function TaskDrawerInner({
         syncDrafts(data.task);
         onUpdated(data.task);
         window.dispatchEvent(new CustomEvent("reviews-count-updated"));
+        if (
+          payload.action === "REQUESTER_APPROVE_FINAL" &&
+          task.parentTaskId
+        ) {
+          router.refresh();
+        }
         if (successToast) showToast(successToast);
       }
     } catch {
@@ -613,7 +710,11 @@ function TaskDrawerInner({
         )}
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
+        <div
+          className={`flex-1 overflow-y-auto space-y-4 ${
+            useCenteredPopup ? "p-4 sm:p-6" : "p-3.5 sm:p-5"
+          }`}
+        >
           {!loading && task && task.parentTask && (
             <div className="rounded-xl border border-indigo-200 bg-indigo-50/75 px-3 py-2 flex items-center justify-between gap-2 text-xs">
               <div className="min-w-0 text-indigo-950 truncate">
@@ -623,7 +724,10 @@ function TaskDrawerInner({
               </div>
               {task.parentTask.project?.slug && (
                 <a
-                  href={`/projects/${task.parentTask.project.slug}?taskId=${task.parentTask.id}`}
+                  href={buildTaskAppUrl(
+                    task.parentTask.id,
+                    task.parentTask.project.slug
+                  )}
                   className="rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 text-[11px] font-bold shrink-0 inline-flex items-center gap-1"
                 >
                   Mở bài
@@ -687,25 +791,136 @@ function TaskDrawerInner({
                         </button>
                       )}
 
-                    {task.status !== "WAITING_APPROVAL" &&
+                    {(currentUserRole === "LEADER" ||
+                      task.status !== "BRIEF_REVIEW") &&
+                      task.status !== "REQUESTER_REVIEW" &&
+                      task.status !== "WAITING_APPROVAL" &&
                       task.status !== "APPROVED_FINAL" &&
                       task.status !== "PUBLISHED" &&
                       task.status !== "DONE" && (
                         <button
                           type="button"
+                          data-testid="drawer-submit-review-btn"
                           disabled={saving}
                           onClick={() =>
                             runPatch(
                               { action: "SUBMIT_FOR_REVIEW" },
-                              "Đã đẩy bài lên hàng đợi Leader duyệt."
+                              submitReviewMeta?.routesToRequester
+                                ? "Đã gửi sản phẩm kiểm tra vòng 1!"
+                                : "Đã đẩy bài lên hàng đợi Leader duyệt."
                             )
                           }
-                          className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                          title={submitReviewMeta?.shortHint}
+                          className={`rounded-xl text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                            submitReviewMeta?.routesToRequester
+                              ? "bg-cyan-600 hover:bg-cyan-500"
+                              : "bg-blue-600 hover:bg-blue-500"
+                          }`}
                         >
                           <Send className="w-3.5 h-3.5" />
-                          Gửi Leader duyệt
+                          {task.status === "REVISION_NEEDED"
+                            ? submitReviewMeta?.revisionLabel || "Gửi duyệt lại"
+                            : submitReviewMeta?.label || "Gửi Leader duyệt"}
                         </button>
                       )}
+
+                    {canRound1Check && (
+                      <>
+                        {task.parentTask ? (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="drawer-round1-accept-into-post"
+                              disabled={saving}
+                              onClick={async () => {
+                                await runPatch(
+                                  {
+                                    action: "REQUESTER_APPROVE_FINAL",
+                                    note: handoverNote.trim() || undefined,
+                                  },
+                                  `Đã chốt nhận ${task.code} & ghép sản phẩm vào bài ${task.parentTask?.code}!`
+                                );
+                                setHandoverNote("");
+                              }}
+                              className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Chốt nhận Media vào bài
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="drawer-round1-escalate"
+                              disabled={saving}
+                              onClick={async () => {
+                                await runPatch(
+                                  {
+                                    action: "REQUESTER_ESCALATE_TO_LEADER",
+                                    note: handoverNote.trim() || undefined,
+                                  },
+                                  `Đã check đạt vòng 1 & gửi ${task.code} lên Leader duyệt!`
+                                );
+                                setHandoverNote("");
+                              }}
+                              className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              Gửi riêng lên Leader
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              data-testid="drawer-round1-escalate"
+                              disabled={saving}
+                              onClick={async () => {
+                                await runPatch(
+                                  {
+                                    action: "REQUESTER_ESCALATE_TO_LEADER",
+                                    note: handoverNote.trim() || undefined,
+                                  },
+                                  `Đã check đạt vòng 1 & gửi ${task.code} lên Leader duyệt!`
+                                );
+                                setHandoverNote("");
+                              }}
+                              className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              Đạt → Gửi Leader duyệt
+                            </button>
+                            <button
+                              type="button"
+                              data-testid="drawer-round1-accept-final"
+                              disabled={saving}
+                              onClick={async () => {
+                                await runPatch(
+                                  {
+                                    action: "REQUESTER_APPROVE_FINAL",
+                                    note: handoverNote.trim() || undefined,
+                                  },
+                                  `Đã chốt nhận hoàn tất đơn ${task.code}!`
+                                );
+                                setHandoverNote("");
+                              }}
+                              className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              Chốt nhận xong luôn
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          data-testid="drawer-round1-revise-toggle"
+                          disabled={saving}
+                          onClick={() => setShowRevisionPanel((p) => !p)}
+                          className="rounded-xl bg-rose-500 hover:bg-rose-600 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          Trả Media sửa
+                        </button>
+                      </>
+                    )}
 
                     {currentUserRole === "LEADER" &&
                       task.status !== "APPROVED_FINAL" &&
@@ -806,10 +1021,25 @@ function TaskDrawerInner({
                     )}
                   </div>
 
-                  {showRevisionPanel && currentUserRole === "LEADER" && (
+                  {canRound1Check && (
+                    <div className="pt-1">
+                      <input
+                        type="text"
+                        data-testid="drawer-handover-note"
+                        value={handoverNote}
+                        onChange={(e) => setHandoverNote(e.target.value)}
+                        placeholder="Ghi chú ngắn vòng 1 gửi Leader / lưu bàn giao (tùy chọn)..."
+                        className="w-full rounded-xl bg-slate-800/90 border border-cyan-500/40 px-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:border-cyan-400 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {showRevisionPanel && canOpenRevisionPanel && (
                     <div className="bg-slate-800 rounded-xl p-3 space-y-2.5 border border-slate-700">
                       <div className="text-xs font-semibold text-rose-300">
-                        Chọn lỗi vi phạm QC ({selectedQcFlags.length} lỗi):
+                        {currentUserRole === "LEADER"
+                          ? `Chọn lỗi vi phạm QC (${selectedQcFlags.length} lỗi):`
+                          : `Phản hồi vòng 1 trả Media sửa (${selectedQcFlags.length} mục QC — không làm phiền Leader):`}
                       </div>
                       <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
                         {qcCriteria.map((c) => {
@@ -914,6 +1144,30 @@ function TaskDrawerInner({
                     />
                   ) : (
                     <div>
+                      {task.requesterCheckedAt && (
+                        <div
+                          data-testid="drawer-round1-checked-banner"
+                          className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/85 px-3 py-2 text-xs text-emerald-950 space-y-0.5"
+                        >
+                          <div className="font-extrabold flex items-center gap-1.5 text-emerald-800">
+                            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>
+                              Đã check vòng 1 bởi{" "}
+                              {task.requesterCheckedByName ||
+                                task.requester?.name ||
+                                "Người Order"}
+                            </span>
+                            <span className="text-[10px] font-semibold text-emerald-700/80">
+                              • {formatVnDateTime(task.requesterCheckedAt)}
+                            </span>
+                          </div>
+                          {task.requesterCheckNote && (
+                            <p className="text-[11px] text-emerald-900/90 pl-5">
+                              &ldquo;{task.requesterCheckNote}&rdquo;
+                            </p>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center gap-2 flex-wrap mb-2">
                         <TaskTypeBadge taskType={task.taskType} />
                         <TaskPriorityBadge priority={task.priority} />
@@ -1312,9 +1566,10 @@ function TaskDrawerInner({
                   taskId={task.id}
                   taskCode={task.code}
                   initialComments={task.comments ?? []}
+                  hasInitialSnapshot
                   users={users}
                   currentUserRole={currentUserRole}
-                  maxHeightClass="max-h-[420px]"
+                  maxHeightClass={useCenteredPopup ? "max-h-[54vh]" : "max-h-[420px]"}
                   onCommentsChanged={(nextComments) => {
                     const prevCount =
                       task.comments?.length ?? task._count?.comments ?? 0;

@@ -2,10 +2,8 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getChatUnreadCountForUser } from "@/lib/chat";
-import {
-  buildProjectVisibilityWhere,
-  buildTaskVisibilityWhere,
-} from "@/lib/permissions";
+import { buildProjectVisibilityWhere } from "@/lib/permissions";
+import { getSidebarBadgeCounts } from "@/lib/workflow-server";
 import { AppShell } from "@/components/app-shell";
 
 export default async function AuthenticatedAppLayout({
@@ -21,8 +19,7 @@ export default async function AuthenticatedAppLayout({
   const [
     projects,
     notifications,
-    pendingReviewsCount,
-    pendingExternalOrdersCount,
+    badgeCounts,
     chatUnreadCount,
   ] = await Promise.all([
     prisma.project.findMany({
@@ -40,33 +37,10 @@ export default async function AuthenticatedAppLayout({
       orderBy: { createdAt: "desc" },
       take: 25,
     }),
-    user.role === "LEADER"
-      ? prisma.task.count({
-          where: {
-            AND: [
-              buildTaskVisibilityWhere(user),
-              { archivedAt: null },
-              { status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] } },
-            ],
-          },
-        })
-      : Promise.resolve(0),
-    user.role === "LEADER"
-      ? prisma.task.count({
-          where: {
-            deletedAt: null,
-            archivedAt: null,
-            isOutsideDepartment: true,
-            status: { notIn: ["DONE", "PUBLISHED"] },
-            OR: [
-              { status: "BRIEF_REVIEW" },
-              { AND: [{ assigneeId: null }, { assignees: { none: {} } }] },
-            ],
-          },
-        })
-      : Promise.resolve(0),
+    getSidebarBadgeCounts(user),
     getChatUnreadCountForUser(user.id),
   ]);
+  const { pendingReviewsCount, pendingExternalOrdersCount } = badgeCounts;
 
   return (
     <AppShell

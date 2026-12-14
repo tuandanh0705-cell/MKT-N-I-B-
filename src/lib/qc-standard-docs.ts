@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { isSafePublicOutboundUrl } from "@/lib/workflow-server";
 import type { OutputCategoryKey } from "@/lib/output-helpers";
 import type {
   QcStandardCategory,
@@ -49,6 +50,13 @@ export async function tryFetchExternalStandardText(rawUrl: string): Promise<{
   const fetchUrl = buildFetchableDocUrl(rawUrl);
   if (!fetchUrl) {
     return { text: null, warning: "Đường dẫn tài liệu trống." };
+  }
+  if (!isSafePublicOutboundUrl(fetchUrl)) {
+    return {
+      text: null,
+      warning:
+        "Đường dẫn tài liệu phải là URL công khai (http/https) hợp lệ.",
+    };
   }
 
   try {

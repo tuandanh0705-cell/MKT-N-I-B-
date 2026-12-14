@@ -28,6 +28,16 @@ import {
 import { parseAssigneeIdsFromBody } from "@/lib/task-assignees";
 import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
 import { generateInlineMediaId } from "@/lib/inline-media-server";
+import {
+  VALID_TASK_PRIORITIES,
+  VALID_TASK_STATUSES,
+  VALID_TASK_TYPES,
+  buildMemberRound1ReviewWhere,
+  normalizeSafeExternalHttpUrl,
+  parseOptionalDate,
+  parseSafeInt,
+  sanitizeInternalPath,
+} from "@/lib/workflow-server";
 import type { AssetKind, Prisma, TaskPriority, TaskStatus, TaskType } from "@/generated/prisma/client";
 
 export async function GET(request: Request) {
@@ -38,13 +48,25 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const projectId = searchParams.get("projectId") || undefined;
-  const status = searchParams.get("status") as TaskStatus | null;
+  const rawStatus = searchParams.get("status");
   const assigneeId = searchParams.get("assigneeId") || undefined;
   const onlyMine = searchParams.get("onlyMine") === "1";
   const waitingReview = searchParams.get("waitingReview") === "1";
+  const includeArchived = searchParams.get("includeArchived") === "1";
 
   const extraFilters: Prisma.TaskWhereInput[] = [];
-  if (status) extraFilters.push({ status });
+  if (!includeArchived) {
+    extraFilters.push({ archivedAt: null });
+  }
+  if (rawStatus) {
+    if (!VALID_TASK_STATUSES.has(rawStatus as TaskStatus)) {
+      return NextResponse.json(
+        { error: "Trạng thái công việc không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    extraFilters.push({ status: rawStatus as TaskStatus });
+  }
   if (assigneeId && user.role === "LEADER") {
     extraFilters.push({
       OR: [{ assigneeId }, { assignees: { some: { userId: assigneeId } } }],
@@ -60,9 +82,13 @@ export async function GET(request: Request) {
     });
   }
   if (waitingReview) {
-    extraFilters.push({
-      status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] },
-    });
+    if (user.role === "LEADER") {
+      extraFilters.push({
+        status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] },
+      });
+    } else {
+      extraFilters.push(buildMemberRound1ReviewWhere(user.id));
+    }
   }
 
   const tasks = await prisma.task.findMany({
@@ -117,7 +143,14 @@ export async function POST(request: Request) {
     }
     const projectId = project.id;
 
-    const taskType = (body.taskType as TaskType) || "CONTENT_SOCIAL";
+    const rawTaskType = body.taskType ? String(body.taskType) : "CONTENT_SOCIAL";
+    if (!VALID_TASK_TYPES.has(rawTaskType as TaskType)) {
+      return NextResponse.json(
+        { error: "Loại công việc không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    const taskType = rawTaskType as TaskType;
     const isMediaOrder =
       typeof body.isMediaOrder === "boolean"
         ? body.isMediaOrder
@@ -139,10 +172,53 @@ export async function POST(request: Request) {
       typeof body.externalPublicNote === "string" && body.externalPublicNote.trim()
         ? body.externalPublicNote.trim().slice(0, 1000)
         : null;
-    const dueAt = body.dueAt ? new Date(body.dueAt) : null;
-    const scheduledPublishAt = body.scheduledPublishAt
-      ? new Date(body.scheduledPublishAt)
-      : null;
+
+    const parsedDueAt = parseOptionalDate(body.dueAt);
+    const parsedScheduledPublishAt = parseOptionalDate(body.scheduledPublishAt);
+    const parsedMediaDueAt = parseOptionalDate(body.mediaDueAt);
+    const parsedProposedBriefDueAt = parseOptionalDate(body.proposedBriefDueAt);
+    const parsedProposedPublishAt = parseOptionalDate(body.proposedPublishAt);
+    if (
+      !parsedDueAt.ok ||
+      !parsedScheduledPublishAt.ok ||
+      !parsedMediaDueAt.ok ||
+      !parsedProposedBriefDueAt.ok ||
+      !parsedProposedPublishAt.ok
+    ) {
+      return NextResponse.json(
+        { error: "Định dạng ngày/giờ không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    const dueAt = parsedDueAt.date;
+    const scheduledPublishAt = parsedScheduledPublishAt.date;
+    const mediaDueAt = parsedMediaDueAt.date;
+    const proposedBriefDueAt = parsedProposedBriefDueAt.date ?? dueAt;
+    const proposedPublishAt = parsedProposedPublishAt.date ?? scheduledPublishAt;
+
+    const parsedQuantity = parseSafeInt(body.quantity, {
+      min: 1,
+      max: 9999,
+      fallback: 1,
+    });
+    if (!parsedQuantity.ok) {
+      return NextResponse.json(
+        { error: "Số lượng công việc không hợp lệ (1–9999)." },
+        { status: 400 }
+      );
+    }
+    const parsedCampaignWeek =
+      body.campaignWeek !== undefined &&
+      body.campaignWeek !== null &&
+      body.campaignWeek !== ""
+        ? parseSafeInt(body.campaignWeek, { min: 1, max: 520 })
+        : { ok: true as const, value: 0 };
+    if (!parsedCampaignWeek.ok) {
+      return NextResponse.json(
+        { error: "Tuần chiến dịch không hợp lệ." },
+        { status: 400 }
+      );
+    }
 
     const isAdhocEventTask =
       taskType === "OTHER" && !isMediaOrder && !isOutsideDepartment;
@@ -150,47 +226,62 @@ export async function POST(request: Request) {
       ? { isRushOrder: false, fallsOnWeekend: false, warningMessage: null }
       : evaluateOrderTiming(dueAt, isOutsideDepartment);
 
-    // Sinh mã code ngắn theo prefix dự án (vd: OAI-04, INP-04, LIV-04)
-    const prefix = getProjectCodePrefix(project.slug);
-    const countInProject = await prisma.task.count({ where: { projectId } });
-    const code = `${prefix}-${
-      isOutsideDepartment ? "EXT-" : ""
-    }${String(countInProject + 1).padStart(2, "0")}-${Math.floor(
-      10 + Math.random() * 89
-    )}`;
-
     const parsedAssigneeIds = parseAssigneeIdsFromBody(body) ?? [];
     const assigneeId = parsedAssigneeIds[0] ?? null;
 
+    const allowedInitialStatuses: TaskStatus[] =
+      user.role === "LEADER"
+        ? ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL", "APPROVED_FINAL"]
+        : ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL"];
     const initialStatus: TaskStatus =
-      body.status &&
-      ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL"].includes(
-        String(body.status)
-      )
+      body.status && allowedInitialStatuses.includes(String(body.status) as TaskStatus)
         ? (body.status as TaskStatus)
         : isOutsideDepartment && parsedAssigneeIds.length === 0
           ? "BRIEF_REVIEW"
           : "IN_PROGRESS";
+
+    const priority: TaskPriority =
+      body.priority && VALID_TASK_PRIORITIES.has(String(body.priority) as TaskPriority)
+        ? (String(body.priority) as TaskPriority)
+        : timing.isRushOrder
+          ? "URGENT"
+          : "NORMAL";
 
     const rawPlannedDate =
       typeof body.plannedDate === "string" ? body.plannedDate.trim() : "";
     const plannedDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPlannedDate)
       ? rawPlannedDate
       : null;
-    let parentTaskId: string | null = null;
-    if (body.parentTaskId) {
-      const parentCheck = await prisma.task.findFirst({
-        where: {
-          id: String(body.parentTaskId),
-          projectId,
-          deletedAt: null,
-        },
-        select: { id: true },
-      });
-      if (parentCheck) {
-        parentTaskId = parentCheck.id;
-      }
-    }
+
+    // Chạy song song 3 truy vấn độc lập trước khi insert để giảm độ trễ
+    const [countInProject, minSortAgg, parentCheck] = await Promise.all([
+      prisma.task.count({ where: { projectId } }),
+      prisma.task.aggregate({
+        where: { projectId, deletedAt: null },
+        _min: { sortOrder: true },
+      }),
+      body.parentTaskId
+        ? prisma.task.findFirst({
+            where: {
+              id: String(body.parentTaskId),
+              projectId,
+              deletedAt: null,
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    // Sinh mã code ngắn theo prefix dự án (vd: OAI-04, INP-04, LIV-04)
+    const prefix = getProjectCodePrefix(project.slug);
+    const code = `${prefix}-${
+      isOutsideDepartment ? "EXT-" : ""
+    }${String(countInProject + 1).padStart(2, "0")}-${Math.floor(
+      10 + Math.random() * 89
+    )}`;
+    const parentTaskId = parentCheck?.id ?? null;
+    const nextTopSortOrder = (minSortAgg._min.sortOrder ?? 0) - 1;
+
     const briefLinkUrl = body.briefLinkUrl ? String(body.briefLinkUrl).trim() : "";
     const validAssetKinds = new Set<AssetKind>([
       "BRIEF_REF",
@@ -222,12 +313,16 @@ export async function POST(request: Request) {
       explicitSortOrder?: number
     ) => {
       const cleanedUrl = rawUrl.trim();
-      if (!cleanedUrl || seenInitialUrls.has(cleanedUrl)) return;
+      if (!cleanedUrl) return;
       const isInline = isDataImageUri(cleanedUrl);
       if (isInline && cleanedUrl.length > 650_000) {
         return;
       }
-      seenInitialUrls.add(cleanedUrl);
+      const resolvedUrl = isInline
+        ? cleanedUrl
+        : normalizeSafeExternalHttpUrl(cleanedUrl);
+      if (!resolvedUrl || seenInitialUrls.has(resolvedUrl)) return;
+      seenInitialUrls.add(resolvedUrl);
       const nextVer = (kindCounters.get(kind) ?? 0) + 1;
       kindCounters.set(kind, nextVer);
       const sortOrder =
@@ -249,7 +344,7 @@ export async function POST(request: Request) {
               : kind === "PUBLISHED_LINK"
                 ? "Link bài đã đăng"
                 : "Brief & Tư liệu đính kèm"),
-        url: inlineId ? buildAssetImagePath(inlineId) : cleanedUrl,
+        url: inlineId ? buildAssetImagePath(inlineId) : resolvedUrl,
         ...(isInline ? { inlineData: cleanedUrl } : {}),
         version: nextVer,
         sortOrder,
@@ -285,30 +380,17 @@ export async function POST(request: Request) {
         body.briefLinkLabel ? String(body.briefLinkLabel) : undefined
       );
     }
-    const mediaDueAt = body.mediaDueAt ? new Date(body.mediaDueAt) : null;
     const productLink = body.productLink ? String(body.productLink).trim() : null;
     const postFormat = body.postFormat ? String(body.postFormat).trim() : null;
     const isAired = Boolean(body.isAired);
     const matrixIdeaId = body.matrixIdeaId ? String(body.matrixIdeaId).trim() : null;
-    const proposedBriefDueAt = body.proposedBriefDueAt
-      ? new Date(body.proposedBriefDueAt)
-      : dueAt;
-    const proposedPublishAt = body.proposedPublishAt
-      ? new Date(body.proposedPublishAt)
-      : scheduledPublishAt;
     const normalizedMediaBriefItems = body.mediaBriefItemsJson
       ? normalizeMediaBriefItems(body.mediaBriefItemsJson)
       : [];
     const effectiveQuantity =
       normalizedMediaBriefItems.length > 0
         ? normalizedMediaBriefItems.length
-        : Math.max(1, Number(body.quantity || 1));
-
-    const minSortAgg = await prisma.task.aggregate({
-      where: { projectId, deletedAt: null },
-      _min: { sortOrder: true },
-    });
-    const nextTopSortOrder = (minSortAgg._min.sortOrder ?? 0) - 1;
+        : parsedQuantity.value;
 
     const created = await prisma.task.create({
       data: {
@@ -328,7 +410,9 @@ export async function POST(request: Request) {
         taskType,
         status: initialStatus,
         submittedAt: initialStatus === "WAITING_APPROVAL" ? new Date() : null,
-        priority: ((body.priority as TaskPriority) || (timing.isRushOrder ? "URGENT" : "NORMAL")),
+        approvedAt: initialStatus === "APPROVED_FINAL" ? new Date() : null,
+        reviewerId: initialStatus === "APPROVED_FINAL" ? user.id : null,
+        priority,
         isMediaOrder,
         quantity: effectiveQuantity,
         isRushOrder: timing.isRushOrder,
@@ -338,7 +422,8 @@ export async function POST(request: Request) {
         externalContact: isOutsideDepartment ? externalContact : null,
         externalPublicNote: isOutsideDepartment ? externalPublicNote : null,
         contentPillar: body.contentPillar ? String(body.contentPillar) : null,
-        campaignWeek: body.campaignWeek ? Number(body.campaignWeek) : null,
+        campaignWeek:
+          parsedCampaignWeek.value > 0 ? parsedCampaignWeek.value : null,
         contentAngle: body.contentAngle ? String(body.contentAngle) : null,
         postFormat,
         mediaDueAt,
@@ -450,15 +535,14 @@ export async function POST(request: Request) {
         select: { id: true },
       });
       const isContentSubmit = initialStatus === "WAITING_APPROVAL";
-      const notifyUrl = body.notifyUrl
-        ? String(body.notifyUrl)
-        : isOutsideDepartment
-          ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
-          : isContentSubmit
-            ? buildTaskAppUrl(created.id, project.slug, {
-                tab: "CONTENT_CALENDAR",
-              })
-            : "/outputs?readiness=NEEDS_REVIEW";
+      const defaultNotifyUrl = isOutsideDepartment
+        ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
+        : isContentSubmit
+          ? buildTaskAppUrl(created.id, project.slug, {
+              tab: "CONTENT_CALENDAR",
+            })
+          : "/outputs?readiness=NEEDS_REVIEW";
+      const notifyUrl = sanitizeInternalPath(body.notifyUrl, defaultNotifyUrl);
       for (const leader of leaders) {
         if (leader.id === user.id) continue;
         await createNotification({

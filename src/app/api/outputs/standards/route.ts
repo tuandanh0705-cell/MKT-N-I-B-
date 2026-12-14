@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { normalizeSafeExternalHttpUrl } from "@/lib/workflow-server";
 import {
   getIncludeDefaultQcSetting,
   listAllQcStandardDocsForLeader,
@@ -11,15 +12,15 @@ import {
 } from "@/lib/qc-standard-docs";
 
 const MAX_BASE64_LENGTH = 5_200_000; // ~3.8 MB file limit
+const FILE_TOO_LARGE_ERROR =
+  "File đính kèm vượt quá 3.5 MB. Hãy nén nhẹ hơn hoặc dán trực tiếp nội dung văn bản.";
 
 function sanitizeBase64Payload(raw: unknown): string | null {
   const val = typeof raw === "string" ? raw.trim() : "";
   if (!val) return null;
   const cleaned = val.includes(",") ? val.split(",").pop() || "" : val;
   if (cleaned.length > MAX_BASE64_LENGTH) {
-    throw new Error(
-      "File đính kèm vượt quá 3.5 MB. Hãy nén nhẹ hơn hoặc dán trực tiếp nội dung văn bản."
-    );
+    throw new Error(FILE_TOO_LARGE_ERROR);
   }
   return cleaned;
 }
@@ -69,6 +70,7 @@ export async function POST(request: Request) {
     if (body.action === "SYNC_LINK" && body.id) {
       const existing = await prisma.qcStandardDoc.findUnique({
         where: { id: String(body.id) },
+        select: { id: true, sourceUrl: true },
       });
       if (!existing || !existing.sourceUrl) {
         return NextResponse.json(
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
         await prisma.qcStandardDoc.update({
           where: { id: existing.id },
           data: { contentText: synced.text, updatedById: user.id },
+          select: { id: true },
         });
       }
       const docs = await listAllQcStandardDocsForLeader();
@@ -106,10 +109,19 @@ export async function POST(request: Request) {
       typeof body.contentText === "string" && body.contentText.trim()
         ? body.contentText.trim()
         : null;
-    const sourceUrl =
+    const rawSourceUrl =
       typeof body.sourceUrl === "string" && body.sourceUrl.trim()
         ? body.sourceUrl.trim()
         : null;
+    const sourceUrl = rawSourceUrl
+      ? normalizeSafeExternalHttpUrl(rawSourceUrl)
+      : null;
+    if (rawSourceUrl && !sourceUrl) {
+      return NextResponse.json(
+        { error: "Đường dẫn tài liệu phải là URL http/https hợp lệ." },
+        { status: 400 }
+      );
+    }
     const fileName =
       typeof body.fileName === "string" && body.fileName.trim()
         ? body.fileName.trim()
@@ -156,16 +168,23 @@ export async function POST(request: Request) {
         isActive: body.isActive !== undefined ? Boolean(body.isActive) : true,
         updatedById: user.id,
       },
+      select: { id: true },
     });
 
     const docs = await listAllQcStandardDocsForLeader();
     return NextResponse.json({ docs, syncWarning }, { status: 201 });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Không thể lưu Tài liệu Tiêu chuẩn QC.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    console.error("Create QC standard error:", error);
+    const isValidation =
+      error instanceof Error && error.message === FILE_TOO_LARGE_ERROR;
+    return NextResponse.json(
+      {
+        error: isValidation
+          ? error.message
+          : "Không thể lưu Tài liệu Tiêu chuẩn QC.",
+      },
+      { status: isValidation ? 400 : 500 }
+    );
   }
 }
 
@@ -191,7 +210,10 @@ export async function PATCH(request: Request) {
       );
     }
 
-    const existing = await prisma.qcStandardDoc.findUnique({ where: { id } });
+    const existing = await prisma.qcStandardDoc.findUnique({
+      where: { id },
+      select: { id: true, sourceUrl: true },
+    });
     if (!existing) {
       return NextResponse.json(
         { error: "Không tìm thấy tài liệu tiêu chuẩn." },
@@ -225,10 +247,22 @@ export async function PATCH(request: Request) {
           : null;
     }
     if (body.sourceUrl !== undefined) {
-      updateData.sourceUrl =
+      const rawUrl =
         typeof body.sourceUrl === "string" && body.sourceUrl.trim()
           ? body.sourceUrl.trim()
           : null;
+      if (rawUrl) {
+        const safeUrl = normalizeSafeExternalHttpUrl(rawUrl);
+        if (!safeUrl) {
+          return NextResponse.json(
+            { error: "Đường dẫn tài liệu phải là URL http/https hợp lệ." },
+            { status: 400 }
+          );
+        }
+        updateData.sourceUrl = safeUrl;
+      } else {
+        updateData.sourceUrl = null;
+      }
     }
     if (body.fileName !== undefined) {
       updateData.fileName = body.fileName ? String(body.fileName) : null;
@@ -251,16 +285,23 @@ export async function PATCH(request: Request) {
     await prisma.qcStandardDoc.update({
       where: { id },
       data: updateData,
+      select: { id: true },
     });
 
     const docs = await listAllQcStandardDocsForLeader();
     return NextResponse.json({ docs, syncWarning });
   } catch (error) {
-    const message =
-      error instanceof Error
-        ? error.message
-        : "Không thể cập nhật Tài liệu Tiêu chuẩn QC.";
-    return NextResponse.json({ error: message }, { status: 400 });
+    console.error("Update QC standard error:", error);
+    const isValidation =
+      error instanceof Error && error.message === FILE_TOO_LARGE_ERROR;
+    return NextResponse.json(
+      {
+        error: isValidation
+          ? error.message
+          : "Không thể cập nhật Tài liệu Tiêu chuẩn QC.",
+      },
+      { status: isValidation ? 400 : 500 }
+    );
   }
 }
 
@@ -276,25 +317,33 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const { searchParams } = new URL(request.url);
-  let id = searchParams.get("id") || "";
-  if (!id) {
-    try {
-      const body = await request.json();
-      id = String(body.id ?? "").trim();
-    } catch {
-      // ignore empty body
+  try {
+    const { searchParams } = new URL(request.url);
+    let id = searchParams.get("id") || "";
+    if (!id) {
+      try {
+        const body = await request.json();
+        id = String(body.id ?? "").trim();
+      } catch {
+        // ignore empty body
+      }
     }
-  }
 
-  if (!id) {
+    if (!id) {
+      return NextResponse.json(
+        { error: "Thiếu mã tài liệu cần xóa." },
+        { status: 400 }
+      );
+    }
+
+    await prisma.qcStandardDoc.deleteMany({ where: { id } });
+    const docs = await listAllQcStandardDocsForLeader();
+    return NextResponse.json({ docs });
+  } catch (error) {
+    console.error("Delete QC standard error:", error);
     return NextResponse.json(
-      { error: "Thiếu mã tài liệu cần xóa." },
-      { status: 400 }
+      { error: "Không thể xóa Tài liệu Tiêu chuẩn QC." },
+      { status: 500 }
     );
   }
-
-  await prisma.qcStandardDoc.deleteMany({ where: { id } });
-  const docs = await listAllQcStandardDocsForLeader();
-  return NextResponse.json({ docs });
 }

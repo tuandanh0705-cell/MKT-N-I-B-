@@ -54,7 +54,7 @@ export default async function OutputsPage({
     rawReadiness as OutputReadinessFilter
   )
     ? (rawReadiness as OutputReadinessFilter)
-    : user.role === "LEADER"
+    : user.role === "LEADER" || data.stats.needsReviewCount > 0
       ? "NEEDS_REVIEW"
       : "ALL";
 

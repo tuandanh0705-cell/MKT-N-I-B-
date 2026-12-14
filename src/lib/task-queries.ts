@@ -84,6 +84,18 @@ export const TASK_CARD_INCLUDE = {
     },
   },
   reviewer: { select: { id: true, name: true } },
+  parentTask: {
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      status: true,
+      assigneeId: true,
+      requesterId: true,
+      assignees: { select: { userId: true } },
+      project: { select: { slug: true } },
+    },
+  },
   sourceTask: {
     select: {
       id: true,
@@ -127,6 +139,9 @@ export const TASK_DETAIL_INCLUDE = {
       code: true,
       title: true,
       status: true,
+      assigneeId: true,
+      requesterId: true,
+      assignees: { select: { userId: true } },
       caption: true,
       platform: true,
       postFormat: true,
@@ -198,6 +213,7 @@ export function sanitizeTaskAssets<
     assets?: Array<{ id: string; url: string }>;
     comments?: Array<{ id: string; attachmentUrl?: string | null }>;
     parentTask?: {
+      id?: string;
       assets?: Array<{ id: string; url: string }>;
     } | null;
   },
@@ -269,6 +285,7 @@ export function sanitizeTasksAssets<
     assets?: Array<{ id: string; url: string }>;
     comments?: Array<{ id: string; attachmentUrl?: string | null }>;
     parentTask?: {
+      id?: string;
       assets?: Array<{ id: string; url: string }>;
     } | null;
   },

@@ -132,6 +132,10 @@ export interface TaskItem {
   dueAt: string | Date | null;
   plannedDate?: string | null;
   submittedAt: string | Date | null;
+  requesterCheckedAt?: string | Date | null;
+  requesterCheckedById?: string | null;
+  requesterCheckedByName?: string | null;
+  requesterCheckNote?: string | null;
   approvedAt: string | Date | null;
   completedAt: string | Date | null;
   wasLate: boolean;
@@ -164,7 +168,10 @@ export interface TaskItem {
     id: string;
     code: string;
     title: string;
-    status: TaskStatus;
+    status?: TaskStatus;
+    assigneeId?: string | null;
+    requesterId?: string | null;
+    assignees?: Array<{ userId?: string; user?: { id: string } }>;
     caption?: string | null;
     platform?: string;
     postFormat?: string | null;

@@ -5,7 +5,6 @@ import { recordActivity } from "@/lib/activity";
 import {
   buildTaskVisibilityWhere,
   canAccessProject,
-  canAccessTask,
 } from "@/lib/permissions";
 import { TASK_CARD_INCLUDE, sanitizeTasksAssets } from "@/lib/task-queries";
 
@@ -139,32 +138,20 @@ export async function POST(request: Request) {
       );
     }
 
-    const accessibleIds: string[] = [];
-    for (const id of uniqueIds) {
-      if (await canAccessTask(user, id)) {
-        accessibleIds.push(id);
-      }
-    }
-
-    if (accessibleIds.length === 0) {
-      return NextResponse.json(
-        { error: "Bạn không có quyền thao tác với bài viết đã chọn." },
-        { status: 403 }
-      );
-    }
-
     const matchedTasks = await prisma.task.findMany({
       where: {
-        id: { in: accessibleIds },
-        deletedAt: null,
+        AND: [
+          { id: { in: uniqueIds }, deletedAt: null },
+          buildTaskVisibilityWhere(user),
+        ],
       },
       select: { id: true, code: true, title: true },
     });
 
     if (matchedTasks.length === 0) {
       return NextResponse.json(
-        { error: "Không tìm thấy bài viết hợp lệ." },
-        { status: 404 }
+        { error: "Bạn không có quyền thao tác hoặc không tìm thấy bài viết đã chọn." },
+        { status: 403 }
       );
     }
 

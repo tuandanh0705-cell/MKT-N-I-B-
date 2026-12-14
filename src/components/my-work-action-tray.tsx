@@ -369,7 +369,13 @@ interface MyWorkDelegatedTrackerProps {
   onOpenTask: (taskId: string, openChat?: boolean) => void;
 }
 
-type DelegatedFilter = "ACTIVE" | "ATTENTION" | "WAITING" | "DONE" | "ALL";
+type DelegatedFilter =
+  | "ROUND1_CHECK"
+  | "ACTIVE"
+  | "ATTENTION"
+  | "WAITING"
+  | "DONE"
+  | "ALL";
 
 export function MyWorkDelegatedTracker({
   tasks,
@@ -378,9 +384,13 @@ export function MyWorkDelegatedTracker({
   onRemindTask,
   onOpenTask,
 }: MyWorkDelegatedTrackerProps) {
-  const [filter, setFilter] = useState<DelegatedFilter>("ACTIVE");
+  const hasInitialRound1 = tasks.some((t) => t.status === "REQUESTER_REVIEW");
+  const [filter, setFilter] = useState<DelegatedFilter>(
+    hasInitialRound1 ? "ROUND1_CHECK" : "ACTIVE"
+  );
 
   const counts = useMemo(() => {
+    let round1Check = 0;
     let active = 0;
     let attention = 0;
     let waiting = 0;
@@ -390,6 +400,9 @@ export function MyWorkDelegatedTracker({
         done += 1;
       } else {
         active += 1;
+        if (t.status === "REQUESTER_REVIEW") {
+          round1Check += 1;
+        }
         if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
           waiting += 1;
         }
@@ -398,13 +411,14 @@ export function MyWorkDelegatedTracker({
         }
       }
     }
-    return { active, attention, waiting, done, all: tasks.length };
+    return { round1Check, active, attention, waiting, done, all: tasks.length };
   }, [tasks]);
 
   const filtered = useMemo(() => {
     return tasks
       .filter((t) => {
         const done = isCompletedTaskStatus(t.status);
+        if (filter === "ROUND1_CHECK") return t.status === "REQUESTER_REVIEW";
         if (filter === "ACTIVE") return !done;
         if (filter === "ATTENTION") {
           return !done && (t.status === "REVISION_NEEDED" || isTaskOverdue(t));
@@ -416,6 +430,9 @@ export function MyWorkDelegatedTracker({
         return true;
       })
       .sort((a, b) => {
+        const aRound1 = a.status === "REQUESTER_REVIEW" ? 0 : 1;
+        const bRound1 = b.status === "REQUESTER_REVIEW" ? 0 : 1;
+        if (aRound1 !== bRound1) return aRound1 - bRound1;
         const aDone = isCompletedTaskStatus(a.status) ? 1 : 0;
         const bDone = isCompletedTaskStatus(b.status) ? 1 : 0;
         if (aDone !== bDone) return aDone - bDone;
@@ -431,6 +448,7 @@ export function MyWorkDelegatedTracker({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
+              ["ROUND1_CHECK", `👀 Chờ tôi check (${counts.round1Check})`],
               ["ACTIVE", `Đang theo dõi (${counts.active})`],
               ["ATTENTION", `Cần sửa / Quá hạn (${counts.attention})`],
               ["WAITING", `Chờ Leader duyệt (${counts.waiting})`],
@@ -444,8 +462,12 @@ export function MyWorkDelegatedTracker({
               onClick={() => setFilter(key)}
               className={`rounded-full px-3 py-1 text-xs font-bold border transition cursor-pointer ${
                 filter === key
-                  ? "bg-blue-600 text-white shadow-sm border-blue-600"
-                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+                  ? key === "ROUND1_CHECK"
+                    ? "bg-cyan-600 text-white shadow-sm border-cyan-600"
+                    : "bg-blue-600 text-white shadow-sm border-blue-600"
+                  : key === "ROUND1_CHECK" && counts.round1Check > 0
+                    ? "bg-cyan-50 text-cyan-900 border-cyan-300 hover:bg-cyan-100"
+                    : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
               }`}
             >
               {label}
@@ -471,7 +493,11 @@ export function MyWorkDelegatedTracker({
               <div
                 key={t.id}
                 className={`p-3.5 flex flex-wrap items-center justify-between gap-3 hover:bg-amber-50/30 transition ${
-                  overdue ? "bg-rose-50/25" : ""
+                  t.status === "REQUESTER_REVIEW"
+                    ? "bg-cyan-50/45"
+                    : overdue
+                      ? "bg-rose-50/25"
+                      : ""
                 }`}
               >
                 <div className="min-w-0 flex-1 space-y-1.5">
@@ -541,6 +567,17 @@ export function MyWorkDelegatedTracker({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  {t.status === "REQUESTER_REVIEW" && (
+                    <button
+                      type="button"
+                      data-testid={`delegated-round1-check-${t.code}`}
+                      onClick={() => onOpenTask(t.id)}
+                      className="rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                    >
+                      👀 Check vòng 1
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => onOpenTask(t.id, true)}

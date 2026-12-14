@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import { ShieldCheck, Lock, Mail, ArrowRight, Anchor } from "lucide-react";
 import {
   LogPose3DIcon,
@@ -8,7 +9,12 @@ import {
   StrawHatLogo,
   SunnyShipIllustration,
 } from "@/components/pirate-art";
-import { Pirate3DSoloStage } from "@/components/pirate-3d-stage";
+
+const Pirate3DSoloStage = dynamic(
+  () =>
+    import("@/components/pirate-3d-stage").then((m) => m.Pirate3DSoloStage),
+  { ssr: false }
+);
 
 const DEMO_ACCOUNTS = [
   {

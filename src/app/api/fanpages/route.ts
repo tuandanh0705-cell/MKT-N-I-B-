@@ -7,10 +7,34 @@ import {
 } from "@/lib/permissions";
 import { getOrCreateAppSecret } from "@/lib/webpush";
 import { getVnMonthKey, getVnWeekBounds } from "@/lib/dates";
+import {
+  isSafePublicOutboundUrl,
+  normalizeSafeExternalHttpUrl,
+} from "@/lib/workflow-server";
+
+let starterFanpagesEnsured = false;
+
+function normalizeFacebookPageUrl(raw: string): string | null {
+  const normalized = normalizeSafeExternalHttpUrl(raw);
+  if (!normalized) return null;
+  if (
+    !isSafePublicOutboundUrl(normalized, {
+      allowedDomains: ["facebook.com", "fb.com"],
+      requireHttps: true,
+    })
+  ) {
+    return null;
+  }
+  return normalized;
+}
 
 async function ensureStarterFanpages(leaderId: string) {
+  if (starterFanpagesEnsured) return;
   const count = await prisma.fanpageChannel.count();
-  if (count > 0) return;
+  if (count > 0) {
+    starterFanpagesEnsured = true;
+    return;
+  }
 
   const projects = await prisma.project.findMany({
     where: { isActive: true },
@@ -78,10 +102,11 @@ async function ensureStarterFanpages(leaderId: string) {
         topPostTitle: "Bài mẫu giới thiệu giải pháp nổi bật tuần này",
         source: "MANUAL",
         syncedById: leaderId,
-        notes: "Dữ liệu khởi tạo ban đầu",
+      notes: "Dữ liệu khởi tạo ban đầu",
       },
     });
   }
+  starterFanpagesEnsured = true;
 }
 
 export async function GET() {
@@ -154,6 +179,16 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    const safePageUrl = normalizeFacebookPageUrl(pageUrl);
+    if (!safePageUrl) {
+      return NextResponse.json(
+        {
+          error:
+            "Link Fanpage phải là URL https hợp lệ của facebook.com hoặc fb.com.",
+        },
+        { status: 400 }
+      );
+    }
 
     if (projectId) {
       const allowed = await canAccessProject(user, projectId);
@@ -171,7 +206,7 @@ export async function POST(request: Request) {
         pageId: body.pageId
           ? String(body.pageId).trim().replace(/^["']+|["']+$/g, "")
           : null,
-        pageUrl,
+        pageUrl: safePageUrl,
         accessToken: body.accessToken
           ? String(body.accessToken).trim().replace(/^["']+|["']+$/g, "")
           : null,
@@ -235,6 +270,26 @@ export async function PATCH(request: Request) {
       if (!allowed && user.role !== "LEADER") {
         return NextResponse.json({ error: "Không có quyền sửa." }, { status: 403 });
       }
+    } else if (user.role !== "LEADER" && existing.managedById !== user.id) {
+      return NextResponse.json(
+        { error: "Chỉ Leader hoặc người phụ trách mới được sửa Fanpage chung." },
+        { status: 403 }
+      );
+    }
+
+    let nextPageUrl: string | undefined;
+    if (body.pageUrl !== undefined && String(body.pageUrl).trim()) {
+      const safeUrl = normalizeFacebookPageUrl(String(body.pageUrl));
+      if (!safeUrl) {
+        return NextResponse.json(
+          {
+            error:
+              "Link Fanpage phải là URL https hợp lệ của facebook.com hoặc fb.com.",
+          },
+          { status: 400 }
+        );
+      }
+      nextPageUrl = safeUrl;
     }
 
     const updated = await prisma.fanpageChannel.update({
@@ -247,7 +302,7 @@ export async function PATCH(request: Request) {
               ? String(body.pageId).trim().replace(/^["']+|["']+$/g, "")
               : null
             : undefined,
-        pageUrl: body.pageUrl ? String(body.pageUrl).trim() : undefined,
+        pageUrl: nextPageUrl,
         accessToken:
           body.accessToken !== undefined
             ? body.accessToken
@@ -312,6 +367,21 @@ export async function DELETE(request: Request) {
     );
   }
 
-  await prisma.fanpageChannel.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  try {
+    await prisma.fanpageChannel.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json(
+        { error: "Fanpage không tồn tại hoặc đã bị xóa." },
+        { status: 404 }
+      );
+    }
+    console.error("Delete fanpage error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa Fanpage." },
+      { status: 500 }
+    );
+  }
 }

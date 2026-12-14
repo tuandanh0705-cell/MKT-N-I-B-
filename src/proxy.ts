@@ -23,8 +23,9 @@ export async function proxy(request: NextRequest) {
     pathname.startsWith("/_next") ||
     pathname.startsWith("/favicon") ||
     pathname.startsWith("/avatars/") ||
-    /\.(?:svg|png|jpg|jpeg|gif|webp|ico|js)$/i.test(pathname) && pathname === "/sw.js" ||
-    /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/i.test(pathname) ||
+    pathname === "/sw.js" ||
+    (!pathname.startsWith("/api/") &&
+      /\.(?:svg|png|jpg|jpeg|gif|webp|ico)$/i.test(pathname)) ||
     PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(p + "/"))
   ) {
     // Không tự redirect mù từ /login khi chỉ kiểm tra chữ ký JWT (tránh vòng lặp 307 nếu user đã bị xóa/đổi DB)

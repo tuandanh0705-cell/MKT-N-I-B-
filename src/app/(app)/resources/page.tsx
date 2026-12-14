@@ -6,48 +6,19 @@ import { isMediaProductionUser } from "@/lib/constants";
 import { getVnDateString } from "@/lib/dates";
 import { ResourcesHubView } from "@/components/resources-hub-view";
 
-export default async function ResourcesPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ projectId?: string; tab?: string }>;
-}) {
-  const user = await getCurrentUser();
-  if (!user) redirect("/login");
+let starterResourcesPageSeeded = false;
 
-  const { projectId, tab } = await searchParams;
-
-  const canSeeAllProjectResources =
-    user.role === "LEADER" ||
-    isMediaProductionUser(user.role, user.departmentScope);
-
-  const [projects, count, eqCount, teamMembers] = await Promise.all([
-    prisma.project.findMany({
-      where: canSeeAllProjectResources
-        ? { isActive: true }
-        : buildProjectVisibilityWhere(user),
-      orderBy: { createdAt: "asc" },
-      select: {
-        id: true,
-        slug: true,
-        name: true,
-        color: true,
-        masterResourceUrl: true,
-        masterResourceNote: true,
-      },
-    }),
+async function ensureStarterResourcesAndEquipment(
+  userId: string,
+  firstProject?: { id: string; name: string }
+) {
+  if (starterResourcesPageSeeded) return;
+  const [count, eqCount] = await Promise.all([
     prisma.workspaceResource.count(),
     prisma.equipmentItem.count(),
-    prisma.user.findMany({
-      where: { isActive: true },
-      orderBy: [{ role: "asc" }, { name: "asc" }],
-      select: { id: true, name: true },
-    }),
   ]);
-
-  const visibleProjectIds = projects.map((p) => p.id);
-
   await Promise.all([
-    count === 0 && projects[0]
+    count === 0 && firstProject
       ? prisma.workspaceResource.createMany({
           data: [
             {
@@ -59,7 +30,7 @@ export default async function ResourcesPage({
               description:
                 "File AI, PNG tách nền logo Meta Ecom dùng cho mọi ấn phẩm.",
               tags: "logo,png,watermark",
-              updatedById: user.id,
+              updatedById: userId,
             },
             {
               scope: "GLOBAL",
@@ -70,28 +41,28 @@ export default async function ResourcesPage({
               description:
                 "Quy chuẩn font chữ, bảng màu, khung safe-zone TikTok/Reels/FB.",
               tags: "guideline,font,canva",
-              updatedById: user.id,
+              updatedById: userId,
             },
             {
               scope: "PROJECT",
-              projectId: projects[0].id,
+              projectId: firstProject.id,
               category: "PHOTO_FOLDER",
-              title: `Kho Ảnh Studio & Sản Phẩm — ${projects[0].name}`,
+              title: `Kho Ảnh Studio & Sản Phẩm — ${firstProject.name}`,
               url: "https://drive.google.com",
               description: "Thư mục tổng hợp ảnh chụp gốc & ảnh cắt nền dự án.",
               tags: "anh,studio,drive",
-              updatedById: user.id,
+              updatedById: userId,
             },
             {
               scope: "PROJECT",
-              projectId: projects[0].id,
+              projectId: firstProject.id,
               category: "FINISHED_MEDIA",
-              title: `Thư Mục Thành Phẩm Final — ${projects[0].name}`,
+              title: `Thư Mục Thành Phẩm Final — ${firstProject.name}`,
               url: "https://drive.google.com",
               description:
                 "Nơi lưu các video/ảnh đã được Leader duyệt Final để đăng.",
               tags: "final,media",
-              updatedById: user.id,
+              updatedById: userId,
             },
           ],
         })
@@ -134,6 +105,47 @@ export default async function ResourcesPage({
         })
       : Promise.resolve(),
   ]);
+  starterResourcesPageSeeded = true;
+}
+
+export default async function ResourcesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ projectId?: string; tab?: string }>;
+}) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
+  const { projectId, tab } = await searchParams;
+
+  const canSeeAllProjectResources =
+    user.role === "LEADER" ||
+    isMediaProductionUser(user.role, user.departmentScope);
+
+  const [projects, teamMembers] = await Promise.all([
+    prisma.project.findMany({
+      where: canSeeAllProjectResources
+        ? { isActive: true }
+        : buildProjectVisibilityWhere(user),
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        slug: true,
+        name: true,
+        color: true,
+        masterResourceUrl: true,
+        masterResourceNote: true,
+      },
+    }),
+    prisma.user.findMany({
+      where: { isActive: true },
+      orderBy: [{ role: "asc" }, { name: "asc" }],
+      select: { id: true, name: true },
+    }),
+  ]);
+
+  const visibleProjectIds = projects.map((p) => p.id);
+  await ensureStarterResourcesAndEquipment(user.id, projects[0]);
 
   const [resources, equipment, bookings] = await Promise.all([
     prisma.workspaceResource.findMany({

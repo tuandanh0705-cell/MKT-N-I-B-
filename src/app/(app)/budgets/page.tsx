@@ -22,6 +22,7 @@ export default async function BudgetsPage() {
               ],
             },
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 200,
       include: {
         project: { select: { id: true, name: true, slug: true, color: true } },
         requester: { select: { id: true, name: true, avatarColor: true, pirateCharacter: true } },

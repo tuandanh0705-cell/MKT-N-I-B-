@@ -3,9 +3,15 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_MOTIVATIONAL_QUOTES } from "@/lib/tone";
 
+let defaultQuotesEnsured = false;
+
 async function ensureDefaultQuotes() {
+  if (defaultQuotesEnsured) return;
   const count = await prisma.motivationalQuote.count();
-  if (count > 0) return;
+  if (count > 0) {
+    defaultQuotesEnsured = true;
+    return;
+  }
   await prisma.motivationalQuote.createMany({
     data: DEFAULT_MOTIVATIONAL_QUOTES.map((q, idx) => ({
       content: q.content,
@@ -14,6 +20,7 @@ async function ensureDefaultQuotes() {
       isPinned: idx === 0,
     })),
   });
+  defaultQuotesEnsured = true;
 }
 
 export async function GET() {
@@ -149,6 +156,21 @@ export async function DELETE(request: Request) {
     );
   }
 
-  await prisma.motivationalQuote.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  try {
+    await prisma.motivationalQuote.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json(
+        { error: "Quote không tồn tại hoặc đã bị xóa." },
+        { status: 404 }
+      );
+    }
+    console.error("Delete quote error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa quote." },
+      { status: 500 }
+    );
+  }
 }

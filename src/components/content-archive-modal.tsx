@@ -313,6 +313,7 @@ export function ContentArchiveModal({
               <option value="AIRED">Đã Air / Đăng</option>
               <option value="APPROVED_FINAL">Đã duyệt Final</option>
               <option value="WAITING_APPROVAL">Chờ Leader duyệt</option>
+              <option value="REQUESTER_REVIEW">Chờ Order check</option>
               <option value="IN_PROGRESS">Đang viết</option>
               <option value="DRAFT">Nháp</option>
             </select>

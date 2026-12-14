@@ -709,6 +709,8 @@ export function ChatWorkspace({
       const visibleRoomId = isViewingRoom ? currentId : null;
       pollTickRef.current += 1;
       let hasNewIncoming = false;
+      let hasReminderIncoming = false;
+      const syncReactionsNow = forceRooms || pollTickRef.current % 3 === 0;
 
       try {
         if (visibleRoomId) {
@@ -717,7 +719,7 @@ export function ChatWorkspace({
           const url = lastConfirmed
             ? `/api/chat/rooms/${visibleRoomId}/messages?after=${encodeURIComponent(
                 lastConfirmed.createdAt
-              )}`
+              )}&includeReactions=${syncReactionsNow ? "1" : "0"}`
             : `/api/chat/rooms/${visibleRoomId}/messages`;
 
           const msgRes = await fetch(url);
@@ -729,7 +731,13 @@ export function ChatWorkspace({
               const reactionsMap = (mData.reactionsByMessageId ?? null) as
                 | Record<string, ChatMessageReactionSummary[]>
                 | null;
-              if (incoming.length > 0) hasNewIncoming = true;
+              if (incoming.length > 0) {
+                hasNewIncoming = true;
+                hasReminderIncoming = incoming.some(
+                  (m) =>
+                    m.content.includes("Nhắc hẹn") || m.content.includes("⏰")
+                );
+              }
 
               const changed = updateRoomMessages(visibleRoomId, (prev) => {
                 let dirty = false;
@@ -809,9 +817,10 @@ export function ChatWorkspace({
         // Chỉ refresh danh sách phòng mỗi 3 nhịp, khi có tin mới, hoặc khi vừa quay lại tab
         if (forceRooms || hasNewIncoming || pollTickRef.current % 3 === 0) {
           await refreshRoomsList(visibleRoomId);
-          if (currentId) {
-            void fetchRoomReminders(currentId);
-          }
+        }
+        // Chỉ tải lại Nhắc hẹn khi có tin nhắc hẹn mới hoặc khi chuyển phòng/mở modal (tránh bắn /reminders liên tục)
+        if (currentId && hasReminderIncoming) {
+          void fetchRoomReminders(currentId);
         }
       } catch {
         // Bỏ qua lỗi mạng thoáng qua khi polling
@@ -835,9 +844,9 @@ export function ChatWorkspace({
       const idleMs = Date.now() - lastActivityAt;
       if (idleMs >= CHAT_IDLE_STOP_MS) return;
 
-      // Adaptive polling: 2.5s khi đang nhắn -> 6s sau 20s -> 15s sau 2 phút
+      // Adaptive polling: 4s khi đang nhắn -> 10s sau 25s -> 25s sau 2 phút (giảm ~40% số truy vấn DB)
       const delay =
-        idleMs < 20_000 ? 2500 : idleMs < 120_000 ? 6000 : 15_000;
+        idleMs < 25_000 ? 4000 : idleMs < 120_000 ? 10_000 : 25_000;
       timeoutId = setTimeout(async () => {
         await poll(false);
         scheduleNext();
@@ -863,7 +872,7 @@ export function ChatWorkspace({
       void poll(true).finally(() => scheduleNext());
     };
 
-    const onUserInteraction = () => {
+    const onTypingActivity = () => {
       const now = Date.now();
       const wasPaused = timeoutId === null && document.visibilityState === "visible";
       lastActivityAt = now;
@@ -872,19 +881,27 @@ export function ChatWorkspace({
       }
     };
 
+    const onPointerWake = () => {
+      const wasPaused = timeoutId === null && document.visibilityState === "visible";
+      if (wasPaused) {
+        lastActivityAt = Date.now();
+        void poll(false).finally(() => scheduleNext());
+      }
+    };
+
     scheduleNext();
     window.addEventListener("focus", onFocusOrVisible);
     document.addEventListener("visibilitychange", onFocusOrVisible);
-    window.addEventListener("keydown", onUserInteraction, { passive: true });
-    window.addEventListener("pointerdown", onUserInteraction, { passive: true });
+    window.addEventListener("keydown", onTypingActivity, { passive: true });
+    window.addEventListener("pointerdown", onPointerWake, { passive: true });
 
     return () => {
       active = false;
       if (timeoutId) clearTimeout(timeoutId);
       window.removeEventListener("focus", onFocusOrVisible);
       document.removeEventListener("visibilitychange", onFocusOrVisible);
-      window.removeEventListener("keydown", onUserInteraction);
-      window.removeEventListener("pointerdown", onUserInteraction);
+      window.removeEventListener("keydown", onTypingActivity);
+      window.removeEventListener("pointerdown", onPointerWake);
     };
   }, [
     broadcastTotalUnread,

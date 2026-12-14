@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { buildProjectVisibilityWhere, canAccessProject } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
 import { formatVnd, parseVnDateTimeLocalToIso } from "@/lib/dates";
+import { parseSafeInt } from "@/lib/workflow-server";
 import type { BudgetCategory, BudgetStatus } from "@/generated/prisma/client";
 
 export async function GET() {
@@ -23,6 +24,7 @@ export async function GET() {
             ],
           },
     orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+    take: 200,
     include: {
       project: { select: { id: true, name: true, slug: true, color: true } },
       requester: { select: { id: true, name: true, avatarColor: true, pirateCharacter: true } },
@@ -43,14 +45,15 @@ export async function POST(request: Request) {
     const body = await request.json();
     const projectId = String(body.projectId ?? "");
     const title = String(body.title ?? "").trim();
-    const amount = Math.max(0, Math.round(Number(body.amount || 0)));
+    const parsedAmount = parseSafeInt(body.amount, { min: 1 });
 
-    if (!projectId || !title || amount <= 0) {
+    if (!projectId || !title || !parsedAmount.ok) {
       return NextResponse.json(
-        { error: "Vui lòng chọn dự án, nhập hạng mục chi và số tiền > 0." },
+        { error: "Vui lòng chọn dự án, nhập hạng mục chi và số tiền hợp lệ (> 0)." },
         { status: 400 }
       );
     }
+    const amount = parsedAmount.value;
 
     const allowed = await canAccessProject(user, projectId);
     if (!allowed) {

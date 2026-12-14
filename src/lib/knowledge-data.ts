@@ -26,10 +26,16 @@ export const KNOWLEDGE_COURSE_INCLUDE = {
   },
 };
 
+let starterKnowledgeCoursesEnsured = false;
+
 /** Tạo 3 khóa học nền tảng mẫu khi DB chưa có dữ liệu kiến thức nào. */
 async function ensureStarterKnowledgeCourses(fallbackAuthorId: string) {
+  if (starterKnowledgeCoursesEnsured) return;
   const existingCount = await prisma.knowledgeCourse.count();
-  if (existingCount > 0) return;
+  if (existingCount > 0) {
+    starterKnowledgeCoursesEnsured = true;
+    return;
+  }
 
   const leader = await prisma.user.findFirst({
     where: { role: "LEADER", isActive: true },
@@ -158,7 +164,7 @@ export async function getKnowledgeWorkspaceData(user: AuthUser) {
   await ensureStarterKnowledgeCourses(user.id);
   const isLeader = user.role === "LEADER";
 
-  const [courses, myProgresses, projects, teamMembers, teamProgresses] =
+  const [courses, myProgressesRaw, projects, teamMembers, teamProgresses] =
     await Promise.all([
       prisma.knowledgeCourse.findMany({
         orderBy: [
@@ -168,10 +174,12 @@ export async function getKnowledgeWorkspaceData(user: AuthUser) {
         ],
         include: KNOWLEDGE_COURSE_INCLUDE,
       }),
-      prisma.knowledgeLessonProgress.findMany({
-        where: { userId: user.id },
-        orderBy: { updatedAt: "desc" },
-      }),
+      isLeader
+        ? Promise.resolve([])
+        : prisma.knowledgeLessonProgress.findMany({
+            where: { userId: user.id },
+            orderBy: { updatedAt: "desc" },
+          }),
       prisma.project.findMany({
         where: buildProjectVisibilityWhere(user),
         orderBy: { createdAt: "asc" },
@@ -197,6 +205,10 @@ export async function getKnowledgeWorkspaceData(user: AuthUser) {
           })
         : Promise.resolve([]),
     ]);
+
+  const myProgresses = isLeader
+    ? teamProgresses.filter((p) => p.userId === user.id)
+    : myProgressesRaw;
 
   return {
     courses: courses as unknown as KnowledgeCourseItem[],

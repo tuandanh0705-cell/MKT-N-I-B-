@@ -275,7 +275,10 @@ function getTaskContributionCounts(task: {
   if (COMPLETED_DAILY_STATUSES.has(task.status)) {
     return { planned: qty, submitted: 0, done: qty };
   }
-  if (task.status === "WAITING_APPROVAL") {
+  if (
+    task.status === "WAITING_APPROVAL" ||
+    task.status === "REQUESTER_REVIEW"
+  ) {
     return { planned: qty, submitted: qty, done: 0 };
   }
   const subtasks = normalizeSubtasks(task.subtasksJson);

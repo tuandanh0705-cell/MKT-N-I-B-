@@ -238,8 +238,11 @@ function OutputInspectorInner({
     }
   }
 
-  const activePreview =
-    analyzed.imagePreviews[selectedPreviewIdx] ?? analyzed.imagePreviews[0] ?? null;
+  const safePreviewIdx =
+    analyzed.imagePreviews.length > 0
+      ? Math.min(selectedPreviewIdx, analyzed.imagePreviews.length - 1)
+      : 0;
+  const activePreview = analyzed.imagePreviews[safePreviewIdx] ?? null;
 
   async function handleSyncPreviewLayout(nextLayout: string) {
     try {
@@ -569,21 +572,6 @@ function OutputInspectorInner({
                           </button>
                         </>
                       )}
-                      {!editingContent && (
-                        <button
-                          type="button"
-                          data-testid="inspector-edit-content-btn"
-                          onClick={() => {
-                            setDraftTitle(task.title);
-                            setDraftCaption(task.caption || "");
-                            setEditingContent(true);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-bold text-blue-700 cursor-pointer"
-                        >
-                          <PenLine className="w-3.5 h-3.5" />
-                          Sửa nội dung
-                        </button>
-                      )}
                     </div>
                   </div>
 
@@ -795,11 +783,11 @@ function OutputInspectorInner({
                     <div
                       role="button"
                       tabIndex={0}
-                      onClick={() => setMediaLightboxIdx(selectedPreviewIdx)}
+                      onClick={() => setMediaLightboxIdx(safePreviewIdx)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          setMediaLightboxIdx(selectedPreviewIdx);
+                          setMediaLightboxIdx(safePreviewIdx);
                         }
                       }}
                       title="Bấm để phóng to xem ảnh giữa màn hình"
@@ -833,7 +821,7 @@ function OutputInspectorInner({
                       {isInlineUploadedMedia(activePreview.asset.url) ? (
                         <button
                           type="button"
-                          onClick={() => setMediaLightboxIdx(selectedPreviewIdx)}
+                          onClick={() => setMediaLightboxIdx(safePreviewIdx)}
                           className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline cursor-pointer"
                         >
                           <ZoomIn className="w-3.5 h-3.5" />
@@ -860,7 +848,7 @@ function OutputInspectorInner({
                             type="button"
                             onClick={() => setSelectedPreviewIdx(idx)}
                             className={`relative w-16 h-16 rounded-xl overflow-hidden border-2 shrink-0 cursor-pointer ${
-                              idx === selectedPreviewIdx
+                              idx === safePreviewIdx
                                 ? "border-amber-500 ring-2 ring-amber-200"
                                 : "border-slate-200 opacity-80 hover:opacity-100"
                             }`}

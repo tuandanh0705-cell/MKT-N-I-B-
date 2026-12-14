@@ -13,6 +13,12 @@ import {
 import { useToast } from "@/components/toast-provider";
 import type { MotivationalQuoteItem } from "@/types/crm";
 
+const QUOTES_CACHE_TTL_MS = 5 * 60_000;
+let cachedQuotesEntry: {
+  fetchedAt: number;
+  quotes: MotivationalQuoteItem[];
+} | null = null;
+
 export function MotivationalQuoteWidget({
   toneMode = "PIRATE",
   compact = false,
@@ -21,7 +27,9 @@ export function MotivationalQuoteWidget({
   compact?: boolean;
 }) {
   const { showToast } = useToast();
-  const [quotes, setQuotes] = useState<MotivationalQuoteItem[]>([]);
+  const [quotes, setQuotes] = useState<MotivationalQuoteItem[]>(
+    () => cachedQuotesEntry?.quotes ?? []
+  );
   const [idx, setIdx] = useState(0);
   const [adding, setAdding] = useState(false);
   const [newContent, setNewContent] = useState("");
@@ -29,12 +37,24 @@ export function MotivationalQuoteWidget({
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    if (
+      cachedQuotesEntry &&
+      Date.now() - cachedQuotesEntry.fetchedAt < QUOTES_CACHE_TTL_MS
+    ) {
+      return;
+    }
+    let active = true;
     fetch("/api/quotes")
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (data?.quotes) setQuotes(data.quotes);
+        if (!active || !data?.quotes) return;
+        cachedQuotesEntry = { fetchedAt: Date.now(), quotes: data.quotes };
+        setQuotes(data.quotes);
       })
       .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const current = quotes[idx] || null;
@@ -53,12 +73,14 @@ export function MotivationalQuoteWidget({
     });
     const data = await res.json();
     if (res.ok && data.quote) {
-      setQuotes((prev) =>
-        prev.map((q) => {
+      setQuotes((prev) => {
+        const next = prev.map((q) => {
           if (q.id === data.quote.id) return data.quote;
           return action === "PIN" ? { ...q, isPinned: false } : q;
-        })
-      );
+        });
+        cachedQuotesEntry = { fetchedAt: Date.now(), quotes: next };
+        return next;
+      });
       if (action === "PIN") {
         setIdx(0);
         showToast("Đã ghim câu quote này cho cả team cùng xem!");
@@ -83,10 +105,14 @@ export function MotivationalQuoteWidget({
       });
       const data = await res.json();
       if (res.ok && data.quote) {
-        setQuotes((prev) => [
-          data.quote,
-          ...prev.map((q) => ({ ...q, isPinned: false })),
-        ]);
+        setQuotes((prev) => {
+          const next = [
+            data.quote,
+            ...prev.map((q) => ({ ...q, isPinned: false })),
+          ];
+          cachedQuotesEntry = { fetchedAt: Date.now(), quotes: next };
+          return next;
+        });
         setIdx(0);
         setNewContent("");
         setNewAuthor("");

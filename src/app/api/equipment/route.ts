@@ -7,9 +7,15 @@ import type {
   EquipmentCondition,
 } from "@/generated/prisma/client";
 
+let defaultEquipmentEnsured = false;
+
 async function ensureDefaultEquipment() {
+  if (defaultEquipmentEnsured) return;
   const count = await prisma.equipmentItem.count();
-  if (count > 0) return;
+  if (count > 0) {
+    defaultEquipmentEnsured = true;
+    return;
+  }
 
   await prisma.equipmentItem.createMany({
     data: [
@@ -45,6 +51,7 @@ async function ensureDefaultEquipment() {
       },
     ],
   });
+  defaultEquipmentEnsured = true;
 }
 
 export async function GET() {
@@ -83,6 +90,15 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
+  }
+  if (
+    user.role !== "LEADER" &&
+    !isMediaProductionUser(user.role, user.departmentScope)
+  ) {
+    return NextResponse.json(
+      { error: "Chỉ Leader hoặc đội ngũ Media mới có quyền thêm thiết bị vào kho." },
+      { status: 403 }
+    );
   }
 
   try {
@@ -194,6 +210,21 @@ export async function DELETE(request: Request) {
   if (!id) {
     return NextResponse.json({ error: "Thiếu id thiết bị." }, { status: 400 });
   }
-  await prisma.equipmentItem.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  try {
+    await prisma.equipmentItem.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json(
+        { error: "Thiết bị không tồn tại hoặc đã bị xóa." },
+        { status: 404 }
+      );
+    }
+    console.error("Delete equipment error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa thiết bị." },
+      { status: 500 }
+    );
+  }
 }

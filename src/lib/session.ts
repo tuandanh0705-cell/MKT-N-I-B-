@@ -10,8 +10,17 @@ export interface SessionPayload {
 }
 
 function getJwtSecret(): Uint8Array {
-  const raw =
-    process.env.AUTH_SECRET || "meta-ecom-dev-fallback-secret-key-min-32-chars";
+  const raw = process.env.AUTH_SECRET?.trim();
+  if (!raw || raw.length < 32) {
+    if (process.env.VERCEL_ENV === "production") {
+      throw new Error(
+        "AUTH_SECRET must be configured (>= 32 chars) in production."
+      );
+    }
+    return new TextEncoder().encode(
+      "meta-ecom-dev-fallback-secret-key-min-32-chars"
+    );
+  }
   return new TextEncoder().encode(raw);
 }
 

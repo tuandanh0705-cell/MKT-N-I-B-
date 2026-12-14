@@ -29,6 +29,12 @@ export const TASK_STATUS_META: Record<
     colorClass: "bg-sky-50 text-sky-800 border-sky-200",
     order: 3,
   },
+  REQUESTER_REVIEW: {
+    label: "👁️ Chờ người Order check",
+    shortLabel: "Chờ Order check",
+    colorClass: "bg-cyan-50 text-cyan-800 border-cyan-200",
+    order: 3.5,
+  },
   WAITING_APPROVAL: {
     label: "👀 Chờ Thuyền trưởng",
     shortLabel: "Chờ duyệt",

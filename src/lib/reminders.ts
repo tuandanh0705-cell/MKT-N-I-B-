@@ -4,6 +4,7 @@ import { sendWebPushToUser } from "@/lib/webpush";
 import { ensureDailyBirthdayCelebrations } from "@/lib/birthdays";
 import { dispatchDueChatReminders } from "@/lib/chat";
 import { getVnClock, getVnDayBounds, formatVnDateTime } from "@/lib/dates";
+import { getRound1ReviewerIds } from "@/lib/workflow";
 
 export type ReminderSlot =
   | "MORNING_CHECKIN"
@@ -57,43 +58,53 @@ export async function runScheduledReminder(
   let emailsSent = 0;
   const details: string[] = [];
 
-  const members = await prisma.user.findMany({
-    where: { isActive: true, role: "MEMBER" },
-    select: { id: true, name: true, email: true, departmentScope: true },
+  const allActiveUsers = await prisma.user.findMany({
+    where: { isActive: true },
+    select: { id: true, name: true, email: true, role: true, departmentScope: true },
   });
-
-  const leaders = await prisma.user.findMany({
-    where: { isActive: true, role: "LEADER" },
-    select: { id: true, name: true, email: true },
-  });
+  const members = allActiveUsers.filter((u) => u.role === "MEMBER");
+  const leaders = allActiveUsers.filter((u) => u.role === "LEADER");
+  const activeUserById = new Map(allActiveUsers.map((u) => [u.id, u]));
 
   if (slot === "MORNING_CHECKIN") {
     await ensureDailyBirthdayCelebrations().catch(() => {});
-    // 09:00 hàng ngày: nhắc từng nhân sự check-in các đầu việc đến hạn hôm nay / ngày mai
+    // 09:00 hàng ngày: tải 1 lần tất cả task đến hạn hôm nay / ngày mai rồi gom theo nhân sự (tránh N+1)
+    const allDueTasks = await prisma.task.findMany({
+      where: {
+        deletedAt: null,
+        archivedAt: null,
+        status: { notIn: ["DRAFT", "PUBLISHED", "DONE"] },
+        AND: [
+          { OR: [{ assigneeId: { not: null } }, { assignees: { some: {} } }] },
+          {
+            OR: [
+              { dueAt: { lte: tomorrowEnd } },
+              { scheduledPublishAt: { lte: tomorrowEnd } },
+            ],
+          },
+        ],
+      },
+      include: {
+        project: { select: { name: true } },
+        assignees: { select: { userId: true } },
+      },
+      orderBy: { dueAt: "asc" },
+    });
+
+    const dueByMember = new Map<string, typeof allDueTasks>();
+    for (const t of allDueTasks) {
+      const ids = new Set<string>();
+      if (t.assigneeId) ids.add(t.assigneeId);
+      for (const a of t.assignees) ids.add(a.userId);
+      for (const uid of ids) {
+        const list = dueByMember.get(uid) ?? [];
+        list.push(t);
+        dueByMember.set(uid, list);
+      }
+    }
+
     for (const member of members) {
-      const dueTasks = await prisma.task.findMany({
-        where: {
-          deletedAt: null,
-          archivedAt: null,
-          AND: [
-            {
-              OR: [
-                { assigneeId: member.id },
-                { assignees: { some: { userId: member.id } } },
-              ],
-            },
-            {
-              OR: [
-                { dueAt: { lte: tomorrowEnd } },
-                { scheduledPublishAt: { lte: tomorrowEnd } },
-              ],
-            },
-          ],
-          status: { notIn: ["DRAFT", "PUBLISHED", "DONE"] },
-        },
-        include: { project: { select: { name: true } } },
-        orderBy: { dueAt: "asc" },
-      });
+      const dueTasks = dueByMember.get(member.id) ?? [];
 
       const taskSummary =
         dueTasks.length > 0
@@ -207,7 +218,59 @@ export async function runScheduledReminder(
       notificationsCreated++;
       if (mailRes.sent) emailsSent++;
     }
-    details.push(`Nhắc nộp bài 15:00 cho ${byUser.size} nhân sự.`);
+
+    // Nhắc thêm Người Order / PIC dự án kiểm tra các đơn Media đang nằm ở vòng 1 (REQUESTER_REVIEW) trước 16:00
+    const pendingRound1Tasks = await prisma.task.findMany({
+      where: {
+        deletedAt: null,
+        archivedAt: null,
+        status: "REQUESTER_REVIEW",
+      },
+      include: {
+        project: { select: { name: true } },
+        requester: { select: { id: true, name: true, role: true } },
+        assignees: { select: { userId: true } },
+        parentTask: {
+          select: {
+            id: true,
+            assigneeId: true,
+            requesterId: true,
+            assignees: { select: { userId: true } },
+          },
+        },
+      },
+    });
+    const round1ByReviewer = new Map<string, typeof pendingRound1Tasks>();
+    for (const task of pendingRound1Tasks) {
+      for (const reviewerId of getRound1ReviewerIds(task)) {
+        const list = round1ByReviewer.get(reviewerId) ?? [];
+        list.push(task);
+        round1ByReviewer.set(reviewerId, list);
+      }
+    }
+    for (const [reviewerId, rTasks] of round1ByReviewer) {
+      const reviewerUser = activeUserById.get(reviewerId);
+      if (!reviewerUser) continue;
+      await prisma.notification.create({
+        data: {
+          userId: reviewerId,
+          type: "REMINDER",
+          title: `👀 Còn ${rTasks.length} đơn Media chờ bạn check vòng 1`,
+          message: `Media đã nộp ${rTasks.length} sản phẩm đang chờ bạn kiểm tra để chốt nhận hoặc đẩy Leader duyệt trước 16:00.`,
+          linkUrl: "/outputs?readiness=NEEDS_REVIEW",
+        },
+      });
+      await sendWebPushToUser(reviewerId, {
+        title: `👀 ${rTasks.length} đơn Media chờ bạn check vòng 1`,
+        body: "Kiểm tra nhanh để chốt nhận vào bài hoặc trình Leader duyệt trước 16:00.",
+        url: "/outputs?readiness=NEEDS_REVIEW",
+      });
+      notificationsCreated++;
+    }
+
+    details.push(
+      `Nhắc nộp bài 15:00 cho ${byUser.size} nhân sự; nhắc check vòng 1 cho ${round1ByReviewer.size} người Order.`
+    );
   } else if (slot === "LEADER_REVIEW") {
     // 16:00 hàng ngày: tổng hợp hàng đợi chờ duyệt gửi cho Leader
     const waitingTasks = await prisma.task.findMany({

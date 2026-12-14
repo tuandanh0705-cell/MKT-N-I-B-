@@ -126,7 +126,7 @@ export function ProjectContentOverviewPanel({
       isTaskInChannel(t, activeChannel, enabledChannels)
   );
   const waitingCount = contentTasks.filter(
-    (t) => t.status === "WAITING_APPROVAL"
+    (t) => t.status === "WAITING_APPROVAL" || t.status === "REQUESTER_REVIEW"
   ).length;
   const approvedCount = contentTasks.filter((t) =>
     ["APPROVED_FINAL", "PUBLISHED", "DONE"].includes(t.status)

@@ -8,15 +8,20 @@ import {
   Link2,
   Plus,
   RotateCcw,
+  Send,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { TaskFeedbackChat } from "@/components/task-feedback-chat";
 import { useToast } from "@/components/toast-provider";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
+import { formatVnDateTime } from "@/lib/dates";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import { getAssetDomainLabel } from "@/lib/output-helpers";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
 import { formatTaskAssigneesLabel } from "@/lib/task-assignees";
+import { canUserReviewRound1 } from "@/lib/workflow";
 import type {
   GeminiConfigInfo,
   GeminiQcCheckResponse,
@@ -60,6 +65,7 @@ export function OutputInspectorQcPanel({
   const [showRevisionForm, setShowRevisionForm] = useState(false);
   const [revisionNote, setRevisionNote] = useState("");
   const [selectedQcCodes, setSelectedQcCodes] = useState<string[]>([]);
+  const [handoverNote, setHandoverNote] = useState("");
 
   const [assetKind, setAssetKind] = useState<AssetKind>("FINAL");
   const [assetLabel, setAssetLabel] = useState("");
@@ -73,6 +79,14 @@ export function OutputInspectorQcPanel({
     task.status === "APPROVED_FINAL" ||
     task.status === "PUBLISHED" ||
     task.status === "DONE";
+  const canRound1Check =
+    !isLeader &&
+    Boolean(currentUserId) &&
+    task.status === "REQUESTER_REVIEW" &&
+    canUserReviewRound1(task, {
+      id: currentUserId || "",
+      role: currentUserRole,
+    });
 
   async function patchTask(
     payload: Record<string, unknown>,
@@ -241,7 +255,7 @@ export function OutputInspectorQcPanel({
                     : asset.kind === "DEMO"
                       ? "bg-sky-50 text-sky-700 border-sky-200"
                       : "bg-slate-100 text-slate-700 border-slate-200";
-              const isDataImage = /^data:image\//i.test(asset.url);
+              const isDataImage = isInlineUploadedMedia(asset.url);
               return (
                 <div
                   key={asset.id}
@@ -379,6 +393,207 @@ export function OutputInspectorQcPanel({
           }
         }}
       />
+
+      {/* Dấu xác nhận đã qua Vòng 1 Người Order check (giúp Leader lướt nhanh duyệt gọn) */}
+      {task.requesterCheckedAt && (
+        <div
+          data-testid="inspector-round1-checked-badge"
+          className="rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3 text-xs text-emerald-950 space-y-1"
+        >
+          <div className="font-extrabold flex items-center gap-1.5 text-emerald-800">
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>
+              Đã check vòng 1 bởi{" "}
+              {task.requesterCheckedByName || task.requester?.name || "Người Order"}
+            </span>
+            <span className="text-[10px] font-semibold text-emerald-700/80">
+              • {formatVnDateTime(task.requesterCheckedAt)}
+            </span>
+          </div>
+          {task.requesterCheckNote && (
+            <p className="text-[11px] text-emerald-900/90 pl-5 leading-relaxed">
+              &ldquo;{task.requesterCheckNote}&rdquo;
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Khay Duyệt Vòng 1 cho Người Order / PIC bài gốc (khi Media nộp sản phẩm chờ check) */}
+      {canRound1Check && (
+        <div
+          data-testid="inspector-round1-panel"
+          className="rounded-2xl border-2 border-cyan-300 bg-cyan-50/60 p-3.5 space-y-3"
+        >
+          <div className="space-y-0.5">
+            <div className="text-xs font-extrabold text-cyan-950 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-cyan-600" />
+              Kiểm tra vòng 1 (Người Order / Phụ trách dự án)
+            </div>
+            <p className="text-[11px] text-cyan-900/80 leading-relaxed">
+              {task.parentTask
+                ? `Đơn này gắn với bài [${task.parentTask.code}]. Đạt thì chốt nhận vào bài rồi gửi trọn bộ lên Leader duyệt 1 lần.`
+                : "Kiểm tra sản phẩm đạt để đẩy lên Leader duyệt cuối hoặc chốt nhận xong luôn đối với đơn nhỏ."}
+            </p>
+          </div>
+
+          <input
+            type="text"
+            data-testid="inspector-handover-note"
+            value={handoverNote}
+            onChange={(e) => setHandoverNote(e.target.value)}
+            placeholder="Ghi chú ngắn (VD: Đã check khớp brief, nhờ Leader duyệt giúp)..."
+            className="w-full rounded-xl border border-cyan-200 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-cyan-500 focus:outline-none"
+          />
+
+          <div className="flex flex-wrap gap-2">
+            {task.parentTask ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="inspector-round1-accept-into-post"
+                  disabled={acting}
+                  onClick={async () => {
+                    const ok = await patchTask(
+                      {
+                        action: "REQUESTER_APPROVE_FINAL",
+                        note: handoverNote.trim() || undefined,
+                      },
+                      `Đã chốt nhận ${task.code} & ghép sản phẩm vào bài ${task.parentTask?.code}!`
+                    );
+                    if (ok) setHandoverNote("");
+                  }}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Chốt nhận Media vào bài
+                </button>
+                <button
+                  type="button"
+                  data-testid="inspector-round1-escalate"
+                  disabled={acting}
+                  onClick={async () => {
+                    const ok = await patchTask(
+                      {
+                        action: "REQUESTER_ESCALATE_TO_LEADER",
+                        note: handoverNote.trim() || undefined,
+                      },
+                      `Đã xác nhận vòng 1 & gửi ${task.code} lên Leader duyệt!`
+                    );
+                    if (ok) setHandoverNote("");
+                  }}
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Gửi riêng lên Leader
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  data-testid="inspector-round1-escalate"
+                  disabled={acting}
+                  onClick={async () => {
+                    const ok = await patchTask(
+                      {
+                        action: "REQUESTER_ESCALATE_TO_LEADER",
+                        note: handoverNote.trim() || undefined,
+                      },
+                      `Đã xác nhận vòng 1 & gửi ${task.code} lên Leader duyệt!`
+                    );
+                    if (ok) setHandoverNote("");
+                  }}
+                  className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  Đạt → Gửi Leader duyệt
+                </button>
+                <button
+                  type="button"
+                  data-testid="inspector-round1-accept-final"
+                  disabled={acting}
+                  onClick={async () => {
+                    const ok = await patchTask(
+                      {
+                        action: "REQUESTER_APPROVE_FINAL",
+                        note: handoverNote.trim() || undefined,
+                      },
+                      `Đã chốt nhận hoàn tất đơn ${task.code}!`
+                    );
+                    if (ok) setHandoverNote("");
+                  }}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  Chốt nhận xong luôn
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              data-testid="inspector-round1-revise-toggle"
+              onClick={() => setShowRevisionForm((v) => !v)}
+              className="rounded-xl border border-rose-300 bg-white hover:bg-rose-50 text-rose-700 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {showRevisionForm ? "Đóng form sửa" : "Trả Media sửa"}
+            </button>
+          </div>
+
+          {showRevisionForm && (
+            <div className="space-y-2.5 pt-2 border-t border-cyan-200">
+              <div className="text-[11px] font-bold text-slate-700">
+                Chọn nhanh điểm cần Media sửa (không làm phiền Leader):
+              </div>
+              <div className="flex flex-wrap gap-1 max-h-28 overflow-y-auto">
+                {qcCriteria.slice(0, 12).map((q) => {
+                  const checked = selectedQcCodes.includes(q.code);
+                  return (
+                    <button
+                      key={q.code}
+                      type="button"
+                      onClick={() =>
+                        setSelectedQcCodes((prev) =>
+                          checked
+                            ? prev.filter((c) => c !== q.code)
+                            : [...prev, q.code]
+                        )
+                      }
+                      title={q.detail}
+                      className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                        checked
+                          ? "bg-rose-600 text-white border-rose-600"
+                          : "bg-white text-slate-700 border-slate-200 hover:border-rose-300"
+                      }`}
+                    >
+                      {q.code}: {q.group}
+                    </button>
+                  );
+                })}
+              </div>
+              <textarea
+                rows={3}
+                data-testid="inspector-round1-revision-note"
+                value={revisionNote}
+                onChange={(e) => setRevisionNote(e.target.value)}
+                placeholder="Ghi rõ phần cần Media chỉnh sửa theo brief..."
+                className="w-full rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs text-slate-800"
+              />
+              <button
+                type="button"
+                data-testid="inspector-round1-revision-submit"
+                disabled={acting}
+                onClick={handleSubmitRevision}
+                className="w-full rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <AlertCircle className="w-3.5 h-3.5" />
+                Gửi yêu cầu sửa cho Media
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Quick Leader Check & Approve Panel */}
       {isLeader && (

@@ -59,6 +59,21 @@ export function buildTaskVisibilityWhere(
       { assignees: { some: { userId: user.id } } },
       { requesterId: user.id },
       {
+        parentTask: {
+          OR: [
+            { assigneeId: user.id },
+            { assignees: { some: { userId: user.id } } },
+            {
+              AND: [
+                { assigneeId: null },
+                { assignees: { none: {} } },
+                { requesterId: user.id },
+              ],
+            },
+          ],
+        },
+      },
+      {
         project: {
           members: {
             some: {

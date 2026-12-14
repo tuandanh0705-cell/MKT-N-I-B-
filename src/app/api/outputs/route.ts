@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { getOutputsWorkspaceData } from "@/lib/outputs-data";
+import { isNoProjectSlug } from "@/lib/constants";
 import { analyzeTaskOutputs, getTaskOutputCategory } from "@/lib/output-helpers";
 import { getTaskAssigneeIds } from "@/lib/task-assignees";
+import { canUserReviewRound1 } from "@/lib/workflow";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -25,7 +27,10 @@ export async function GET(request: Request) {
         : tasks.filter((t) => getTaskAssigneeIds(t).includes(memberId));
   }
   if (projectId && projectId !== "ALL") {
-    tasks = tasks.filter((t) => t.project.id === projectId);
+    tasks =
+      projectId === "__NO_PROJECT__"
+        ? tasks.filter((t) => isNoProjectSlug(t.project.slug))
+        : tasks.filter((t) => t.project.id === projectId);
   }
   if (category && category !== "ALL") {
     tasks = tasks.filter(
@@ -44,7 +49,14 @@ export async function GET(request: Request) {
     if (analyzed.category === "CONTENT") contentCount += 1;
     if (analyzed.category === "IMAGE") imageCount += 1;
     if (analyzed.category === "VIDEO") videoCount += 1;
-    if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
+    if (user.role === "LEADER") {
+      if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
+        needsReviewCount += 1;
+      }
+    } else if (
+      t.status === "REQUESTER_REVIEW" &&
+      canUserReviewRound1(t, user)
+    ) {
       needsReviewCount += 1;
     }
   }

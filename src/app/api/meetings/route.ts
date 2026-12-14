@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { canAccessProject } from "@/lib/permissions";
 import { formatVnDateTime } from "@/lib/dates";
 import { createNotification } from "@/lib/notifications";
 
@@ -85,6 +86,13 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Vui lòng chọn ít nhất 1 thành viên tham gia họp." },
         { status: 400 }
+      );
+    }
+
+    if (projectId && !(await canAccessProject(user, projectId))) {
+      return NextResponse.json(
+        { error: "Bạn không thuộc dự án đã chọn." },
+        { status: 403 }
       );
     }
 
@@ -245,6 +253,21 @@ export async function DELETE(request: Request) {
     );
   }
 
-  await prisma.teamMeeting.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  try {
+    await prisma.teamMeeting.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json(
+        { error: "Lịch họp không tồn tại hoặc đã bị xóa." },
+        { status: 404 }
+      );
+    }
+    console.error("Delete meeting error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa lịch họp." },
+      { status: 500 }
+    );
+  }
 }

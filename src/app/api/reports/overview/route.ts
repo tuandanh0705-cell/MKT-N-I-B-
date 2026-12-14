@@ -19,14 +19,50 @@ import {
 } from "@/lib/daily-kpi";
 import { getOrCreateAppSecret } from "@/lib/webpush";
 import { buildMemberWorkBreakdown } from "@/lib/report-grouping";
+import { isNoProjectSlug } from "@/lib/constants";
 
 const COMPLETED_STATUSES = new Set(["APPROVED_FINAL", "PUBLISHED", "DONE"]);
+
+const FANPAGE_SNAPSHOT_LIGHT_SELECT = {
+  id: true,
+  channelId: true,
+  weekStart: true,
+  monthKey: true,
+  capturedAt: true,
+  followers: true,
+  followersDelta: true,
+  newFollowers: true,
+  unfollows: true,
+  reach: true,
+  impressions: true,
+  pageViews: true,
+  videoViews: true,
+  linkClicks: true,
+  inboxMessages: true,
+  engagement: true,
+  engagementRate: true,
+  reactions: true,
+  comments: true,
+  shares: true,
+  postsCount: true,
+  topPostTitle: true,
+  topPostUrl: true,
+  topPostReach: true,
+  topPostEngagement: true,
+  source: true,
+  sentToLeaderAt: true,
+  syncedById: true,
+  notes: true,
+  syncedBy: { select: { id: true, name: true } },
+} as const;
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) {
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
+
+  try {
   const currentUserId = user.id;
   const isLeader = user.role === "LEADER";
 
@@ -59,9 +95,11 @@ export async function GET(request: Request) {
       ? weekBounds.weekEnd
       : monthBounds.monthEnd;
 
-  const [projects, tasks, users, approvedLeaves, ingestSecret] = await Promise.all([
+  const projectVisibility = buildProjectVisibilityWhere(user);
+
+  const [projects, tasks, users, approvedLeaves, ingestSecret, fanpages] = await Promise.all([
     prisma.project.findMany({
-      where: buildProjectVisibilityWhere(user),
+      where: projectVisibility,
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -115,6 +153,7 @@ export async function GET(request: Request) {
             code: true,
             title: true,
             projectId: true,
+            project: { select: { id: true, slug: true, name: true, color: true } },
             assigneeId: true,
             assignees: { select: { userId: true } },
             taskType: true,
@@ -169,38 +208,47 @@ export async function GET(request: Request) {
     includeFanpage && isLeader
       ? getOrCreateAppSecret("fanpage_ingest_secret")
       : Promise.resolve(null),
+    includeFanpage
+      ? prisma.fanpageChannel.findMany({
+          where: {
+            isActive: true,
+            OR: [{ projectId: null }, { project: projectVisibility }],
+          },
+          orderBy: { createdAt: "asc" },
+          include: {
+            project: { select: { id: true, slug: true, name: true, color: true } },
+            managedBy: {
+              select: {
+                id: true,
+                name: true,
+                avatarColor: true,
+                pirateCharacter: true,
+              },
+            },
+            snapshots: {
+              orderBy: { capturedAt: "desc" },
+              take: 40,
+              select: FANPAGE_SNAPSHOT_LIGHT_SELECT,
+            },
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
-  const visibleProjectIds = projects.map((p) => p.id);
   const projectById = new Map(
     projects.map((p) => [p.id, { id: p.id, name: p.name, color: p.color }])
   );
-
-  const fanpages = includeFanpage
-    ? await prisma.fanpageChannel.findMany({
-        where: {
-          isActive: true,
-          OR: [{ projectId: null }, { projectId: { in: visibleProjectIds } }],
-        },
-        orderBy: { createdAt: "asc" },
-        include: {
-          project: { select: { id: true, slug: true, name: true, color: true } },
-          managedBy: {
-            select: {
-              id: true,
-              name: true,
-              avatarColor: true,
-              pirateCharacter: true,
-            },
-          },
-          snapshots: {
-            orderBy: { capturedAt: "desc" },
-            take: 40,
-            include: { syncedBy: { select: { id: true, name: true } } },
-          },
-        },
-      })
-    : [];
+  for (const t of tasks) {
+    if (t.project && !projectById.has(t.project.id)) {
+      projectById.set(t.project.id, {
+        id: t.project.id,
+        name: isNoProjectSlug(t.project.slug)
+          ? "Không thuộc dự án"
+          : t.project.name,
+        color: t.project.color,
+      });
+    }
+  }
 
   function buildWorkStats(
     start: Date,
@@ -357,6 +405,39 @@ export async function GET(request: Request) {
       )
     : { byProject: [], byMember: [] };
 
+  // Chỉ kéo `topPostsJson` cho đúng các snapshot đại diện (tuần đang chọn & tốt nhất tháng) để tiết kiệm ~95% băng thông Neon
+  const topPostsSnapIds = new Set<string>();
+  for (const ch of fanpages) {
+    const latestInWeek = ch.snapshots.find(
+      (s) => s.weekStart === weekBounds.weekStartStr
+    );
+    if (latestInWeek) topPostsSnapIds.add(latestInWeek.id);
+
+    const seenWeeks = new Set<string>();
+    const monthSnaps = ch.snapshots.filter((s) => {
+      if (s.monthKey !== monthBounds.monthKey || seenWeeks.has(s.weekStart)) {
+        return false;
+      }
+      seenWeeks.add(s.weekStart);
+      return true;
+    });
+    const bestSnap = [...monthSnaps].sort(
+      (a, b) => b.topPostEngagement - a.topPostEngagement
+    )[0];
+    if (bestSnap) topPostsSnapIds.add(bestSnap.id);
+  }
+
+  const topPostsBySnapId = new Map<string, unknown>();
+  if (topPostsSnapIds.size > 0) {
+    const topRows = await prisma.fanpageMetricSnapshot.findMany({
+      where: { id: { in: Array.from(topPostsSnapIds) } },
+      select: { id: true, topPostsJson: true },
+    });
+    for (const r of topRows) {
+      topPostsBySnapId.set(r.id, r.topPostsJson);
+    }
+  }
+
   const fanpageWeekly = fanpages.map((ch) => {
     const weekSnaps = ch.snapshots.filter(
       (s) => s.weekStart === weekBounds.weekStartStr
@@ -364,6 +445,9 @@ export async function GET(request: Request) {
     const latestInWeek = weekSnaps[0] || null;
     const latestOverall = ch.snapshots[0] || null;
     const refSnap = latestInWeek || latestOverall;
+    const weekTopPosts = latestInWeek
+      ? topPostsBySnapId.get(latestInWeek.id)
+      : null;
 
     return {
       channelId: ch.id,
@@ -390,9 +474,7 @@ export async function GET(request: Request) {
       postsCount: latestInWeek?.postsCount ?? 0,
       topPostTitle: latestInWeek?.topPostTitle ?? null,
       topPostUrl: latestInWeek?.topPostUrl ?? null,
-      topPosts: Array.isArray(latestInWeek?.topPostsJson)
-        ? latestInWeek.topPostsJson
-        : [],
+      topPosts: Array.isArray(weekTopPosts) ? weekTopPosts : [],
       sentToLeaderAt: latestInWeek?.sentToLeaderAt ?? null,
       lastSyncedAt: ch.lastSyncedAt,
       source: latestInWeek?.source ?? null,
@@ -431,6 +513,7 @@ export async function GET(request: Request) {
     const bestSnap = [...monthSnaps].sort(
       (a, b) => b.topPostEngagement - a.topPostEngagement
     )[0];
+    const bestTopPosts = bestSnap ? topPostsBySnapId.get(bestSnap.id) : null;
 
     return {
       channelId: ch.id,
@@ -460,9 +543,7 @@ export async function GET(request: Request) {
       totalPosts,
       bestPostTitle: bestSnap?.topPostTitle ?? null,
       bestPostUrl: bestSnap?.topPostUrl ?? null,
-      topPosts: Array.isArray(bestSnap?.topPostsJson)
-        ? bestSnap.topPostsJson
-        : [],
+      topPosts: Array.isArray(bestTopPosts) ? bestTopPosts : [],
     };
   });
 
@@ -484,6 +565,7 @@ export async function GET(request: Request) {
     fanpageReport: {
       channels: fanpages.map((c) => ({
         ...c,
+        snapshots: c.snapshots.slice(0, 1),
         accessToken: undefined,
         hasAccessToken: Boolean(c.accessToken),
       })),
@@ -492,4 +574,11 @@ export async function GET(request: Request) {
       ingestSecret,
     },
   });
+  } catch (err) {
+    console.error("Reports overview GET error:", err);
+    return NextResponse.json(
+      { error: "Không thể tải dữ liệu báo cáo." },
+      { status: 500 }
+    );
+  }
 }

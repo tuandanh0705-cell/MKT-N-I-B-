@@ -1,21 +1,73 @@
+import { timingSafeEqual } from "crypto";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { canAccessProject } from "@/lib/permissions";
 import { getOrCreateAppSecret } from "@/lib/webpush";
 import { getVnMonthKey, getVnWeekBounds } from "@/lib/dates";
 import { createNotification } from "@/lib/notifications";
+import { parseSafeInt } from "@/lib/workflow-server";
 
 import type { Prisma } from "@/generated/prisma/client";
 
-function corsHeaders(request: Request) {
-  const origin = request.headers.get("origin") || "*";
+function isAllowedIngestOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.toLowerCase();
+    if (
+      host === "facebook.com" ||
+      host.endsWith(".facebook.com") ||
+      host === "fb.com" ||
+      host.endsWith(".fb.com")
+    ) {
+      return u.protocol === "https:";
+    }
+    if (process.env.NODE_ENV !== "production" && (host === "localhost" || host === "127.0.0.1")) {
+      return true;
+    }
+    const configuredAppUrl =
+      process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "";
+    if (configuredAppUrl) {
+      try {
+        if (new URL(configuredAppUrl).origin === u.origin) return true;
+      } catch {
+        // ignore invalid env
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function corsHeaders(request: Request): Record<string, string> {
+  const origin = request.headers.get("origin") || "";
+  const allowedOrigin = origin && isAllowedIngestOrigin(origin) ? origin : "";
   return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Credentials": "true",
+    ...(allowedOrigin
+      ? {
+          "Access-Control-Allow-Origin": allowedOrigin,
+          "Access-Control-Allow-Credentials": "true",
+          Vary: "Origin",
+        }
+      : {}),
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, x-ingest-secret",
     "Access-Control-Allow-Private-Network": "true",
   };
+}
+
+function secretsMatch(provided: string, expected: string): boolean {
+  if (!provided || !expected) return false;
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(expected, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+function nonNegInt(raw: unknown, fallback = 0): number {
+  const parsed = parseSafeInt(raw, { min: 0, fallback });
+  return parsed.ok ? parsed.value : fallback;
 }
 
 export async function OPTIONS(request: Request) {
@@ -25,11 +77,16 @@ export async function OPTIONS(request: Request) {
 export async function POST(request: Request) {
   const headers = corsHeaders(request);
   try {
-    const expectedSecret = await getOrCreateAppSecret("fanpage_ingest_secret");
+    const [expectedSecret, sessionUser] = await Promise.all([
+      getOrCreateAppSecret("fanpage_ingest_secret"),
+      getCurrentUser(),
+    ]);
     const headerSecret = request.headers.get("x-ingest-secret") || "";
-    const sessionUser = await getCurrentUser();
+    const hasValidSecret = Boolean(
+      expectedSecret && secretsMatch(headerSecret, expectedSecret)
+    );
 
-    if (!sessionUser && (!expectedSecret || headerSecret !== expectedSecret)) {
+    if (!sessionUser && !hasValidSecret) {
       return NextResponse.json(
         { error: "Thiếu xác thực Bookmarklet (x-ingest-secret)." },
         { status: 401, headers }
@@ -88,19 +145,39 @@ export async function POST(request: Request) {
       );
     }
 
+    if (sessionUser && !hasValidSecret) {
+      if (channel.projectId) {
+        const canAccess = await canAccessProject(sessionUser, channel.projectId);
+        if (!canAccess) {
+          return NextResponse.json(
+            { error: "Bạn không có quyền đồng bộ Fanpage của dự án này." },
+            { status: 403, headers }
+          );
+        }
+      } else if (
+        sessionUser.role !== "LEADER" &&
+        channel.managedById !== sessionUser.id
+      ) {
+        return NextResponse.json(
+          { error: "Chỉ Leader hoặc người phụ trách kênh mới được đồng bộ Fanpage này." },
+          { status: 403, headers }
+        );
+      }
+    }
+
     const { weekStartStr } = getVnWeekBounds();
     const monthKey = getVnMonthKey();
-    const followers = Math.max(0, Number(body.followers ?? channel.followers));
+    const followers = nonNegInt(body.followers, channel.followers);
     const followersDelta =
       channel.followers > 0 ? followers - channel.followers : 0;
 
-    const reach = Math.max(0, Number(body.reach ?? 0));
-    const reactions = Math.max(0, Number(body.reactions ?? 0));
-    const comments = Math.max(0, Number(body.comments ?? 0));
-    const shares = Math.max(0, Number(body.shares ?? 0));
+    const reach = nonNegInt(body.reach, 0);
+    const reactions = nonNegInt(body.reactions, 0);
+    const comments = nonNegInt(body.comments, 0);
+    const shares = nonNegInt(body.shares, 0);
     const engagement = Math.max(
       reactions + comments + shares,
-      Number(body.engagement ?? 0)
+      nonNegInt(body.engagement, 0)
     );
     const engagementRate =
       reach > 0 ? Number(((engagement / reach) * 100).toFixed(2)) : 0;
@@ -112,20 +189,20 @@ export async function POST(request: Request) {
         monthKey,
         followers,
         followersDelta,
-        newFollowers: Math.max(0, Number(body.newFollowers ?? 0)),
-        unfollows: Math.max(0, Number(body.unfollows ?? 0)),
+        newFollowers: nonNegInt(body.newFollowers, 0),
+        unfollows: nonNegInt(body.unfollows, 0),
         reach,
-        impressions: Math.max(0, Number(body.impressions ?? 0)),
-        pageViews: Math.max(0, Number(body.pageViews ?? 0)),
-        videoViews: Math.max(0, Number(body.videoViews ?? 0)),
-        linkClicks: Math.max(0, Number(body.linkClicks ?? 0)),
-        inboxMessages: Math.max(0, Number(body.inboxMessages ?? 0)),
+        impressions: nonNegInt(body.impressions, 0),
+        pageViews: nonNegInt(body.pageViews, 0),
+        videoViews: nonNegInt(body.videoViews, 0),
+        linkClicks: nonNegInt(body.linkClicks, 0),
+        inboxMessages: nonNegInt(body.inboxMessages, 0),
         engagement,
         engagementRate,
         reactions,
         comments,
         shares,
-        postsCount: Math.max(0, Number(body.postsCount ?? 0)),
+        postsCount: nonNegInt(body.postsCount, 0),
         topPostTitle: body.topPostTitle ? String(body.topPostTitle).slice(0, 140) : null,
         topPostUrl: body.topPostUrl ? String(body.topPostUrl) : null,
         topPostsJson: Array.isArray(body.topPosts)
@@ -142,7 +219,7 @@ export async function POST(request: Request) {
       where: { id: channel.id },
       data: {
         followers,
-        likesCount: Math.max(channel.likesCount, Number(body.likesCount ?? followers)),
+        likesCount: Math.max(channel.likesCount, nonNegInt(body.likesCount, followers)),
         lastSyncedAt: new Date(),
         lastSyncStatus: "SUCCESS",
         lastSyncNote: "Đã cào thành công qua Bookmarklet trên trình duyệt.",

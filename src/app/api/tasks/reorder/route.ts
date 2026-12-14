@@ -60,14 +60,13 @@ export async function POST(request: Request) {
       );
     }
 
-    await prisma.$transaction(
-      filteredIds.map((id, idx) =>
-        prisma.task.update({
-          where: { id },
-          data: { sortOrder: idx },
-        })
-      )
-    );
+    const orderIndices = filteredIds.map((_, idx) => idx);
+    await prisma.$executeRaw`
+      UPDATE "Task" AS t
+      SET "sortOrder" = v.ord
+      FROM unnest(${filteredIds}::text[], ${orderIndices}::int[]) AS v(id, ord)
+      WHERE t."id" = v.id AND t."projectId" = ${projectId}
+    `;
 
     const orders: Record<string, number> = {};
     filteredIds.forEach((id, idx) => {

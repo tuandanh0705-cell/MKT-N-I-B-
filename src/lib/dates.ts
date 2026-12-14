@@ -97,7 +97,7 @@ export function evaluateOrderTiming(
   fallsOnWeekend: boolean;
   warningMessage: string | null;
 } {
-  if (!dueAt) {
+  if (!dueAt || Number.isNaN(dueAt.getTime())) {
     return { isRushOrder: false, fallsOnWeekend: false, warningMessage: null };
   }
 
@@ -224,8 +224,14 @@ export function getVnMonthBounds(monthKey?: string): {
   monthStartStr: string;
   monthEndStr: string;
 } {
-  const safeKey =
-    monthKey && /^\d{4}-\d{2}$/.test(monthKey) ? monthKey : getVnMonthKey();
+  let safeKey = getVnMonthKey();
+  if (monthKey && /^\d{4}-\d{2}$/.test(monthKey)) {
+    const [, mStrCheck] = monthKey.split("-");
+    const mNum = Number(mStrCheck);
+    if (mNum >= 1 && mNum <= 12) {
+      safeKey = monthKey;
+    }
+  }
   const [yStr, mStr] = safeKey.split("-");
   const year = Number(yStr);
   const month = Number(mStr); // 1..12
@@ -242,8 +248,11 @@ export function getVnMonthBounds(monthKey?: string): {
 }
 
 export function getVnWeekBoundsFromStart(weekStartStr: string) {
-  const anchor = new Date(`${weekStartStr.slice(0, 10)}T12:00:00+07:00`);
-  return getVnWeekBounds(anchor);
+  const cleaned = String(weekStartStr || "").slice(0, 10);
+  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(cleaned)
+    ? new Date(`${cleaned}T12:00:00+07:00`)
+    : new Date();
+  return getVnWeekBounds(Number.isNaN(anchor.getTime()) ? new Date() : anchor);
 }
 
 export function shiftVnWeekStart(weekStartStr: string, deltaWeeks: number): string {

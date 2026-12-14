@@ -151,7 +151,14 @@ export async function PATCH(request: Request) {
   try {
     const body = await request.json();
     const id = String(body.id ?? "");
-    const status = body.status as BookingStatus;
+    const rawStatus = String(body.status ?? "");
+    if (!["BOOKED", "RETURNED", "CANCELLED"].includes(rawStatus)) {
+      return NextResponse.json(
+        { error: "Trạng thái lịch mượn không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    const status = rawStatus as BookingStatus;
     const existing = await prisma.equipmentBooking.findUnique({ where: { id } });
 
     if (!existing) {
@@ -165,6 +172,29 @@ export async function PATCH(request: Request) {
         { error: "Chỉ người mượn hoặc Leader mới cập nhật lịch này." },
         { status: 403 }
       );
+    }
+
+    if (status === "BOOKED" && existing.status !== "BOOKED") {
+      const conflict = await prisma.equipmentBooking.findFirst({
+        where: {
+          id: { not: existing.id },
+          equipmentId: existing.equipmentId,
+          status: "BOOKED",
+          startAt: { lt: existing.endAt },
+          endAt: { gt: existing.startAt },
+        },
+        include: { user: { select: { name: true } } },
+      });
+      if (conflict) {
+        return NextResponse.json(
+          {
+            error: `Không thể kích hoạt lại — trùng lịch với ${conflict.user.name} (${formatVnDateTime(
+              conflict.startAt
+            )} – ${formatVnDateTime(conflict.endAt)}).`,
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const updated = await prisma.equipmentBooking.update({

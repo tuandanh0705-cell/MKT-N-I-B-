@@ -9,9 +9,25 @@ import { isMediaProductionUser } from "@/lib/constants";
 import { parseResourceLinksInput } from "@/lib/resource-links";
 import type { Prisma, ResourceCategory, ResourceScope } from "@/generated/prisma/client";
 
+const VALID_RESOURCE_CATEGORIES = new Set<ResourceCategory>([
+  "LOGO_BRAND",
+  "PARTNER_WORK",
+  "PHOTO_FOLDER",
+  "SOURCE_RAW",
+  "FINISHED_MEDIA",
+  "GUIDELINE_DOC",
+  "OTHER",
+]);
+
+let starterResourcesEnsured = false;
+
 async function ensureStarterResources(userId: string) {
+  if (starterResourcesEnsured) return;
   const count = await prisma.workspaceResource.count();
-  if (count > 0) return;
+  if (count > 0) {
+    starterResourcesEnsured = true;
+    return;
+  }
 
   const firstProject = await prisma.project.findFirst({
     where: { isActive: true },
@@ -67,6 +83,7 @@ async function ensureStarterResources(userId: string) {
   ];
 
   await prisma.workspaceResource.createMany({ data: starterData });
+  starterResourcesEnsured = true;
 }
 
 export async function GET(request: Request) {
@@ -99,7 +116,17 @@ export async function GET(request: Request) {
 
   const { searchParams } = new URL(request.url);
   const projectIdFilter = searchParams.get("projectId") || undefined;
-  const categoryFilter = searchParams.get("category") as ResourceCategory | null;
+  const rawCategoryFilter = searchParams.get("category");
+  if (
+    rawCategoryFilter &&
+    !VALID_RESOURCE_CATEGORIES.has(rawCategoryFilter as ResourceCategory)
+  ) {
+    return NextResponse.json(
+      { error: "Danh mục tài nguyên không hợp lệ." },
+      { status: 400 }
+    );
+  }
+  const categoryFilter = rawCategoryFilter as ResourceCategory | null;
 
   const resources = await prisma.workspaceResource.findMany({
     where: {
@@ -119,6 +146,7 @@ export async function GET(request: Request) {
       ],
     },
     orderBy: [{ scope: "asc" }, { category: "asc" }, { updatedAt: "desc" }],
+    take: 200,
     include: {
       project: { select: { id: true, slug: true, name: true, color: true } },
       updatedBy: { select: { id: true, name: true } },
@@ -225,6 +253,11 @@ export async function PATCH(request: Request) {
       if (!allowed) {
         return NextResponse.json({ error: "Không có quyền sửa." }, { status: 403 });
       }
+    } else if (user.role !== "LEADER" && existing.updatedById !== user.id) {
+      return NextResponse.json(
+        { error: "Chỉ Leader hoặc người tạo mới được sửa tài nguyên chung." },
+        { status: 403 }
+      );
     }
 
     let nextUrl = existing.url;
@@ -305,6 +338,21 @@ export async function DELETE(request: Request) {
     );
   }
 
-  await prisma.workspaceResource.delete({ where: { id } });
-  return NextResponse.json({ ok: true });
+  try {
+    await prisma.workspaceResource.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code === "P2025") {
+      return NextResponse.json(
+        { error: "Tài nguyên không tồn tại hoặc đã bị xóa." },
+        { status: 404 }
+      );
+    }
+    console.error("Delete resource error:", err);
+    return NextResponse.json(
+      { error: "Không thể xóa tài nguyên." },
+      { status: 500 }
+    );
+  }
 }

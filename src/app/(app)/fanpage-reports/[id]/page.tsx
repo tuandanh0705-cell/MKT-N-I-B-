@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { Prisma } from "@/generated/prisma/client";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isMediaProductionUser } from "@/lib/constants";
@@ -17,19 +18,17 @@ export default async function FanpageDetailPage({
   }
 
   const { id } = await params;
+  const projectVisibility = buildProjectVisibilityWhere(user);
+  const channelScopeWhere = {
+    isActive: true,
+    OR: [{ projectId: null }, { project: projectVisibility }],
+  };
 
-  const visibleProjects = await prisma.project.findMany({
-    where: buildProjectVisibilityWhere(user),
-    select: { id: true },
-  });
-  const visibleProjectIds = visibleProjects.map((p) => p.id);
-
-  const [channel, allChannels] = await Promise.all([
+  const [channel, allChannels, latestTopPostsSnap] = await Promise.all([
     prisma.fanpageChannel.findFirst({
       where: {
         id,
-        isActive: true,
-        OR: [{ projectId: null }, { projectId: { in: visibleProjectIds } }],
+        ...channelScopeWhere,
       },
       include: {
         project: { select: { id: true, slug: true, name: true, color: true } },
@@ -42,17 +41,45 @@ export default async function FanpageDetailPage({
           },
         },
         snapshots: {
-          orderBy: { capturedAt: "asc" },
+          orderBy: { capturedAt: "desc" },
           take: 60,
-          include: { syncedBy: { select: { id: true, name: true } } },
+          select: {
+            id: true,
+            channelId: true,
+            weekStart: true,
+            monthKey: true,
+            capturedAt: true,
+            followers: true,
+            followersDelta: true,
+            newFollowers: true,
+            unfollows: true,
+            reach: true,
+            impressions: true,
+            pageViews: true,
+            videoViews: true,
+            linkClicks: true,
+            inboxMessages: true,
+            engagement: true,
+            engagementRate: true,
+            reactions: true,
+            comments: true,
+            shares: true,
+            postsCount: true,
+            topPostTitle: true,
+            topPostUrl: true,
+            topPostReach: true,
+            topPostEngagement: true,
+            source: true,
+            sentToLeaderAt: true,
+            syncedById: true,
+            notes: true,
+            syncedBy: { select: { id: true, name: true } },
+          },
         },
       },
     }),
     prisma.fanpageChannel.findMany({
-      where: {
-        isActive: true,
-        OR: [{ projectId: null }, { projectId: { in: visibleProjectIds } }],
-      },
+      where: channelScopeWhere,
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -60,12 +87,31 @@ export default async function FanpageDetailPage({
         project: { select: { name: true, color: true } },
       },
     }),
+    prisma.fanpageMetricSnapshot.findFirst({
+      where: {
+        channelId: id,
+        topPostsJson: { not: Prisma.DbNull },
+      },
+      orderBy: { capturedAt: "desc" },
+      select: { id: true, topPostsJson: true },
+    }),
   ]);
 
   if (!channel) notFound();
 
+  const snapshotsChronological = [...channel.snapshots]
+    .reverse()
+    .map((s) => ({
+      ...s,
+      topPostsJson:
+        latestTopPostsSnap && s.id === latestTopPostsSnap.id
+          ? latestTopPostsSnap.topPostsJson
+          : null,
+    }));
+
   const sanitizedChannel = {
     ...channel,
+    snapshots: snapshotsChronological,
     accessToken: undefined,
     hasAccessToken: Boolean(channel.accessToken),
   };
@@ -74,7 +120,7 @@ export default async function FanpageDetailPage({
     <FanpageDetailView
       channel={sanitizedChannel}
       allChannels={allChannels}
-      snapshotsChronological={channel.snapshots}
+      snapshotsChronological={snapshotsChronological}
     />
   );
 }

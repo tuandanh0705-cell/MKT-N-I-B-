@@ -17,8 +17,8 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { buildTaskAppUrl } from "@/lib/constants";
-import type { UserRole } from "@/generated/prisma/client";
+import { TASK_TYPE_META, buildTaskAppUrl } from "@/lib/constants";
+import type { TaskType, UserRole } from "@/generated/prisma/client";
 
 interface SearchResultPayload {
   tasks: Array<{
@@ -251,7 +251,9 @@ export function GlobalSearchModal({
         subtitle: `${t.project.name}${
           assigneeNames.length > 0 ? ` • PIC: ${assigneeNames.join(", ")}` : ""
         }`,
-        badge: t.isMediaOrder ? "Media" : "Content",
+        badge:
+          TASK_TYPE_META[t.taskType as TaskType]?.label ||
+          (t.isMediaOrder ? "Media" : "Content"),
         color: t.project.color,
         href: targetHref,
       });

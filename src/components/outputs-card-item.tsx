@@ -22,6 +22,7 @@ import { TaskAssigneesBadges } from "@/components/task-assignees-badges";
 import { TaskStatusBadge } from "@/components/status-badge";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
+import { isInlineUploadedMedia } from "@/lib/inline-media";
 import {
   VIDEO_ORDER_KIND_META,
   countFilledScriptRows,
@@ -81,7 +82,9 @@ function CardThumbnail({
 
 interface OutputsCardItemProps {
   task: TaskItem;
+  analyzed?: ReturnType<typeof analyzeTaskOutputs>;
   isLeader: boolean;
+  canRound1Review?: boolean;
   isSelected?: boolean;
   isExpanded: boolean;
   copied: boolean;
@@ -95,11 +98,15 @@ interface OutputsCardItemProps {
   onRunAiCheck: () => void;
   onOpenDrawer: () => void;
   onQuickApprove: () => void;
+  onQuickRound1Approve?: () => void;
+  onQuickRound1Escalate?: () => void;
 }
 
 export function OutputsCardItem({
   task: t,
+  analyzed,
   isLeader,
+  canRound1Review = false,
   isSelected = false,
   isExpanded,
   copied,
@@ -113,8 +120,10 @@ export function OutputsCardItem({
   onRunAiCheck,
   onOpenDrawer,
   onQuickApprove,
+  onQuickRound1Approve,
+  onQuickRound1Escalate,
 }: OutputsCardItemProps) {
-  const a = analyzeTaskOutputs(t);
+  const a = analyzed ?? analyzeTaskOutputs(t);
   const catMeta = OUTPUT_CATEGORY_META[a.category];
   const captionText = (t.caption || "").trim();
   const latestComment =
@@ -208,6 +217,19 @@ export function OutputsCardItem({
             {t.contentAngle && (
               <span className="rounded-md bg-sky-50 px-2 py-0.5 font-bold text-sky-700">
                 {t.contentAngle}
+              </span>
+            )}
+
+            {t.requesterCheckedAt && (
+              <span
+                title={
+                  t.requesterCheckNote
+                    ? `Ghi chú vòng 1: ${t.requesterCheckNote}`
+                    : undefined
+                }
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-800"
+              >
+                ✅ {t.requesterCheckedByName || t.requester?.name || "Người Order"} đã check V1
               </span>
             )}
 
@@ -331,7 +353,7 @@ export function OutputsCardItem({
             {a.deliverableAssets.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {a.deliverableAssets.map((asset) =>
-                  /^data:image\//i.test(asset.url) ? (
+                  isInlineUploadedMedia(asset.url) ? (
                     <button
                       key={asset.id}
                       type="button"
@@ -505,6 +527,62 @@ export function OutputsCardItem({
                   ? "Duyệt Brief"
                   : "Duyệt Final"}
             </button>
+          )}
+        {!isLeader &&
+          canRound1Review &&
+          t.status === "REQUESTER_REVIEW" &&
+          (onQuickRound1Approve || onQuickRound1Escalate) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {t.parentTask ? (
+                <>
+                  {onQuickRound1Approve && (
+                    <button
+                      type="button"
+                      disabled={quickApproving}
+                      onClick={onQuickRound1Approve}
+                      className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {quickApproving ? "Đang xử lý..." : "Chốt vào bài"}
+                    </button>
+                  )}
+                  {onQuickRound1Escalate && (
+                    <button
+                      type="button"
+                      disabled={quickApproving}
+                      onClick={onQuickRound1Escalate}
+                      className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-amber-900 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      Gửi Leader
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {onQuickRound1Escalate && (
+                    <button
+                      type="button"
+                      disabled={quickApproving}
+                      onClick={onQuickRound1Escalate}
+                      className="rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {quickApproving ? "Đang gửi..." : "Đạt → Gửi Leader"}
+                    </button>
+                  )}
+                  {onQuickRound1Approve && (
+                    <button
+                      type="button"
+                      disabled={quickApproving}
+                      onClick={onQuickRound1Approve}
+                      className="rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      Chốt nhận
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
           )}
       </div>
     </div>

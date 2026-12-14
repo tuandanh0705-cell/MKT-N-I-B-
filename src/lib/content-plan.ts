@@ -342,6 +342,7 @@ export const UNIFIED_CONTENT_STATUS_OPTIONS: Array<{
   { value: "DRAFT", label: "Nháp" },
   { value: "BRIEF_REVIEW", label: "Duyệt Brief" },
   { value: "IN_PROGRESS", label: "Đang làm" },
+  { value: "REQUESTER_REVIEW", label: "Chờ Order check" },
   { value: "WAITING_APPROVAL", label: "Chờ Leader duyệt" },
   { value: "REVISION_NEEDED", label: "Cần sửa lại" },
   { value: "APPROVED_FINAL", label: "Đã duyệt Final" },
@@ -398,6 +399,11 @@ export function getContentStatusDisplay(
       return {
         label: "Đang làm",
         badgeClass: "bg-sky-50 text-sky-800 border-sky-200",
+      };
+    case "REQUESTER_REVIEW":
+      return {
+        label: "Chờ Order check",
+        badgeClass: "bg-cyan-50 text-cyan-900 border-cyan-200",
       };
     case "WAITING_APPROVAL":
       return {

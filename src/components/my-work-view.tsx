@@ -53,6 +53,10 @@ import {
 import { softDeleteTasksByIds } from "@/lib/task-delete";
 import { splitMediaOrderAssets } from "@/lib/output-helpers";
 import { normalizeSubtasks } from "@/lib/subtasks";
+import {
+  canUserReviewRound1,
+  shouldRouteToRequesterReview,
+} from "@/lib/workflow";
 import type { PendingMandatoryCourseSummary } from "@/lib/knowledge-data";
 import type {
   BirthdayMemberInfo,
@@ -236,10 +240,21 @@ export function MyWorkView({
     () =>
       tasks.filter(
         (t) =>
-          t.requester.id === currentUserId &&
-          !isUserAssignedToTask(t, currentUserId)
+          !isUserAssignedToTask(t, currentUserId) &&
+          (t.requester.id === currentUserId ||
+            ((t.isMediaOrder || t.status === "REQUESTER_REVIEW") &&
+              canUserReviewRound1(t, {
+                id: currentUserId,
+                role: currentUserRole,
+              })))
       ),
-    [tasks, currentUserId]
+    [tasks, currentUserId, currentUserRole]
+  );
+
+  const pendingRound1CheckCount = useMemo(
+    () =>
+      requestedByMe.filter((t) => t.status === "REQUESTER_REVIEW").length,
+    [requestedByMe]
   );
 
   const hasNoProjectTasks = useMemo(
@@ -330,9 +345,12 @@ export function MyWorkView({
       const isPlannedToday = t.plannedDate === todayDate;
       const dueYmd = t.dueAt ? getVnDateString(new Date(t.dueAt)) : null;
 
-      // Việc quá hạn gốc hoặc tồn từ plannedDate trước hôm nay (mà chưa được kéo về Hôm nay)
+      // Việc quá hạn gốc hoặc tồn từ plannedDate trước hôm nay (chỉ tính việc đang làm / nháp, không tính việc đã nộp chờ duyệt)
       if (
         !isPlannedToday &&
+        t.status !== "WAITING_APPROVAL" &&
+        t.status !== "REQUESTER_REVIEW" &&
+        t.status !== "APPROVED_FINAL" &&
         ((dueYmd && dueYmd < todayDate) ||
           (t.plannedDate && t.plannedDate < todayDate))
       ) {
@@ -469,6 +487,7 @@ export function MyWorkView({
             t.status === "IN_PROGRESS" ||
             t.status === "BRIEF_REVIEW" ||
             t.status === "DRAFT" ||
+            t.status === "REQUESTER_REVIEW" ||
             t.status === "WAITING_APPROVAL"
           ) {
             return true;
@@ -486,7 +505,10 @@ export function MyWorkView({
     for (const t of list) {
       if (isCompletedTaskStatus(t.status) || t.status === "APPROVED_FINAL") {
         done += 1;
-      } else if (t.status === "WAITING_APPROVAL") {
+      } else if (
+        t.status === "WAITING_APPROVAL" ||
+        t.status === "REQUESTER_REVIEW"
+      ) {
         waitingApproval += 1;
       } else {
         inProgress += 1;
@@ -620,9 +642,16 @@ export function MyWorkView({
       : Boolean((task.caption || "").trim()) || (task.assets?.length ?? 0) > 0;
     if (taskRequiresLeaderApproval(task) && !hasOutput) {
       openTaskDrawer(task.id, false, "OUTPUT_QC");
+      const routesToRequester = shouldRouteToRequesterReview(
+        task,
+        currentUserId,
+        currentUserRole
+      );
       showToast(
         isMediaTask
-          ? "Hãy dán link file thành phẩm (Demo / Final) ở tab Output trước khi gửi Leader duyệt nhé!"
+          ? routesToRequester
+            ? `Hãy dán link file thành phẩm (Demo / Final) ở tab Output trước khi gửi ${task.requester?.name || "người Order"} check nhé!`
+            : "Hãy dán link file thành phẩm (Demo / Final) ở tab Output trước khi gửi Leader duyệt nhé!"
           : "Hãy dán link sản phẩm hoặc viết nội dung ở tab Output trước khi gửi Leader duyệt nhé!",
         "info"
       );
@@ -644,7 +673,11 @@ export function MyWorkView({
       handleTaskUpdated(data.task);
       window.dispatchEvent(new Event("reviews-count-updated"));
       setCelebrateNonce((n) => n + 1);
-      showToast(`Đã gửi "${task.title}" lên hàng đợi Leader duyệt QC!`);
+      showToast(
+        data.task?.status === "REQUESTER_REVIEW"
+          ? `Đã gửi "${task.title}" cho ${task.requester?.name || "người Order"} kiểm tra vòng 1!`
+          : `Đã gửi "${task.title}" lên hàng đợi Leader duyệt QC!`
+      );
     } catch {
       showToast("Lỗi kết nối máy chủ.", "error");
     } finally {
@@ -919,6 +952,11 @@ export function MyWorkView({
                 <Send className="w-3.5 h-3.5" />
                 Đã giao / Order (
                 {requestedByMe.filter((t) => !isCompletedTaskStatus(t.status)).length})
+                {pendingRound1CheckCount > 0 && (
+                  <span className="ml-1.5 inline-flex items-center rounded-full bg-cyan-600 text-white px-1.5 py-0.5 text-[10px] font-black leading-none">
+                    👀 {pendingRound1CheckCount} check
+                  </span>
+                )}
               </button>
             </div>
 
@@ -1231,9 +1269,9 @@ export function MyWorkView({
 
       <TaskDrawer
         taskId={activeTaskId}
+        currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         currentUserScope={currentUserScope}
-        centeredModal={isMediaProduction}
         initialTab={drawerInitialTab}
         onClose={() => {
           setActiveTaskId(null);

@@ -1850,6 +1850,7 @@ export function ProjectWorkspace({
 
       <TaskDrawer
         taskId={activeTaskId}
+        currentUserId={currentUserId}
         currentUserRole={currentUserRole}
         initialTab={openChatInitially ? "CHAT" : undefined}
         onClose={() => {

@@ -146,7 +146,6 @@ export async function GET(request: Request) {
             slug: true,
             name: true,
             color: true,
-            overviewJson: true,
           },
         },
         _count: {
@@ -278,21 +277,13 @@ export async function POST(request: Request) {
       );
     }
 
-    // Kiểm tra quyền truy cập cho tất cả dự án đích & bài viết nguồn
-    for (const pid of targetProjectIds) {
-      const ok = await canAccessProject(user, pid);
-      if (!ok) {
+    // Kiểm tra quyền truy cập hàng loạt cho tất cả dự án đích & bài viết nguồn (tránh N+1 query)
+    const accessibleProjectIds = await getAccessibleProjectIds(user);
+    if (accessibleProjectIds !== null) {
+      const allowedSet = new Set(accessibleProjectIds);
+      if (targetProjectIds.some((pid) => !allowedSet.has(pid))) {
         return NextResponse.json(
           { error: "Bạn không có quyền chuyển bài vào dự án đích đã chọn." },
-          { status: 403 }
-        );
-      }
-    }
-    for (const sid of sourceTaskIds) {
-      const ok = await canAccessTask(user, sid);
-      if (!ok) {
-        return NextResponse.json(
-          { error: "Bạn không có quyền truy cập bài viết nguồn đã chọn." },
           { status: 403 }
         );
       }
@@ -300,7 +291,12 @@ export async function POST(request: Request) {
 
     const [sourceTasks, targetProjects] = await Promise.all([
       prisma.task.findMany({
-        where: { id: { in: sourceTaskIds }, deletedAt: null },
+        where: {
+          AND: [
+            { id: { in: sourceTaskIds }, deletedAt: null },
+            buildTaskVisibilityWhere(user),
+          ],
+        },
         include: {
           project: { select: { id: true, slug: true, name: true, color: true } },
           assets: {
@@ -347,6 +343,19 @@ export async function POST(request: Request) {
         },
       }),
     ]);
+
+    if (sourceTasks.length < sourceTaskIds.length) {
+      const accessibleTaskSet = new Set(sourceTasks.map((t) => t.id));
+      const existingCount = await prisma.task.count({
+        where: { id: { in: sourceTaskIds }, deletedAt: null },
+      });
+      if (existingCount > accessibleTaskSet.size) {
+        return NextResponse.json(
+          { error: "Bạn không có quyền truy cập bài viết nguồn đã chọn." },
+          { status: 403 }
+        );
+      }
+    }
 
     if (sourceTasks.length === 0) {
       return NextResponse.json(

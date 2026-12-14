@@ -331,11 +331,21 @@ export const SAMPLE_COMMUNITY_GROUPS: Array<{
 export function normalizeExternalUrl(raw?: string | null): string | null {
   const trimmed = String(raw ?? "").trim();
   if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(trimmed)) {
-    return `https://${trimmed}`;
+  const candidate = /^https?:\/\//i.test(trimmed)
+    ? trimmed
+    : /^[a-z0-9-]+(\.[a-z0-9-]+)+/i.test(trimmed)
+      ? `https://${trimmed}`
+      : null;
+  if (!candidate) return null;
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
   }
-  return trimmed;
 }
 
 export function formatMemberCount(count?: number | null): string {

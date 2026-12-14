@@ -17,6 +17,9 @@ import type { UserRole } from "@/generated/prisma/client";
 import { formatTaskAssigneesLabel } from "@/lib/task-assignees";
 import { extractAssetIdFromPath, isInlineUploadedMedia } from "@/lib/inline-media";
 import { parseDataImageUri } from "@/lib/inline-media-server";
+import { canAccessTask } from "@/lib/permissions";
+import { isSafePublicOutboundUrl } from "@/lib/workflow-server";
+import type { AuthUser } from "@/lib/auth";
 import type { TaskItem } from "@/types/crm";
 
 export type {
@@ -313,7 +316,8 @@ interface InlineImagePart {
 
 async function fetchDeliverableImagesForGemini(
   task: TaskItem,
-  extraImageUrls?: string[]
+  extraImageUrls?: string[],
+  viewerUser?: AuthUser
 ): Promise<{
   parts: InlineImagePart[];
   skippedLinks: string[];
@@ -352,15 +356,22 @@ async function fetchDeliverableImagesForGemini(
       continue;
     }
 
-    // Ảnh tải lên nội bộ (/api/assets/<id>): đọc thẳng từ DB cột `inlineData` khi thực sự chạy AI Check
+    // Ảnh tải lên nội bộ (/api/assets/<id>): kiểm tra quyền truy cập task trước khi đọc `inlineData`
     const internalAssetId = extractAssetIdFromPath(previewUrl);
     if (internalAssetId) {
       try {
         const dbAsset = await prisma.assetLink.findUnique({
           where: { id: internalAssetId },
-          select: { inlineData: true, url: true },
+          select: { taskId: true, inlineData: true, url: true },
         });
-        const parsed = parseDataImageUri(dbAsset?.inlineData || dbAsset?.url);
+        if (
+          !dbAsset ||
+          (viewerUser && !(await canAccessTask(viewerUser, dbAsset.taskId)))
+        ) {
+          skippedLinks.push(asset.url);
+          continue;
+        }
+        const parsed = parseDataImageUri(dbAsset.inlineData || dbAsset.url);
         if (parsed && !parsed.mimeType.includes("svg")) {
           parts.push({
             label: asset.label,
@@ -376,7 +387,7 @@ async function fetchDeliverableImagesForGemini(
       continue;
     }
 
-    if (!/^https?:\/\//i.test(previewUrl)) {
+    if (!isSafePublicOutboundUrl(previewUrl)) {
       skippedLinks.push(asset.url);
       continue;
     }
@@ -428,6 +439,7 @@ export async function runGeminiOutputQcCheck(
     projectDescription?: string | null;
     extraImageUrls?: string[];
     viewerRole?: UserRole;
+    viewerUser?: AuthUser;
   }
 ): Promise<GeminiQcCheckResponse> {
   const { apiKey, model } = await resolveRawGeminiConfig();
@@ -443,7 +455,11 @@ export async function runGeminiOutputQcCheck(
 
   const [{ parts: imageParts, skippedLinks }, leaderDocs, includeDefaultQc] =
     await Promise.all([
-      fetchDeliverableImagesForGemini(task, options?.extraImageUrls),
+      fetchDeliverableImagesForGemini(
+        task,
+        options?.extraImageUrls,
+        options?.viewerUser
+      ),
       getActiveLeaderStandardsForTask(task.project.id, analyzed.category),
       getIncludeDefaultQcSetting(),
     ]);
@@ -465,6 +481,7 @@ export async function runGeminiOutputQcCheck(
           .update({
             where: { id: doc.id },
             data: { contentText: fetched.text },
+            select: { id: true },
           })
           .catch(() => {});
       }

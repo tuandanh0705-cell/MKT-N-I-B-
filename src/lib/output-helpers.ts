@@ -46,7 +46,7 @@ export const OUTPUT_CATEGORY_META: Record<
     accentBorder: "border-violet-200/80",
   },
   OTHER: {
-    label: "Web / Ads / Seeding",
+    label: "Web / Ads / Việc ngoài",
     shortLabel: "Khác",
     badgeClass: "bg-slate-100 text-slate-700 border-slate-200",
     accentBorder: "border-slate-200",
@@ -437,7 +437,9 @@ export function splitMediaOrderAssets(
 /** Sắp xếp ưu tiên đầu việc chờ duyệt và đầu việc đã nộp output lên đầu để Leader check nhanh. */
 export function sortTasksForOutputCheck(tasks: TaskItem[]): TaskItem[] {
   const getPriorityScore = (t: TaskItem): number => {
-    if (t.status === "WAITING_APPROVAL") return 5;
+    if (t.status === "WAITING_APPROVAL" || t.status === "REQUESTER_REVIEW") {
+      return 5;
+    }
     if (t.status === "BRIEF_REVIEW") return 4;
     if (t.status === "REVISION_NEEDED") return 3;
     const analyzed = analyzeTaskOutputs(t);

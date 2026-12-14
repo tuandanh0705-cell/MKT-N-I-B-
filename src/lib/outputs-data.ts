@@ -2,6 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { isMediaProductionUser } from "@/lib/constants";
 import { buildProjectVisibilityWhere } from "@/lib/permissions";
 import { analyzeTaskOutputs, sortTasksForOutputCheck } from "@/lib/output-helpers";
+import { canUserReviewRound1 } from "@/lib/workflow";
+import { buildMemberRound1ReviewWhere } from "@/lib/workflow-server";
 import { getGeminiConfigStatus } from "@/lib/gemini-ai";
 import {
   TASK_WITH_RECENT_COMMENTS_INCLUDE,
@@ -32,10 +34,15 @@ export async function getOutputsWorkspaceData(user: AuthUser) {
               archivedAt: null,
               dailyKpiKey: null,
               OR: [
-                { assigneeId: user.id },
-                { assignees: { some: { userId: user.id } } },
+                {
+                  status: { in: ["APPROVED_FINAL", "PUBLISHED", "DONE"] },
+                  OR: [
+                    { assigneeId: user.id },
+                    { assignees: { some: { userId: user.id } } },
+                  ],
+                },
+                buildMemberRound1ReviewWhere(user.id),
               ],
-              status: { in: ["APPROVED_FINAL", "PUBLISHED", "DONE"] },
             }
           : {
               deletedAt: null,
@@ -43,6 +50,28 @@ export async function getOutputsWorkspaceData(user: AuthUser) {
               OR: [
                 { assigneeId: user.id },
                 { assignees: { some: { userId: user.id } } },
+                {
+                  isMediaOrder: true,
+                  OR: [
+                    { requesterId: user.id },
+                    {
+                      parentTask: {
+                        OR: [
+                          { assigneeId: user.id },
+                          { assignees: { some: { userId: user.id } } },
+                          {
+                            AND: [
+                              { assigneeId: null },
+                              { assignees: { none: {} } },
+                              { requesterId: user.id },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+                buildMemberRound1ReviewWhere(user.id),
               ],
             },
       orderBy: [{ submittedAt: "desc" }, { updatedAt: "desc" }],
@@ -97,7 +126,14 @@ export async function getOutputsWorkspaceData(user: AuthUser) {
     if (analyzed.category === "CONTENT") contentCount += 1;
     if (analyzed.category === "IMAGE") imageCount += 1;
     if (analyzed.category === "VIDEO") videoCount += 1;
-    if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
+    if (isLeader) {
+      if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
+        needsReviewCount += 1;
+      }
+    } else if (
+      t.status === "REQUESTER_REVIEW" &&
+      canUserReviewRound1(t, user)
+    ) {
       needsReviewCount += 1;
     }
   }

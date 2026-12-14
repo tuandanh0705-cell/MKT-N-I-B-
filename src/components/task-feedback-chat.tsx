@@ -40,6 +40,8 @@ interface TaskFeedbackChatProps {
   taskId: string;
   taskCode?: string;
   initialComments?: TaskCommentItem[];
+  /** Khi parent đã tải full danh sách comment qua TASK_DETAIL_INCLUDE, bỏ qua lần fetch khởi tạo trùng lặp */
+  hasInitialSnapshot?: boolean;
   users?: SimpleUser[];
   currentUserId?: string;
   currentUserRole?: UserRole;
@@ -160,6 +162,7 @@ export function TaskFeedbackChat({
   taskId,
   taskCode,
   initialComments = [],
+  hasInitialSnapshot = false,
   users = [],
   currentUserId,
   currentUserRole,
@@ -184,7 +187,7 @@ export function TaskFeedbackChat({
       : null
   );
   const [loadingInitial, setLoadingInitial] = useState(
-    initialComments.length === 0
+    !hasInitialSnapshot && initialComments.length === 0
   );
   const [draft, setDraft] = useState("");
   const [attachmentUrl, setAttachmentUrl] = useState("");
@@ -231,7 +234,7 @@ export function TaskFeedbackChat({
     });
   }, []);
 
-  // Tải đầy đủ lịch sử feedback & đồng bộ tin mới dạng incremental (giãn nhịp 4s -> 10s -> 20s, dừng hẳn khi rảnh >10 phút hoặc tab ẩn)
+  // Tải lịch sử feedback & đồng bộ tin mới dạng incremental (giãn nhịp 8s -> 20s -> 45s, dừng hẳn khi rảnh >10 phút hoặc tab ẩn)
   useEffect(() => {
     let active = true;
     let inFlight = false;
@@ -242,9 +245,9 @@ export function TaskFeedbackChat({
 
     const getPollDelay = () => {
       const idleMs = Date.now() - lastActivityAt;
-      if (idleMs < 30_000) return 4000;
-      if (idleMs < 120_000) return 10_000;
-      return 20_000;
+      if (idleMs < 40_000) return 8_000;
+      if (idleMs < 180_000) return 20_000;
+      return 45_000;
     };
 
     const scheduleNext = () => {
@@ -328,7 +331,12 @@ export function TaskFeedbackChat({
       }
     };
 
-    void loadInitial().finally(scheduleNext);
+    if (hasInitialSnapshot && currentUserId) {
+      scrollToBottom(false);
+      scheduleNext();
+    } else {
+      void loadInitial().finally(scheduleNext);
+    }
 
     const onVisible = () => {
       if (document.visibilityState !== "visible") {

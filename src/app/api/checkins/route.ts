@@ -1,9 +1,16 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { canAccessTask } from "@/lib/permissions";
 import { getVnDateString } from "@/lib/dates";
 import { createNotification } from "@/lib/notifications";
 import type { CheckinStatus } from "@/generated/prisma/client";
+
+const VALID_CHECKIN_STATUSES = new Set<CheckinStatus>([
+  "ON_TRACK",
+  "AT_RISK",
+  "DONE_TODAY",
+]);
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -48,10 +55,24 @@ export async function POST(request: Request) {
 
   try {
     const body = await request.json();
-    const status = (body.status as CheckinStatus) || "ON_TRACK";
+    const rawStatus = body.status ? String(body.status) : "ON_TRACK";
+    if (!VALID_CHECKIN_STATUSES.has(rawStatus as CheckinStatus)) {
+      return NextResponse.json(
+        { error: "Trạng thái check-in không hợp lệ." },
+        { status: 400 }
+      );
+    }
+    const status = rawStatus as CheckinStatus;
     const note = body.note ? String(body.note).trim() : null;
-    const taskId = body.taskId ? String(body.taskId) : null;
+    const taskId = body.taskId ? String(body.taskId).trim() : null;
     const checkinDate = getVnDateString();
+
+    if (taskId && !(await canAccessTask(user, taskId))) {
+      return NextResponse.json(
+        { error: "Bạn không có quyền check-in trên đầu việc này." },
+        { status: 403 }
+      );
+    }
 
     if (status === "AT_RISK" && !note) {
       return NextResponse.json(

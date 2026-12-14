@@ -58,6 +58,14 @@ export default async function MyWorkPage({
               { assigneeId: user.id },
               { assignees: { some: { userId: user.id } } },
               { requesterId: user.id },
+              {
+                parentTask: {
+                  OR: [
+                    { assigneeId: user.id },
+                    { assignees: { some: { userId: user.id } } },
+                  ],
+                },
+              },
             ],
           },
       orderBy: [{ dueAt: "asc" }, { scheduledPublishAt: "asc" }, { createdAt: "desc" }],

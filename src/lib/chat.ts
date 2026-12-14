@@ -595,12 +595,18 @@ export async function migrateLegacyDirectAnonymousMessagesOnce(): Promise<void> 
   return legacyAnonymousMigrationPromise;
 }
 
+let defaultChatRoomsEnsured = false;
+
 /**
  * Tạo sẵn 2 kênh mặc định của Băng Mũ Rơm nếu hệ thống chưa có phòng chat nào.
  */
 export async function ensureDefaultChatRooms() {
+  if (defaultChatRoomsEnsured) return;
   const existingCount = await prisma.chatRoom.count();
-  if (existingCount > 0) return;
+  if (existingCount > 0) {
+    defaultChatRoomsEnsured = true;
+    return;
+  }
 
   const activeUsers = await prisma.user.findMany({
     where: { isActive: true },
@@ -670,13 +676,16 @@ export async function joinPinnedChatRooms(userId: string) {
     select: { id: true },
   });
 
-  for (const room of pinnedRooms) {
-    await prisma.chatParticipant.upsert({
-      where: { roomId_userId: { roomId: room.id, userId } },
-      create: { roomId: room.id, userId, isAdmin: false },
-      update: {},
-    });
-  }
+  if (pinnedRooms.length === 0) return;
+
+  await prisma.chatParticipant.createMany({
+    data: pinnedRooms.map((room) => ({
+      roomId: room.id,
+      userId,
+      isAdmin: false,
+    })),
+    skipDuplicates: true,
+  });
 }
 
 async function getUnreadCountMapByRoom(

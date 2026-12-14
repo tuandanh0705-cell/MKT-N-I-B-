@@ -30,6 +30,7 @@ import { TASK_NATURE_META } from "@/lib/report-grouping";
 import { normalizeSubtasks } from "@/lib/subtasks";
 import { formatTaskAssigneesLabel, getTaskAssignees } from "@/lib/task-assignees";
 import { canUserDeleteTask } from "@/lib/task-delete";
+import { getSubmitReviewButtonLabel } from "@/lib/workflow";
 import type { SimpleUser, TaskItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
@@ -120,7 +121,13 @@ export function MyWorkTaskRow({
     currentUserRole !== "LEADER" && taskRequiresLeaderApproval(t);
   const canDirectComplete =
     !requiresApproval || t.status === "APPROVED_FINAL" || isCompleted;
-  const isWaitingApproval = t.status === "WAITING_APPROVAL";
+  const isWaitingApproval =
+    t.status === "WAITING_APPROVAL" || t.status === "REQUESTER_REVIEW";
+  const submitReviewMeta = getSubmitReviewButtonLabel(
+    t,
+    currentUserId,
+    currentUserRole
+  );
   const canSubmitReview =
     Boolean(onSubmitForReview) &&
     currentUserRole !== "LEADER" &&
@@ -176,8 +183,16 @@ export function MyWorkTaskRow({
           </button>
         ) : isWaitingApproval ? (
           <span
-            title="Đã gửi Leader duyệt — đang chờ phản hồi"
-            className="mt-0.5 w-[18px] h-[18px] rounded-full border-2 border-violet-400 bg-violet-50 text-violet-600 flex items-center justify-center shrink-0"
+            title={
+              t.status === "REQUESTER_REVIEW"
+                ? "Đã gửi người Order kiểm tra vòng 1 — đang chờ phản hồi"
+                : "Đã gửi Leader duyệt — đang chờ phản hồi"
+            }
+            className={`mt-0.5 w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center shrink-0 ${
+              t.status === "REQUESTER_REVIEW"
+                ? "border-cyan-400 bg-cyan-50 text-cyan-600"
+                : "border-violet-400 bg-violet-50 text-violet-600"
+            }`}
           >
             <Clock className="w-2.5 h-2.5" />
           </span>
@@ -186,11 +201,13 @@ export function MyWorkTaskRow({
             type="button"
             disabled={togglingTaskId === t.id}
             onClick={() => onSubmitForReview?.(t)}
-            title="Bài Content / Ấn phẩm cần gửi Leader duyệt — bấm để Gửi duyệt"
+            title={submitReviewMeta.shortHint}
             className={`mt-0.5 w-[18px] h-[18px] rounded-full border-2 flex items-center justify-center shrink-0 transition cursor-pointer ${
               t.status === "REVISION_NEEDED"
                 ? "border-rose-500 bg-rose-50 text-rose-600 hover:bg-rose-100"
-                : "border-sky-400 bg-sky-50 text-sky-600 hover:bg-sky-100"
+                : submitReviewMeta.routesToRequester
+                  ? "border-cyan-400 bg-cyan-50 text-cyan-600 hover:bg-cyan-100"
+                  : "border-sky-400 bg-sky-50 text-sky-600 hover:bg-sky-100"
             }`}
           >
             <Send className="w-2.5 h-2.5" />
@@ -225,11 +242,17 @@ export function MyWorkTaskRow({
                   type="button"
                   disabled={togglingTaskId === t.id}
                   onClick={() => onSubmitForReview?.(t)}
-                  title="Nộp thành phẩm lên hàng đợi Leader duyệt QC"
-                  className="rounded-lg bg-sky-600 hover:bg-sky-700 text-white px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-xs"
+                  title={submitReviewMeta.shortHint}
+                  className={`rounded-lg text-white px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-xs ${
+                    submitReviewMeta.routesToRequester
+                      ? "bg-cyan-600 hover:bg-cyan-700"
+                      : "bg-sky-600 hover:bg-sky-700"
+                  }`}
                 >
                   <Send className="w-3 h-3" />
-                  {t.status === "REVISION_NEEDED" ? "Gửi duyệt lại" : "Gửi duyệt"}
+                  {t.status === "REVISION_NEEDED"
+                    ? submitReviewMeta.revisionLabel
+                    : submitReviewMeta.label}
                 </button>
               )}
 

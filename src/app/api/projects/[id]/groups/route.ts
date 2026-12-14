@@ -136,9 +136,22 @@ export async function POST(
         byNameType.set(`${eg.groupType}:${eg.name.trim().toLowerCase()}`, eg.id);
       }
 
-      let createdCount = 0;
       let linkedExistingCount = 0;
       const toLinkIds: string[] = [];
+      const toCreateData: Array<{
+        name: string;
+        url: string | null;
+        groupType: CommunityGroupType;
+        category: string | null;
+        memberCount: number;
+        postingRule: CommunityGroupRule;
+        healthStatus: CommunityGroupHealth;
+        targetCadence: string | null;
+        ruleNote: string | null;
+        zaloGroupId: string | null;
+        picId: string | null;
+      }> = [];
+      const pendingKeys = new Set<string>();
 
       for (const row of rawItems.slice(0, 300)) {
         const name = String(row.name ?? "").trim().slice(0, 160);
@@ -157,41 +170,52 @@ export async function POST(
           continue;
         }
 
-        const created = await prisma.communityGroup.create({
-          data: {
-            name,
-            url,
-            groupType,
-            category:
-              typeof row.category === "string" && row.category.trim()
-                ? row.category.trim().slice(0, 60)
-                : null,
-            memberCount: Math.max(0, Math.floor(Number(row.memberCount) || 0)),
-            postingRule: parseRule(row.postingRule),
-            healthStatus: parseHealth(row.healthStatus),
-            targetCadence:
-              typeof row.targetCadence === "string" && row.targetCadence.trim()
-                ? row.targetCadence.trim().slice(0, 60)
-                : null,
-            ruleNote:
-              typeof row.ruleNote === "string" && row.ruleNote.trim()
-                ? row.ruleNote.trim().slice(0, 400)
-                : null,
-            zaloGroupId:
-              typeof row.zaloGroupId === "string" && row.zaloGroupId.trim()
-                ? row.zaloGroupId.trim().slice(0, 120)
-                : null,
-            picId:
-              typeof row.picId === "string" && row.picId.trim()
-                ? row.picId.trim()
-                : defaultPicId,
-          },
+        const dedupeKey = url
+          ? `u:${url.toLowerCase()}`
+          : `n:${groupType}:${name.toLowerCase()}`;
+        if (pendingKeys.has(dedupeKey)) continue;
+        pendingKeys.add(dedupeKey);
+
+        toCreateData.push({
+          name,
+          url,
+          groupType,
+          category:
+            typeof row.category === "string" && row.category.trim()
+              ? row.category.trim().slice(0, 60)
+              : null,
+          memberCount: Math.max(0, Math.floor(Number(row.memberCount) || 0)),
+          postingRule: parseRule(row.postingRule),
+          healthStatus: parseHealth(row.healthStatus),
+          targetCadence:
+            typeof row.targetCadence === "string" && row.targetCadence.trim()
+              ? row.targetCadence.trim().slice(0, 60)
+              : null,
+          ruleNote:
+            typeof row.ruleNote === "string" && row.ruleNote.trim()
+              ? row.ruleNote.trim().slice(0, 400)
+              : null,
+          zaloGroupId:
+            typeof row.zaloGroupId === "string" && row.zaloGroupId.trim()
+              ? row.zaloGroupId.trim().slice(0, 120)
+              : null,
+          picId:
+            typeof row.picId === "string" && row.picId.trim()
+              ? row.picId.trim()
+              : defaultPicId,
+        });
+      }
+
+      let createdCount = 0;
+      if (toCreateData.length > 0) {
+        const createdRows = await prisma.communityGroup.createManyAndReturn({
+          data: toCreateData,
           select: { id: true },
         });
-        createdCount += 1;
-        toLinkIds.push(created.id);
-        if (url) byUrl.set(url.toLowerCase(), created.id);
-        byNameType.set(`${groupType}:${name.toLowerCase()}`, created.id);
+        createdCount = createdRows.length;
+        for (const r of createdRows) {
+          toLinkIds.push(r.id);
+        }
       }
 
       if (toLinkIds.length > 0) {
@@ -325,7 +349,10 @@ export async function PATCH(
 
       if (Object.keys(updateData).length > 0) {
         await prisma.communityGroup.updateMany({
-          where: { id: { in: groupIds } },
+          where: {
+            id: { in: groupIds },
+            projectLinks: { some: { projectId } },
+          },
           data: updateData,
         });
       }
@@ -338,6 +365,17 @@ export async function PATCH(
     const groupId = String(body.groupId ?? "").trim();
     if (!groupId) {
       return NextResponse.json({ error: "Thiếu groupId." }, { status: 400 });
+    }
+
+    const linkExists = await prisma.projectCommunityGroup.findFirst({
+      where: { projectId, groupId },
+      select: { groupId: true },
+    });
+    if (!linkExists) {
+      return NextResponse.json(
+        { error: "Group này không thuộc dự án hiện tại." },
+        { status: 404 }
+      );
     }
 
     const updateData: Record<string, unknown> = {};
