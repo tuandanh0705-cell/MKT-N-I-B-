@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Copy, ImagePlus, Link2, Smile } from "lucide-react";
+import { Copy, Film, ImagePlus, Link2, Smile } from "lucide-react";
 import {
   AssetPreviewGallery,
   compressImageFileForUpload,
@@ -14,6 +14,8 @@ import {
 import { FacebookPostPreview } from "@/components/facebook-post-preview";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { useToast } from "@/components/toast-provider";
+import { uploadDemoVideoFile } from "@/lib/asset-video-client";
+import { isVideoMediaUrl } from "@/lib/inline-media";
 import {
   getTaskPreviewAssets,
   getTaskPreviewMediaUrls,
@@ -67,6 +69,8 @@ export function TaskDrawerQcTab({
   const [assetLabel, setAssetLabel] = useState("");
   const [assetUrl, setAssetUrl] = useState("");
   const [uploadingDemoImg, setUploadingDemoImg] = useState(false);
+  const [uploadingDemoVid, setUploadingDemoVid] = useState(false);
+  const [demoVidProgress, setDemoVidProgress] = useState<number | null>(null);
 
   const [prevTask, setPrevTask] = useState(task);
   if (prevTask !== task) {
@@ -112,6 +116,62 @@ export function TaskDrawerQcTab({
       showToast("Không tải được ảnh Demo lên. Vui lòng thử ảnh khác.", "error");
     } finally {
       setUploadingDemoImg(false);
+    }
+  }
+
+  async function handleUploadDemoVideos(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploadingDemoVid(true);
+    setDemoVidProgress(0);
+    try {
+      const selected = Array.from(files).slice(0, 3);
+      const uploaded: Array<{ kind: AssetKind; label: string; url: string }> = [];
+      for (let i = 0; i < selected.length; i += 1) {
+        const file = selected[i];
+        const result = await uploadDemoVideoFile(file, {
+          onProgress: (pct) => {
+            const overall = Math.round(((i + pct / 100) / selected.length) * 100);
+            setDemoVidProgress(overall);
+          },
+        });
+        uploaded.push({
+          kind:
+            assetKind === "FINAL"
+              ? "FINAL"
+              : assetKind === "BRIEF_REF"
+                ? "BRIEF_REF"
+                : "DEMO",
+          label:
+            assetLabel.trim() ||
+            file.name.replace(/\.[^.]+$/, "").slice(0, 80) ||
+            (assetKind === "BRIEF_REF"
+              ? "Video mẫu / Demo người order"
+              : "Video Demo"),
+          url: result.url,
+        });
+      }
+      if (uploaded.length === 0) return;
+      await onRunPatch(
+        { newAssets: uploaded },
+        `Đã tải lên ${uploaded.length} video ${
+          assetKind === "FINAL"
+            ? "Final"
+            : assetKind === "BRIEF_REF"
+              ? "mẫu / Demo người order"
+              : "Demo"
+        }!`
+      );
+      setAssetLabel("");
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Không tải được video Demo lên. Vui lòng thử video khác (tối đa 25 MB).",
+        "error"
+      );
+    } finally {
+      setUploadingDemoVid(false);
+      setDemoVidProgress(null);
     }
   }
 
@@ -290,11 +350,13 @@ export function TaskDrawerQcTab({
                             item.label ||
                             (item.url.startsWith("data:image/")
                               ? `Ảnh demo bài viết #${idx + 1}`
-                              : "Ảnh / Thành phẩm bài viết"),
+                              : isVideoMediaUrl(item.url)
+                                ? `Video demo bài viết #${idx + 1}`
+                                : "Ảnh / Video bài viết"),
                           url: item.url,
                         })),
                       },
-                      `Đã lưu & đồng bộ ${cleaned.length} ảnh đúng thứ tự vào bài viết.`
+                      `Đã lưu & đồng bộ ${cleaned.length} ảnh/video đúng thứ tự vào bài viết.`
                     );
                   }}
                   onReorderSavedAssets={async (orderedAssetIds) => {
@@ -334,27 +396,58 @@ export function TaskDrawerQcTab({
             </h3>
           </div>
 
-          <label
-            data-testid="qc-upload-demo-img-label"
-            className={`rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
-              saving || uploadingDemoImg ? "opacity-60 pointer-events-none" : ""
-            }`}
-          >
-            <ImagePlus className="w-3.5 h-3.5" />
-            {uploadingDemoImg ? "Đang tải ảnh..." : "Tải ảnh Demo lên"}
-            <input
-              type="file"
-              accept="image/*"
-              multiple
-              data-testid="qc-upload-demo-img-input"
-              className="hidden"
-              disabled={saving || uploadingDemoImg}
-              onChange={(e) => {
-                void handleUploadDemoImages(e.target.files);
-                e.target.value = "";
-              }}
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              data-testid="qc-upload-demo-img-label"
+              className={`rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                saving || uploadingDemoImg || uploadingDemoVid
+                  ? "opacity-60 pointer-events-none"
+                  : ""
+              }`}
+            >
+              <ImagePlus className="w-3.5 h-3.5" />
+              {uploadingDemoImg ? "Đang tải ảnh..." : "Tải ảnh Demo lên"}
+              <input
+                type="file"
+                accept="image/*"
+                multiple
+                data-testid="qc-upload-demo-img-input"
+                className="hidden"
+                disabled={saving || uploadingDemoImg || uploadingDemoVid}
+                onChange={(e) => {
+                  void handleUploadDemoImages(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+
+            <label
+              data-testid="qc-upload-demo-video-label"
+              title="Tải video demo trực tiếp (MP4, WebM, MOV • tối đa 25MB/video)"
+              className={`rounded-xl border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-900 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                saving || uploadingDemoImg || uploadingDemoVid
+                  ? "opacity-60 pointer-events-none"
+                  : ""
+              }`}
+            >
+              <Film className="w-3.5 h-3.5" />
+              {uploadingDemoVid
+                ? `Đang tải video (${demoVidProgress ?? 0}%)...`
+                : "Tải Video Demo"}
+              <input
+                type="file"
+                accept="video/mp4,video/webm,video/quicktime,video/x-m4v,video/ogg,.mp4,.webm,.mov,.m4v,.ogv"
+                multiple
+                data-testid="qc-upload-demo-video-input"
+                className="hidden"
+                disabled={saving || uploadingDemoImg || uploadingDemoVid}
+                onChange={(e) => {
+                  void handleUploadDemoVideos(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
         </div>
 
         {task.isOutsideDepartment && (

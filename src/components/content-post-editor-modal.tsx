@@ -531,7 +531,9 @@ function ContentPostEditorInner({
             entry.label?.trim() ||
             (entry.url.startsWith("data:image/")
               ? `Ảnh demo bài viết #${idx + 1}`
-              : "Ảnh / Thành phẩm bài viết"),
+              : entry.url.startsWith("/api/assets/video/")
+                ? `Video demo bài viết #${idx + 1}`
+                : "Ảnh / Thành phẩm bài viết"),
           url: entry.url,
           sortOrder: idx,
         });

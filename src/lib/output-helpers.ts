@@ -4,7 +4,11 @@ import {
   type MediaBriefItem,
 } from "@/lib/media-brief";
 import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
-import { isInlineUploadedMedia } from "@/lib/inline-media";
+import {
+  isInlineUploadedMedia,
+  isUploadedVideoAssetPath,
+  isVideoMediaUrl,
+} from "@/lib/inline-media";
 import type { AssetLinkItem, TaskItem } from "@/types/crm";
 import type { TaskType } from "@/generated/prisma/client";
 
@@ -98,10 +102,31 @@ export function extractAssetPreviewImageUrl(rawUrl: string): string | null {
   return null;
 }
 
+/**
+ * Nhận diện media xem trước (cả ảnh lẫn video demo đã tải lên hoặc link .mp4/.webm/.mov).
+ */
+export function extractAssetPreviewMedia(
+  rawUrl: string
+): { url: string; mediaType: "IMAGE" | "VIDEO" } | null {
+  const url = (rawUrl || "").trim();
+  if (!url) return null;
+  if (isVideoMediaUrl(url)) {
+    return { url, mediaType: "VIDEO" };
+  }
+  const imageUrl = extractAssetPreviewImageUrl(url);
+  if (imageUrl) {
+    return { url: imageUrl, mediaType: "IMAGE" };
+  }
+  return null;
+}
+
 /** Rút gọn tên nguồn/nền tảng của link sản phẩm để hiển thị rõ ràng. */
 export function getAssetDomainLabel(rawUrl: string): string {
   const url = (rawUrl || "").trim();
   if (!url) return "Link";
+  if (isUploadedVideoAssetPath(url)) {
+    return "Video tải lên";
+  }
   if (isInlineUploadedMedia(url)) {
     return "Ảnh tải lên";
   }
@@ -200,7 +225,7 @@ function isBriefAssetPostVisual(
 ): boolean {
   if (asset.kind !== "BRIEF_REF") return false;
   if (asset.label === "Ảnh / Thành phẩm bài viết") return true;
-  if (isInlineUploadedMedia(asset.url)) {
+  if (isInlineUploadedMedia(asset.url) || isUploadedVideoAssetPath(asset.url)) {
     return true;
   }
   if (category === "CONTENT" && !isMediaOrder) return true;
@@ -245,14 +270,14 @@ export function getTaskPreviewAssets(
     result.push(a);
   }
 
-  const hasAnyPreviewImage = result.some(
-    (a) => extractAssetPreviewImageUrl(a.url) !== null
+  const hasAnyPreviewMedia = result.some(
+    (a) => extractAssetPreviewMedia(a.url) !== null
   );
-  if (!hasAnyPreviewImage && remainingBriefAssets.length > 0) {
+  if (!hasAnyPreviewMedia && remainingBriefAssets.length > 0) {
     for (const a of sortAssetsForDisplay(remainingBriefAssets)) {
       const cleaned = (a.url || "").trim();
       if (!cleaned || seen.has(cleaned)) continue;
-      if (extractAssetPreviewImageUrl(cleaned)) {
+      if (extractAssetPreviewMedia(cleaned)) {
         seen.add(cleaned);
         result.push(a);
       }

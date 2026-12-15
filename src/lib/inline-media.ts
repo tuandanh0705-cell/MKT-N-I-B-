@@ -8,6 +8,8 @@
  */
 
 const ASSET_PATH_RE = /^\/api\/assets\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
+const UPLOADED_VIDEO_ASSET_PATH_RE =
+  /^\/api\/assets\/video\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
 const PUBLIC_ASSET_PATH_RE =
   /^\/api\/intake\/public\/assets\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
 const COMMENT_ATTACHMENT_PATH_RE =
@@ -28,6 +30,30 @@ export function isAssetImagePath(url: string | null | undefined): boolean {
   if (!url) return false;
   const trimmed = url.trim();
   return ASSET_PATH_RE.test(trimmed) || PUBLIC_ASSET_PATH_RE.test(trimmed);
+}
+
+export function isUploadedVideoAssetPath(
+  url: string | null | undefined
+): boolean {
+  if (!url) return false;
+  return UPLOADED_VIDEO_ASSET_PATH_RE.test(url.trim());
+}
+
+export function extractUploadedVideoAssetId(
+  url: string | null | undefined
+): string | null {
+  if (!url) return null;
+  const m = url.trim().match(UPLOADED_VIDEO_ASSET_PATH_RE);
+  return m?.[1] ?? null;
+}
+
+export function isVideoMediaUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (isUploadedVideoAssetPath(trimmed)) return true;
+  if (/^data:video\//i.test(trimmed)) return true;
+  if (/\.(mp4|webm|mov|m4v|ogv)(\?.*)?$/i.test(trimmed)) return true;
+  return false;
 }
 
 export function extractAssetIdFromPath(
@@ -85,6 +111,14 @@ export function isInlineUploadedMedia(url: string | null | undefined): boolean {
 
 export function buildAssetImagePath(assetId: string): string {
   return `/api/assets/${assetId}`;
+}
+
+export function buildUploadedVideoAssetPath(videoId: string): string {
+  return `/api/assets/video/${videoId}`;
+}
+
+export function buildUploadedVideoAssetDownloadPath(videoId: string): string {
+  return `/api/assets/video/${videoId}?download=1`;
 }
 
 export function buildPublicAssetImagePath(

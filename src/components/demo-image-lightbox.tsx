@@ -5,11 +5,18 @@ import { createPortal } from "react-dom";
 import {
   ChevronLeft,
   ChevronRight,
+  Download,
   ExternalLink,
+  Film,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import {
+  buildUploadedVideoAssetDownloadPath,
+  extractUploadedVideoAssetId,
+  isVideoMediaUrl,
+} from "@/lib/inline-media";
 
 interface DemoImageLightboxProps {
   images: string[];
@@ -69,8 +76,15 @@ export function DemoImageLightbox({
   }
 
   const currentSrc = images[activeIndex];
-  const highResSrc = getHighResLightboxUrl(currentSrc);
+  const isCurrentVideo = isVideoMediaUrl(currentSrc);
+  const highResSrc = isCurrentVideo
+    ? currentSrc
+    : getHighResLightboxUrl(currentSrc);
   const isExternalHttp = /^https?:\/\//i.test(currentSrc);
+  const uploadedVidId = extractUploadedVideoAssetId(currentSrc);
+  const videoDownloadUrl = uploadedVidId
+    ? buildUploadedVideoAssetDownloadPath(uploadedVidId)
+    : currentSrc;
 
   function goPrev() {
     if (images.length <= 1 || activeIndex === null) return;
@@ -102,7 +116,7 @@ export function DemoImageLightbox({
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="rounded-full bg-white/15 border border-white/20 px-3 py-1 text-xs font-extrabold tracking-wide shrink-0">
-            Ảnh {activeIndex + 1} / {images.length}
+            {isCurrentVideo ? "Video" : "Ảnh"} {activeIndex + 1} / {images.length}
           </span>
           {title && (
             <span className="text-xs sm:text-sm font-semibold text-white/85 truncate">
@@ -112,24 +126,40 @@ export function DemoImageLightbox({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setZoomed((z) => !z)}
-            title={zoomed ? "Thu về vừa màn hình" : "Phóng to để đọc chữ rõ hơn"}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 text-xs font-bold text-white cursor-pointer transition"
-          >
-            {zoomed ? (
-              <>
-                <ZoomOut className="w-4 h-4" />
-                <span className="hidden sm:inline">Vừa khung</span>
-              </>
-            ) : (
-              <>
-                <ZoomIn className="w-4 h-4" />
-                <span className="hidden sm:inline">Phóng to</span>
-              </>
-            )}
-          </button>
+          {!isCurrentVideo && (
+            <button
+              type="button"
+              onClick={() => setZoomed((z) => !z)}
+              title={zoomed ? "Thu về vừa màn hình" : "Phóng to để đọc chữ rõ hơn"}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 text-xs font-bold text-white cursor-pointer transition"
+            >
+              {zoomed ? (
+                <>
+                  <ZoomOut className="w-4 h-4" />
+                  <span className="hidden sm:inline">Vừa khung</span>
+                </>
+              ) : (
+                <>
+                  <ZoomIn className="w-4 h-4" />
+                  <span className="hidden sm:inline">Phóng to</span>
+                </>
+              )}
+            </button>
+          )}
+
+          {isCurrentVideo && (
+            <a
+              href={videoDownloadUrl}
+              download
+              target="_blank"
+              rel="noopener noreferrer"
+              title="Tải video demo về máy"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 text-xs font-bold text-white transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Tải video</span>
+            </a>
+          )}
 
           {isExternalHttp && (
             <a
@@ -179,20 +209,37 @@ export function DemoImageLightbox({
         <div
           onClick={(e) => e.stopPropagation()}
           className={`flex items-center justify-center ${
-            zoomed ? "min-w-fit min-h-fit p-4" : "max-w-full max-h-full"
+            zoomed && !isCurrentVideo
+              ? "min-w-fit min-h-fit p-4"
+              : "max-w-full max-h-full"
           }`}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={highResSrc}
-            alt={title ? `${title} — Ảnh ${activeIndex + 1}` : `Ảnh demo ${activeIndex + 1}`}
-            onClick={() => setZoomed((z) => !z)}
-            className={`rounded-xl shadow-2xl bg-black/30 transition-all duration-200 ${
-              zoomed
-                ? "max-w-none w-auto max-h-none cursor-zoom-out"
-                : "max-w-[92vw] max-h-[78vh] w-auto h-auto object-contain cursor-zoom-in"
-            }`}
-          />
+          {isCurrentVideo ? (
+            <video
+              key={highResSrc}
+              src={highResSrc}
+              controls
+              autoPlay
+              playsInline
+              className="max-w-[92vw] max-h-[78vh] rounded-xl shadow-2xl bg-black"
+            />
+          ) : (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src={highResSrc}
+              alt={
+                title
+                  ? `${title} — Ảnh ${activeIndex + 1}`
+                  : `Ảnh demo ${activeIndex + 1}`
+              }
+              onClick={() => setZoomed((z) => !z)}
+              className={`rounded-xl shadow-2xl bg-black/30 transition-all duration-200 ${
+                zoomed
+                  ? "max-w-none w-auto max-h-none cursor-zoom-out"
+                  : "max-w-[92vw] max-h-[78vh] w-auto h-auto object-contain cursor-zoom-in"
+              }`}
+            />
+          )}
         </div>
 
         {images.length > 1 && (
@@ -219,6 +266,7 @@ export function DemoImageLightbox({
         >
           {images.map((src, idx) => {
             const active = idx === activeIndex;
+            const thumbIsVideo = isVideoMediaUrl(src);
             return (
               <button
                 key={`${src.slice(0, 40)}-${idx}`}
@@ -233,12 +281,18 @@ export function DemoImageLightbox({
                     : "border-white/25 opacity-60 hover:opacity-95"
                 }`}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={src}
-                  alt={`Thumbnail ${idx + 1}`}
-                  className="w-full h-full object-cover"
-                />
+                {thumbIsVideo ? (
+                  <div className="w-full h-full bg-slate-900 text-amber-300 flex items-center justify-center">
+                    <Film className="w-5 h-5" />
+                  </div>
+                ) : (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={src}
+                    alt={`Thumbnail ${idx + 1}`}
+                    className="w-full h-full object-cover"
+                  />
+                )}
               </button>
             );
           })}

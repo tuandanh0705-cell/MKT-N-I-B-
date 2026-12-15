@@ -286,22 +286,24 @@ function OutputInspectorInner({
               item.label ||
               (item.url.startsWith("data:image/")
                 ? `Ảnh demo bài viết #${idx + 1}`
-                : "Ảnh / Thành phẩm bài viết"),
+                : item.url.startsWith("/api/assets/video/")
+                  ? `Video demo bài viết #${idx + 1}`
+                  : "Ảnh / Video bài viết"),
             url: item.url,
           })),
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Không lưu được ảnh demo.", "error");
+        showToast(data.error || "Không lưu được media demo.", "error");
         return;
       }
       if (data.task) {
         onUpdated(data.task as TaskItem);
       }
-      showToast(`Đã lưu & đồng bộ ${cleaned.length} ảnh đúng thứ tự vào bài viết.`);
+      showToast(`Đã lưu & đồng bộ ${cleaned.length} ảnh/video đúng thứ tự vào bài viết.`);
     } catch {
-      showToast("Lỗi kết nối khi lưu ảnh demo.", "error");
+      showToast("Lỗi kết nối khi lưu media demo.", "error");
     }
   }
 

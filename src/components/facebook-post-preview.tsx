@@ -8,10 +8,13 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Film,
   GripVertical,
   ImagePlus,
   Link2,
+  Loader2,
   Monitor,
+  Play,
   Smartphone,
   X,
   ZoomIn,
@@ -29,9 +32,11 @@ import {
   type SocialMockupPlatform,
 } from "@/components/social-mockup-cards";
 import { FbLayoutSelector } from "@/components/fb-layout-selector";
+import { uploadDemoVideoFile } from "@/lib/asset-video-client";
+import { isVideoMediaUrl } from "@/lib/inline-media";
 import {
   compareFileNamesNaturally,
-  extractAssetPreviewImageUrl,
+  extractAssetPreviewMedia,
 } from "@/lib/output-helpers";
 
 export interface DraftDemoImageItem {
@@ -50,6 +55,7 @@ export interface SavedPreviewAssetItem {
 interface UnifiedStripItem {
   key: string;
   kind: "SAVED" | "DRAFT" | "EXTRA";
+  mediaType: "IMAGE" | "VIDEO";
   assetId?: string;
   draftKey?: string;
   rawUrl: string;
@@ -152,8 +158,11 @@ function fileToSmallDataUrl(file: File): Promise<string> {
 
 function shortenFileLabel(label: string): string {
   const cleaned = (label || "").trim();
-  if (!cleaned) return "Ảnh";
-  return cleaned.replace(/\.(png|jpe?g|webp|gif|bmp|avif)$/i, "");
+  if (!cleaned) return "Media";
+  return cleaned.replace(
+    /\.(png|jpe?g|webp|gif|bmp|avif|mp4|webm|mov|m4v|ogv)$/i,
+    ""
+  );
 }
 
 function reorderArray<T>(list: T[], fromIndex: number, toIndex: number): T[] {
@@ -214,6 +223,10 @@ export function FacebookPostPreview({
     string[] | null
   >(null);
   const [savingDemoImages, setSavingDemoImages] = useState(false);
+  const [uploadingVideoProgress, setUploadingVideoProgress] = useState<
+    number | null
+  >(null);
+  const [videoUploadError, setVideoUploadError] = useState<string | null>(null);
   const [reorderingAssets, setReorderingAssets] = useState(false);
   const [removingAssetId, setRemovingAssetId] = useState<string | null>(null);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
@@ -273,52 +286,61 @@ export function FacebookPostPreview({
     return list;
   }, [savedAssets, mediaUrl, mediaUrls]);
 
-  // Xây dựng danh sách ảnh xem trước hợp nhất: ảnh đã lưu -> ảnh nháp mới thêm -> link ảnh ngoài
+  // Xây dựng danh sách ảnh & video xem trước hợp nhất: đã lưu -> nháp mới thêm -> link ảnh/video ngoài
   const orderedStripItems: UnifiedStripItem[] = useMemo(() => {
     const baseItems: UnifiedStripItem[] = [];
     const seenPreviewUrls = new Set<string>();
 
     if (savedAssets && savedAssets.length > 0) {
       for (const asset of savedAssets) {
-        const previewUrl = extractAssetPreviewImageUrl(asset.url);
-        if (!previewUrl || seenPreviewUrls.has(previewUrl)) continue;
-        seenPreviewUrls.add(previewUrl);
+        const media = extractAssetPreviewMedia(asset.url);
+        if (!media || seenPreviewUrls.has(media.url)) continue;
+        seenPreviewUrls.add(media.url);
         baseItems.push({
           key: `saved:${asset.id}`,
           kind: "SAVED",
+          mediaType: media.mediaType,
           assetId: asset.id,
           rawUrl: asset.url,
-          previewUrl,
-          label: asset.label || "Ảnh đính kèm",
+          previewUrl: media.url,
+          label:
+            asset.label ||
+            (media.mediaType === "VIDEO" ? "Video đính kèm" : "Ảnh đính kèm"),
         });
       }
     }
 
     for (const draft of activeDraftItems) {
-      const previewUrl = extractAssetPreviewImageUrl(draft.url) || draft.url;
+      const media = extractAssetPreviewMedia(draft.url);
+      const previewUrl = media?.url || draft.url;
+      const mediaType: "IMAGE" | "VIDEO" =
+        media?.mediaType || (isVideoMediaUrl(draft.url) ? "VIDEO" : "IMAGE");
       if (!previewUrl || seenPreviewUrls.has(previewUrl)) continue;
       seenPreviewUrls.add(previewUrl);
       baseItems.push({
         key: `draft:${draft.key}`,
         kind: "DRAFT",
+        mediaType,
         draftKey: draft.key,
         rawUrl: draft.url,
         previewUrl,
-        label: draft.label || "Ảnh demo",
+        label:
+          draft.label || (mediaType === "VIDEO" ? "Video demo" : "Ảnh demo"),
       });
     }
 
-    // Các URL ảnh bổ sung chưa nằm trong savedAssets hoặc draft (vd: ô "Ảnh / Canva Demo" đang gõ)
+    // Các URL ảnh/video bổ sung chưa nằm trong savedAssets hoặc draft
     for (const raw of attachedUrls) {
-      const previewUrl = extractAssetPreviewImageUrl(raw);
-      if (!previewUrl || seenPreviewUrls.has(previewUrl)) continue;
-      seenPreviewUrls.add(previewUrl);
+      const media = extractAssetPreviewMedia(raw);
+      if (!media || seenPreviewUrls.has(media.url)) continue;
+      seenPreviewUrls.add(media.url);
       baseItems.push({
-        key: `extra:${previewUrl}`,
+        key: `extra:${media.url}`,
         kind: "EXTRA",
+        mediaType: media.mediaType,
         rawUrl: raw,
-        previewUrl,
-        label: "Link ảnh",
+        previewUrl: media.url,
+        label: media.mediaType === "VIDEO" ? "Link video" : "Link ảnh",
       });
     }
 
@@ -507,6 +529,93 @@ export function FacebookPostPreview({
     autoUpgradeLayoutForCount(nextTotal);
   }
 
+  async function handleSelectDemoVideos(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const videoFiles = Array.from(files).slice(0, 3);
+    if (videoFiles.length === 0) return;
+
+    setVideoUploadError(null);
+    setUploadingVideoProgress(5);
+    const uploaded: Array<{
+      url: string;
+      label: string;
+      width: number | null;
+      height: number | null;
+    }> = [];
+
+    try {
+      for (let i = 0; i < videoFiles.length; i++) {
+        const file = videoFiles[i];
+        const res = await uploadDemoVideoFile(file, {
+          onProgress: (pct) => {
+            const overall = Math.min(
+              99,
+              Math.max(
+                5,
+                Math.round(((i + pct / 100) / videoFiles.length) * 100)
+              )
+            );
+            setUploadingVideoProgress(overall);
+          },
+        });
+        uploaded.push({
+          url: res.url,
+          label: res.fileName || `Video demo #${i + 1}`,
+          width: res.width,
+          height: res.height,
+        });
+      }
+
+      if (uploaded.length === 0) return;
+
+      const hadNoMediaBefore = orderedStripItems.length === 0;
+      const firstVid = uploaded[0];
+
+      if (onPersistNewImages) {
+        setSavingDemoImages(true);
+        try {
+          await onPersistNewImages(
+            uploaded.map((u) => ({ url: u.url, label: u.label }))
+          );
+        } finally {
+          setSavingDemoImages(false);
+        }
+      } else {
+        const newDraftEntries: DraftDemoImageItem[] = uploaded.map((u) => ({
+          key: createDraftKey("vid"),
+          url: u.url,
+          label: u.label,
+        }));
+        setDraftItemsList((prev) => [...prev, ...newDraftEntries]);
+        if (onUnifiedOrderKeysChange) {
+          const currentKeys = orderedStripItems.map((it) => it.key);
+          onUnifiedOrderKeysChange([
+            ...currentKeys,
+            ...newDraftEntries.map((d) => `draft:${d.key}`),
+          ]);
+        }
+      }
+
+      if (hadNoMediaBefore && effectiveLayout === "SINGLE_SQUARE") {
+        if (firstVid.height && firstVid.width && firstVid.height > firstVid.width) {
+          handleChangeLayout("REELS_VERTICAL");
+        } else if (
+          firstVid.width &&
+          firstVid.height &&
+          firstVid.width > firstVid.height
+        ) {
+          handleChangeLayout("SINGLE_LANDSCAPE");
+        }
+      }
+    } catch (err) {
+      setVideoUploadError(
+        err instanceof Error ? err.message : "Không thể tải video demo lên."
+      );
+    } finally {
+      setUploadingVideoProgress(null);
+    }
+  }
+
   async function handleAddImageUrl() {
     const cleaned = extraUrlInput.trim();
     if (!cleaned) return;
@@ -558,6 +667,13 @@ export function FacebookPostPreview({
   const hasCtaOrLink =
     /inbox|comment|bình luận|nhắn tin|link|đăng ký|mua|http/i.test(safeCaption);
 
+  const imageCount = orderedStripItems.filter(
+    (it) => it.mediaType === "IMAGE"
+  ).length;
+  const videoCount = orderedStripItems.filter(
+    (it) => it.mediaType === "VIDEO"
+  ).length;
+
   const mockupData: SocialMockupData = {
     pageName: pageName || "Meta Ecom",
     pageColor,
@@ -570,6 +686,7 @@ export function FacebookPostPreview({
     timeLabel: "Vừa xong",
     mediaUrls: previewMedia,
     isVideo:
+      videoCount > 0 ||
       effectiveLayout === "REELS_VERTICAL" ||
       (postFormat || "").toLowerCase().includes("video") ||
       (postFormat || "").toLowerCase().includes("reel"),
@@ -605,7 +722,7 @@ export function FacebookPostPreview({
         })}
       </div>
 
-      {/* Thanh công cụ ảnh demo + tùy chọn kiểu hiển thị */}
+      {/* Thanh công cụ ảnh & video demo + tùy chọn kiểu hiển thị */}
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <label
@@ -614,16 +731,50 @@ export function FacebookPostPreview({
           >
             <ImagePlus className="w-3.5 h-3.5" />
             {savingDemoImages
-              ? "Đang lưu ảnh..."
-              : `Ảnh demo (${previewMedia.length})`}
+              ? "Đang lưu..."
+              : `Ảnh demo (${imageCount})`}
             <input
               type="file"
               multiple
               accept="image/*"
-              disabled={savingDemoImages}
+              data-testid="preview-upload-image-input"
+              disabled={savingDemoImages || uploadingVideoProgress !== null}
               className="hidden"
               onChange={(e) => {
                 void handleSelectDemoFiles(e.target.files);
+                e.target.value = "";
+              }}
+            />
+          </label>
+
+          <label
+            title="Tải Video Demo từ máy (MP4, WebM, MOV • tối đa 25MB/video)"
+            className={`inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-white hover:bg-violet-50 px-2 py-1 text-[11px] font-bold text-violet-800 cursor-pointer ${
+              uploadingVideoProgress !== null ? "opacity-75 pointer-events-none" : ""
+            }`}
+          >
+            {uploadingVideoProgress !== null ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-violet-600" />
+                <span>Tải video {uploadingVideoProgress}%</span>
+              </>
+            ) : (
+              <>
+                <Film className="w-3.5 h-3.5 text-violet-600" />
+                <span>
+                  Video demo{videoCount > 0 ? ` (${videoCount})` : ""}
+                </span>
+              </>
+            )}
+            <input
+              type="file"
+              multiple
+              accept="video/mp4,video/webm,video/quicktime,video/*"
+              data-testid="preview-upload-video-input"
+              disabled={savingDemoImages || uploadingVideoProgress !== null}
+              className="hidden"
+              onChange={(e) => {
+                void handleSelectDemoVideos(e.target.files);
                 e.target.value = "";
               }}
             />
@@ -635,7 +786,7 @@ export function FacebookPostPreview({
             className="inline-flex items-center gap-1 rounded-lg border border-[#E4D8CA] bg-white hover:bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
           >
             <Link2 className="w-3 h-3" />
-            + URL ảnh
+            + URL
           </button>
 
           {selectedPlatform === "INSTAGRAM" && (
@@ -706,13 +857,26 @@ export function FacebookPostPreview({
           />
         )}
 
+      {videoUploadError && (
+        <div className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 flex items-center justify-between gap-2">
+          <span>{videoUploadError}</span>
+          <button
+            type="button"
+            onClick={() => setVideoUploadError(null)}
+            className="text-rose-500 hover:text-rose-700 cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {showUrlAdd && (
         <div className="flex gap-1.5">
           <input
             type="url"
             value={extraUrlInput}
             onChange={(e) => setExtraUrlInput(e.target.value)}
-            placeholder="Dán link ảnh (.png, .jpg, .webp hoặc Google Drive) để xem thử..."
+            placeholder="Dán link ảnh / video (.png, .jpg, .mp4 hoặc Google Drive) để xem thử..."
             className="flex-1 rounded-lg border border-[#DECBB8] bg-white px-2.5 py-1.5 text-xs"
           />
           <button
@@ -733,10 +897,11 @@ export function FacebookPostPreview({
             <div className="flex items-center gap-1.5 text-[#6D5A4B] font-semibold">
               <GripVertical className="w-3 h-3 text-[#A65D37] shrink-0" />
               <span>
-                Thứ tự ảnh ({orderedStripItems.length})
+                Thứ tự {videoCount > 0 ? "ảnh & video" : "ảnh"} (
+                {orderedStripItems.length})
                 {canReorder
                   ? " • Kéo thả hoặc bấm ◀ ▶ để đổi vị trí"
-                  : " • Up nhiều ảnh sẽ tự xếp theo tên tăng dần"}
+                  : " • Up nhiều file sẽ tự xếp theo tên tăng dần"}
               </span>
             </div>
 
@@ -867,22 +1032,39 @@ export function FacebookPostPreview({
                     </button>
                   )}
 
-                  {/* Ảnh thu nhỏ — bấm để phóng to */}
+                  {/* Ảnh / Video thu nhỏ — bấm để phóng to */}
                   <button
                     type="button"
                     onClick={() => setLightboxIndex(i)}
                     title={`Bấm để phóng to #${i + 1} (${item.label})`}
-                    className="block w-full rounded-lg overflow-hidden cursor-zoom-in bg-slate-100"
+                    className="relative block w-full rounded-lg overflow-hidden cursor-zoom-in bg-slate-900"
                   >
-                    <Image
-                      src={item.previewUrl}
-                      alt={item.label || `Demo ${i + 1}`}
-                      width={64}
-                      height={52}
-                      unoptimized
-                      draggable={false}
-                      className="w-full h-[50px] object-cover hover:opacity-90 transition"
-                    />
+                    {item.mediaType === "VIDEO" ? (
+                      <>
+                        <video
+                          src={item.previewUrl}
+                          muted
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-[50px] object-cover opacity-90"
+                        />
+                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                          <span className="w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center">
+                            <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                          </span>
+                        </span>
+                      </>
+                    ) : (
+                      <Image
+                        src={item.previewUrl}
+                        alt={item.label || `Demo ${i + 1}`}
+                        width={64}
+                        height={52}
+                        unoptimized
+                        draggable={false}
+                        className="w-full h-[50px] object-cover hover:opacity-90 transition bg-slate-100"
+                      />
+                    )}
                   </button>
 
                   {/* Tên file + nút dịch trái/phải */}
@@ -932,8 +1114,8 @@ export function FacebookPostPreview({
 
           {activeDraftItems.length > 0 && !onPersistNewImages && (
             <p className="text-[10.5px] font-medium text-[#8A4624]">
-              ✨ {activeDraftItems.length} ảnh mới thêm (viền vàng) sẽ tự động lưu đúng thứ tự #1→#{orderedStripItems.length} &amp; đồng bộ sang phần Output Check khi bấm{" "}
-              <strong>Lưu nháp</strong> hoặc <strong>Gửi Leader duyệt</strong>.
+              ✨ {activeDraftItems.length} media mới thêm (viền vàng) sẽ tự động lưu đúng thứ tự #1→#{orderedStripItems.length} &amp; đồng bộ sang phần Output Check khi bấm{" "}
+              <strong>Lưu tạm</strong>, <strong>Lưu thay đổi</strong> hoặc <strong>Gửi Leader duyệt</strong>.
             </p>
           )}
         </div>
@@ -979,7 +1161,13 @@ export function FacebookPostPreview({
             className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7D563A] hover:text-[#4E311C] cursor-pointer"
           >
             <ZoomIn className="w-3.5 h-3.5" />
-            Bấm trực tiếp vào ảnh demo để xem phóng to ({previewMedia.length} ảnh)
+            Bấm để xem phóng to ({previewMedia.length}{" "}
+            {videoCount > 0 && imageCount === 0
+              ? "video"
+              : videoCount > 0
+                ? "ảnh & video"
+                : "ảnh"}
+            )
           </button>
         </div>
       )}

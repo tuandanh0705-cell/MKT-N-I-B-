@@ -24,7 +24,12 @@ import {
 } from "@/lib/no-project-server";
 import { TASK_DETAIL_INCLUDE, sanitizeTaskAssets } from "@/lib/task-queries";
 import { parseAssigneeIdsFromBody } from "@/lib/task-assignees";
-import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
+import {
+  buildAssetImagePath,
+  buildUploadedVideoAssetPath,
+  extractUploadedVideoAssetId,
+  isDataImageUri,
+} from "@/lib/inline-media";
 import { generateInlineMediaId } from "@/lib/inline-media-server";
 import {
   VALID_TASK_PRIORITIES,
@@ -754,7 +759,82 @@ export async function PATCH(
 
         for (const item of incomingAssets) {
           const cleanedUrl = item.url.trim();
-          if (!cleanedUrl || cleanedUrl.startsWith("/api/assets/")) {
+          if (!cleanedUrl) {
+            continue;
+          }
+
+          const uploadedVideoId = extractUploadedVideoAssetId(cleanedUrl);
+          if (uploadedVideoId) {
+            const canonicalVideoUrl =
+              buildUploadedVideoAssetPath(uploadedVideoId);
+            if (existingUrls.has(canonicalVideoUrl)) {
+              continue;
+            }
+            const videoRow = await prisma.uploadedVideoAsset.findUnique({
+              where: { id: uploadedVideoId },
+              select: {
+                id: true,
+                uploaderId: true,
+                assetLinkId: true,
+                fileName: true,
+                chunkCount: true,
+                _count: { select: { chunks: true } },
+              },
+            });
+            if (
+              !videoRow ||
+              videoRow.uploaderId !== user.id ||
+              videoRow.assetLinkId !== null ||
+              videoRow._count.chunks < videoRow.chunkCount
+            ) {
+              continue;
+            }
+            const kind: AssetKind =
+              item.kind && validKinds.has(item.kind) ? item.kind : "DEMO";
+            const version = (kindCounts.get(kind) ?? 0) + 1;
+            kindCounts.set(kind, version);
+            existingUrls.add(canonicalVideoUrl);
+
+            const resolvedSortOrder =
+              typeof item.sortOrder === "number" && item.sortOrder >= 0
+                ? item.sortOrder
+                : nextSortOrder++;
+            if (resolvedSortOrder >= nextSortOrder) {
+              nextSortOrder = resolvedSortOrder + 1;
+            }
+
+            const assetLinkId = generateInlineMediaId("ast");
+            await prisma.$transaction([
+              prisma.assetLink.create({
+                data: {
+                  id: assetLinkId,
+                  taskId: id,
+                  kind,
+                  label:
+                    item.label?.trim() ||
+                    videoRow.fileName ||
+                    `Video Demo v${version}`,
+                  url: canonicalVideoUrl,
+                  version,
+                  sortOrder: resolvedSortOrder,
+                  createdById: user.id,
+                },
+                select: { id: true },
+              }),
+              prisma.uploadedVideoAsset.update({
+                where: { id: videoRow.id },
+                data: {
+                  taskId: id,
+                  assetLinkId,
+                },
+                select: { id: true },
+              }),
+            ]);
+            addedAssetsCount += 1;
+            continue;
+          }
+
+          if (cleanedUrl.startsWith("/api/assets/")) {
             continue;
           }
           const isInline = isDataImageUri(cleanedUrl);

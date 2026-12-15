@@ -7,13 +7,19 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
+  Film,
   Link2,
   Trash2,
   X,
   ZoomIn,
 } from "lucide-react";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
-import { isInlineUploadedMedia } from "@/lib/inline-media";
+import {
+  buildUploadedVideoAssetDownloadPath,
+  extractUploadedVideoAssetId,
+  isInlineUploadedMedia,
+  isVideoMediaUrl,
+} from "@/lib/inline-media";
 import {
   extractAssetPreviewImageUrl,
   getAssetDomainLabel,
@@ -107,9 +113,14 @@ export function AssetPreviewGallery({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
   const imageItems: Array<GalleryAssetItem & { previewUrl: string }> = [];
+  const videoItems: GalleryAssetItem[] = [];
   const linkItems: GalleryAssetItem[] = [];
 
   for (const item of items) {
+    if (isVideoMediaUrl(item.url)) {
+      videoItems.push(item);
+      continue;
+    }
     const previewUrl = extractAssetPreviewImageUrl(item.url);
     if (previewUrl) {
       imageItems.push({ ...item, previewUrl });
@@ -240,6 +251,97 @@ export function AssetPreviewGallery({
                         disabled={removing}
                         onClick={() => onRemove(item.id)}
                         title="Gỡ ảnh này"
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 1b. Lưới Video Demo trực tiếp */}
+      {videoItems.length > 0 && (
+        <div
+          className={`grid gap-2.5 ${
+            compact ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 sm:grid-cols-2"
+          }`}
+        >
+          {videoItems.map((item, idx) => {
+            const vidId = extractUploadedVideoAssetId(item.url);
+            const downloadHref = vidId
+              ? buildUploadedVideoAssetDownloadPath(vidId)
+              : item.url;
+            return (
+              <div
+                key={item.id}
+                data-testid={`${testIdPrefix}-video-${idx + 1}`}
+                className="rounded-xl border border-slate-200/90 bg-white overflow-hidden shadow-2xs flex flex-col"
+              >
+                <div className="relative bg-slate-950">
+                  <video
+                    src={item.url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    className="w-full max-h-56 bg-black block"
+                  />
+                  {item.sourceTag && (
+                    <span className="pointer-events-none absolute top-1.5 left-1.5 max-w-[calc(100%-12px)] truncate rounded-full bg-slate-900/80 backdrop-blur-xs text-white px-2 py-0.5 text-[10px] font-bold shadow-xs">
+                      {item.sourceTag}
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-2 flex items-start justify-between gap-1.5 bg-white">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="rounded border border-violet-200 bg-violet-50 text-violet-800 px-1.5 py-0.2 text-[9.5px] font-extrabold inline-flex items-center gap-0.5">
+                        <Film className="w-2.5 h-2.5" />
+                        Video
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.2 text-[9.5px] font-extrabold ${getKindBadgeStyle(item.kind)}`}
+                      >
+                        {item.kind === "BRIEF_REF"
+                          ? "Demo / Ref"
+                          : ASSET_KIND_LABEL[item.kind] || item.kind}
+                      </span>
+                      {item.uploaderName && (
+                        <span className="text-[10px] text-slate-400 truncate">
+                          • {item.uploaderName}
+                        </span>
+                      )}
+                    </div>
+                    <div
+                      className="text-[11px] font-bold text-slate-800 truncate"
+                      title={item.label}
+                    >
+                      {item.label}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    <a
+                      href={downloadHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download
+                      title="Tải video demo về máy"
+                      className="p-1 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </a>
+                    {item.removable && onRemove && (
+                      <button
+                        type="button"
+                        disabled={removing}
+                        onClick={() => onRemove(item.id)}
+                        title="Gỡ video này"
                         className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

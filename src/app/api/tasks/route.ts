@@ -26,7 +26,12 @@ import {
   sanitizeTasksAssets,
 } from "@/lib/task-queries";
 import { parseAssigneeIdsFromBody } from "@/lib/task-assignees";
-import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
+import {
+  buildAssetImagePath,
+  buildUploadedVideoAssetPath,
+  extractUploadedVideoAssetId,
+  isDataImageUri,
+} from "@/lib/inline-media";
 import { generateInlineMediaId } from "@/lib/inline-media-server";
 import {
   VALID_TASK_PRIORITIES,
@@ -303,10 +308,11 @@ export async function POST(request: Request) {
       sortOrder: number;
       createdById: string;
     }> = [];
+    const pendingVideoLinks: Array<{ videoId: string; assetLinkId: string }> = [];
     const seenInitialUrls = new Set<string>();
     const kindCounters = new Map<AssetKind, number>();
 
-    const pushInitialAsset = (
+    const pushInitialAsset = async (
       rawUrl: string,
       kind: AssetKind,
       rawLabel?: string,
@@ -314,6 +320,56 @@ export async function POST(request: Request) {
     ) => {
       const cleanedUrl = rawUrl.trim();
       if (!cleanedUrl) return;
+
+      const uploadedVideoId = extractUploadedVideoAssetId(cleanedUrl);
+      if (uploadedVideoId) {
+        const canonicalVideoUrl = buildUploadedVideoAssetPath(uploadedVideoId);
+        if (seenInitialUrls.has(canonicalVideoUrl)) return;
+        const videoRow = await prisma.uploadedVideoAsset.findUnique({
+          where: { id: uploadedVideoId },
+          select: {
+            id: true,
+            uploaderId: true,
+            assetLinkId: true,
+            fileName: true,
+            chunkCount: true,
+            _count: { select: { chunks: true } },
+          },
+        });
+        if (
+          !videoRow ||
+          videoRow.uploaderId !== user.id ||
+          videoRow.assetLinkId !== null ||
+          videoRow._count.chunks < videoRow.chunkCount
+        ) {
+          return;
+        }
+        seenInitialUrls.add(canonicalVideoUrl);
+        const nextVer = (kindCounters.get(kind) ?? 0) + 1;
+        kindCounters.set(kind, nextVer);
+        const sortOrder =
+          typeof explicitSortOrder === "number" &&
+          Number.isInteger(explicitSortOrder) &&
+          explicitSortOrder >= 0
+            ? explicitSortOrder
+            : initialAssetsToCreate.length;
+        const assetLinkId = generateInlineMediaId("ast");
+        initialAssetsToCreate.push({
+          id: assetLinkId,
+          kind,
+          label:
+            rawLabel?.trim() ||
+            videoRow.fileName ||
+            `Video Demo v${nextVer}`,
+          url: canonicalVideoUrl,
+          version: nextVer,
+          sortOrder,
+          createdById: user.id,
+        });
+        pendingVideoLinks.push({ videoId: videoRow.id, assetLinkId });
+        return;
+      }
+
       const isInline = isDataImageUri(cleanedUrl);
       if (isInline && cleanedUrl.length > 650_000) {
         return;
@@ -370,11 +426,11 @@ export async function POST(request: Request) {
           typeof obj.sortOrder === "number" && Number.isFinite(obj.sortOrder)
             ? Math.trunc(obj.sortOrder)
             : undefined;
-        pushInitialAsset(url, kind, label, explicitSort);
+        await pushInitialAsset(url, kind, label, explicitSort);
       }
     }
     if (briefLinkUrl) {
-      pushInitialAsset(
+      await pushInitialAsset(
         briefLinkUrl,
         requestedBriefKind,
         body.briefLinkLabel ? String(body.briefLinkLabel) : undefined
@@ -467,6 +523,21 @@ export async function POST(request: Request) {
       },
       include: TASK_CARD_INCLUDE,
     });
+
+    if (pendingVideoLinks.length > 0) {
+      await Promise.all(
+        pendingVideoLinks.map((vl) =>
+          prisma.uploadedVideoAsset.update({
+            where: { id: vl.videoId },
+            data: {
+              taskId: created.id,
+              assetLinkId: vl.assetLinkId,
+            },
+            select: { id: true },
+          })
+        )
+      );
+    }
 
     const isStandaloneTask = isNoProjectSlug(project.slug);
     await recordActivity({

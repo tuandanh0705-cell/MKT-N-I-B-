@@ -42,7 +42,8 @@ export function MockupLightboxProvider({
   );
 }
 import { FB_POST_LAYOUTS, parseCustomLayoutValue } from "@/lib/constants";
-import { extractAssetPreviewImageUrl } from "@/lib/output-helpers";
+import { isVideoMediaUrl } from "@/lib/inline-media";
+import { extractAssetPreviewMedia } from "@/lib/output-helpers";
 
 export type SocialMockupPlatform =
   | "FACEBOOK"
@@ -104,7 +105,7 @@ export function resolvePreviewImages(rawUrls: Array<string | null | undefined>):
   const out: string[] = [];
   for (const raw of rawUrls) {
     if (!raw) continue;
-    const preview = extractAssetPreviewImageUrl(raw);
+    const preview = extractAssetPreviewMedia(raw)?.url ?? null;
     if (preview && !out.includes(preview)) {
       out.push(preview);
     }
@@ -217,8 +218,10 @@ function MockupVisualTile({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = Boolean(src && failedSrc === src);
   const onOpenLightbox = useContext(MockupLightboxContext);
-  const showImage = Boolean(src && !failed);
-  const canZoom = Boolean(showImage && src && onOpenLightbox);
+  const isRealVideo = Boolean(src && isVideoMediaUrl(src));
+  const showMedia = Boolean(src && !failed);
+  const canZoom = Boolean(showMedia && src && onOpenLightbox && !isRealVideo);
+  const canExpandVideo = Boolean(showMedia && src && onOpenLightbox && isRealVideo);
   const posClass = /\b(absolute|fixed)\b/.test(className) ? "" : "relative";
 
   return (
@@ -246,13 +249,13 @@ function MockupVisualTile({
           : undefined
       }
       className={`${posClass} overflow-hidden select-none ${
-        canZoom ? "cursor-zoom-in group" : ""
+        canZoom ? "cursor-zoom-in group" : isRealVideo ? "group bg-black" : ""
       } ${className}`}
       style={
-        !showImage || aspectStyle
+        !showMedia || aspectStyle
           ? {
               ...(aspectStyle ? { aspectRatio: aspectStyle } : {}),
-              ...(!showImage
+              ...(!showMedia
                 ? {
                     background: dark
                       ? `radial-gradient(circle at 25% 20%, ${accentColor}55, transparent 58%), linear-gradient(160deg, #1E1916 0%, #2C231D 55%, #12100E 100%)`
@@ -263,17 +266,29 @@ function MockupVisualTile({
           : undefined
       }
     >
-      {showImage && src ? (
-        <Image
-          src={src}
-          alt={alt}
-          fill
-          unoptimized
-          onError={() => setFailedSrc(src)}
-          className={`object-cover transition-transform duration-200 ${
-            canZoom ? "group-hover:scale-[1.02]" : ""
-          }`}
-        />
+      {showMedia && src ? (
+        isRealVideo ? (
+          <video
+            src={src}
+            controls
+            playsInline
+            preload="metadata"
+            onError={() => setFailedSrc(src)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full h-full object-cover bg-black block relative z-10"
+          />
+        ) : (
+          <Image
+            src={src}
+            alt={alt}
+            fill
+            unoptimized
+            onError={() => setFailedSrc(src)}
+            className={`object-cover transition-transform duration-200 ${
+              canZoom ? "group-hover:scale-[1.02]" : ""
+            }`}
+          />
+        )
       ) : (
         <div
           className={`absolute inset-0 flex flex-col items-center justify-center text-center ${
@@ -336,7 +351,7 @@ function MockupVisualTile({
         </div>
       )}
 
-      {isVideo && showImage && (
+      {isVideo && showMedia && !isRealVideo && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/15">
           <span className="w-11 h-11 rounded-full bg-black/55 backdrop-blur-xs border border-white/40 text-white flex items-center justify-center shadow-lg">
             <Play className="w-5 h-5 fill-white ml-0.5" />
@@ -345,9 +360,24 @@ function MockupVisualTile({
       )}
 
       {overlayPlus > 0 && (
-        <div className="absolute inset-0 bg-black/55 flex items-center justify-center text-white text-2xl font-black">
+        <div className="pointer-events-none absolute inset-0 z-20 bg-black/55 flex items-center justify-center text-white text-2xl font-black">
           +{overlayPlus}
         </div>
+      )}
+
+      {canExpandVideo && src && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenLightbox?.(src);
+          }}
+          title="Mở video phóng to"
+          className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 rounded-full bg-black/65 hover:bg-black/85 backdrop-blur-xs text-white px-2 py-1 text-[10px] font-bold shadow-sm cursor-pointer transition"
+        >
+          <ZoomIn className="w-3 h-3" />
+          <span>Phóng to</span>
+        </button>
       )}
 
       {canZoom && (
@@ -1179,7 +1209,7 @@ export function InstagramMockupCard({
         />
 
         {/* Top gradient + Reels header */}
-        <div className="absolute inset-x-0 top-0 p-3.5 bg-gradient-to-b from-black/55 to-transparent flex items-center justify-between">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-3.5 bg-gradient-to-b from-black/55 to-transparent flex items-center justify-between">
           <span className="text-sm font-extrabold tracking-tight drop-shadow">
             Reels
           </span>
@@ -1187,7 +1217,7 @@ export function InstagramMockupCard({
         </div>
 
         {/* Right vertical action bar */}
-        <div className="absolute right-3 bottom-16 flex flex-col items-center gap-3.5 text-[11px] font-bold drop-shadow">
+        <div className="pointer-events-none absolute right-3 bottom-16 z-10 flex flex-col items-center gap-3.5 text-[11px] font-bold drop-shadow">
           <div className="flex flex-col items-center gap-0.5">
             <Heart className="w-5 h-5" />
             <span>{metrics.likesText}</span>
@@ -1204,7 +1234,7 @@ export function InstagramMockupCard({
         </div>
 
         {/* Bottom gradient + Handle & Caption */}
-        <div className="absolute inset-x-0 bottom-0 p-3.5 pt-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent space-y-2 pr-12">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-3.5 pt-10 bg-gradient-to-t from-black/85 via-black/45 to-transparent space-y-2 pr-12">
           <div className="flex items-center gap-2">
             <div
               className="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-extrabold text-white ring-1 ring-white/50 shrink-0"
@@ -1446,7 +1476,7 @@ export function TikTokMockupCard({
       />
 
       {/* Top TikTok tabs */}
-      <div className="absolute inset-x-0 top-0 p-3 bg-gradient-to-b from-black/60 to-transparent flex items-center justify-between text-[11px]">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 p-3 bg-gradient-to-b from-black/60 to-transparent flex items-center justify-between text-[11px]">
         <span className="w-4" />
         <div className="flex items-center gap-3 font-bold">
           <span className="text-white/65">Đang Follow</span>
@@ -1458,7 +1488,7 @@ export function TikTokMockupCard({
       </div>
 
       {/* Right TikTok action stack */}
-      <div className="absolute right-2.5 bottom-14 flex flex-col items-center gap-3 text-[10.5px] font-bold drop-shadow">
+      <div className="pointer-events-none absolute right-2.5 bottom-14 z-10 flex flex-col items-center gap-3 text-[10.5px] font-bold drop-shadow">
         <div className="relative mb-1">
           <div
             className="w-9 h-9 rounded-full flex items-center justify-center text-[11px] font-extrabold ring-2 ring-white"
@@ -1489,7 +1519,7 @@ export function TikTokMockupCard({
       </div>
 
       {/* Bottom caption & sound */}
-      <div className="absolute inset-x-0 bottom-0 p-3.5 pt-10 bg-gradient-to-t from-black/90 via-black/45 to-transparent space-y-1.5 pr-12">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 p-3.5 pt-10 bg-gradient-to-t from-black/90 via-black/45 to-transparent space-y-1.5 pr-12">
         <div className="text-xs font-extrabold">@{handle}</div>
         <p className="text-[11.5px] leading-snug text-white/95 line-clamp-2">
           {renderHashtagCaption(safeCaption || "Kịch bản TikTok...", "text-cyan-300")}

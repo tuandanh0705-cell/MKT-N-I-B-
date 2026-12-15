@@ -263,6 +263,7 @@ model User {
   archivedTasks          Task[]                  @relation("TaskArchiver")
   timelineSubmittedTasks Task[]                  @relation("TaskTimelineSubmitter")
   assetLinks             AssetLink[]
+  uploadedVideos         UploadedVideoAsset[]    @relation("UploadedVideoUploader")
   comments               TaskComment[]
   checkins               DailyCheckin[]
   notifications          Notification[]
@@ -432,8 +433,9 @@ model Task {
   sourceTask          Task?   @relation("TaskForwardedSource", fields: [sourceTaskId], references: [id], onDelete: SetNull)
   forwardedCopies     Task[]  @relation("TaskForwardedSource")
 
-  assets       AssetLink[]
-  assignees    TaskAssignee[]
+  assets              AssetLink[]
+  uploadedVideos      UploadedVideoAsset[]
+  assignees           TaskAssignee[]
   comments            TaskComment[]
   checkins            DailyCheckin[]
   activityLogs        ActivityLog[]
@@ -481,11 +483,47 @@ model AssetLink {
   createdById String
   createdAt   DateTime  @default(now())
 
-  task      Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  createdBy User @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  task          Task                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  createdBy     User                @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  uploadedVideo UploadedVideoAsset?
 
   @@index([taskId, kind])
   @@index([taskId, sortOrder])
+}
+
+model UploadedVideoAsset {
+  id          String   @id @default(cuid())
+  taskId      String?
+  assetLinkId String?  @unique
+  uploaderId  String
+  mimeType    String
+  fileName    String?
+  sizeBytes   Int
+  chunkCount  Int      @default(1)
+  width       Int?
+  height      Int?
+  durationSec Float?
+  createdAt   DateTime @default(now())
+
+  task      Task?                @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assetLink AssetLink?           @relation(fields: [assetLinkId], references: [id], onDelete: Cascade)
+  uploader  User                 @relation("UploadedVideoUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
+  chunks    UploadedVideoChunk[]
+
+  @@index([taskId, createdAt])
+  @@index([uploaderId, assetLinkId, createdAt])
+}
+
+model UploadedVideoChunk {
+  id           String @id @default(cuid())
+  videoAssetId String
+  chunkIndex   Int
+  sizeBytes    Int
+  data         Bytes
+
+  videoAsset UploadedVideoAsset @relation(fields: [videoAssetId], references: [id], onDelete: Cascade)
+
+  @@unique([videoAssetId, chunkIndex])
 }
 
 model TaskComment {
