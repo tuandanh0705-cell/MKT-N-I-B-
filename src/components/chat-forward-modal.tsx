@@ -1,7 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Check, EyeOff, Film, Forward, Search, Users, X } from "lucide-react";
+import {
+  Check,
+  EyeOff,
+  FileText,
+  Film,
+  Forward,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { PirateAvatar } from "@/components/pirate-art";
 import { useToast } from "@/components/toast-provider";
 import { getChatMessagePreviewText, getNormalizedMessageMedia } from "@/lib/chat-media";
@@ -90,8 +99,11 @@ function ChatForwardMessageModalInner({
       ? message.attachmentUrl
       : null);
   const hasVideo = normalizedMedia.videos.length > 0;
+  const hasFile = normalizedMedia.files.length > 0;
   const totalMediaCount =
-    normalizedMedia.images.length + normalizedMedia.videos.length;
+    normalizedMedia.images.length +
+    normalizedMedia.videos.length +
+    normalizedMedia.files.length;
 
   function toggleRoom(id: string) {
     setSelectedRoomIds((prev) =>
@@ -204,6 +216,15 @@ function ChatForwardMessageModalInner({
             ) : hasVideo ? (
               <div className="relative w-10 h-10 rounded-lg bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
                 <Film className="w-5 h-5" />
+                {totalMediaCount > 1 && (
+                  <span className="absolute -bottom-1 -right-1 rounded-full bg-blue-600 text-white text-[9px] font-extrabold px-1.5 py-0.5 leading-none">
+                    {totalMediaCount}
+                  </span>
+                )}
+              </div>
+            ) : hasFile ? (
+              <div className="relative w-10 h-10 rounded-lg bg-sky-100 text-sky-700 border border-sky-200 flex items-center justify-center shrink-0">
+                <FileText className="w-5 h-5" />
                 {totalMediaCount > 1 && (
                   <span className="absolute -bottom-1 -right-1 rounded-full bg-blue-600 text-white text-[9px] font-extrabold px-1.5 py-0.5 leading-none">
                     {totalMediaCount}

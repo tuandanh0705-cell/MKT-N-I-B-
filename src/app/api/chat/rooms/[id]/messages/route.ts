@@ -206,8 +206,11 @@ export async function POST(
       );
     }
 
-    let orderedPendingAttachments: Array<{ id: string; kind: "IMAGE" | "VIDEO" }> =
-      [];
+    const orderedPendingAttachments: Array<{
+      id: string;
+      kind: "IMAGE" | "VIDEO" | "FILE";
+      fileName: string | null;
+    }> = [];
     if (rawAttachmentIds.length > 0) {
       const found = await prisma.chatMessageAttachment.findMany({
         where: {
@@ -219,6 +222,7 @@ export async function POST(
         select: {
           id: true,
           kind: true,
+          fileName: true,
           chunkCount: true,
           _count: { select: { chunks: true } },
         },
@@ -227,7 +231,7 @@ export async function POST(
         return NextResponse.json(
           {
             error:
-              "Một số ảnh/video đính kèm không hợp lệ hoặc đã được gửi trước đó.",
+              "Một số tệp đính kèm không hợp lệ hoặc đã được gửi trước đó.",
           },
           { status: 400 }
         );
@@ -240,13 +244,17 @@ export async function POST(
           return NextResponse.json(
             {
               error:
-                "Tệp ảnh/video đang tải lên chưa hoàn tất. Vui lòng thử gửi lại.",
+                "Tệp đính kèm đang tải lên chưa hoàn tất. Vui lòng thử gửi lại.",
             },
             { status: 400 }
           );
         }
         if (item.kind === "VIDEO") videoCount += 1;
-        orderedPendingAttachments.push({ id: item.id, kind: item.kind });
+        orderedPendingAttachments.push({
+          id: item.id,
+          kind: item.kind,
+          fileName: item.fileName,
+        });
       }
       if (videoCount > MAX_CHAT_VIDEOS_PER_MESSAGE) {
         return NextResponse.json(

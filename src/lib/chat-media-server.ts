@@ -50,13 +50,79 @@ export function serializeChatAttachment(
 }
 
 /**
- * Kiểm tra nhanh chữ ký byte đầu (magic bytes) để chặn tệp HTML/script giả mạo ảnh hoặc video.
+ * Kiểm tra chữ ký byte đầu (magic bytes):
+ * - IMAGE / VIDEO: khớp đúng định dạng nhị phân chuẩn.
+ * - FILE: cho phép mọi tệp tài liệu/nén/âm thanh/thiết kế hợp lệ, nhưng chặn tệp giả mạo HTML/SVG/script và thực thi PE/ELF.
  */
 export function hasValidMediaMagicBytes(
   kind: ChatAttachmentKind,
   mimeType: string,
   bytes: Uint8Array
 ): boolean {
+  if (bytes.byteLength === 0) return false;
+
+  if (kind === "FILE") {
+    // Chặn file thực thi Windows PE ("MZ") hoặc Linux ELF (7F 45 4C 46)
+    if (
+      bytes.byteLength >= 4 &&
+      bytes[0] === 0x7f &&
+      bytes[1] === 0x45 &&
+      bytes[2] === 0x4c &&
+      bytes[3] === 0x46
+    ) {
+      return false;
+    }
+    if (
+      bytes.byteLength >= 64 &&
+      bytes[0] === 0x4d &&
+      bytes[1] === 0x5a &&
+      mimeType === "application/octet-stream"
+    ) {
+      // Kiểm tra chữ ký PE header để tránh chặn nhầm file văn bản bắt đầu bằng "MZ"
+      const peOffset =
+        bytes[60] | (bytes[61] << 8) | (bytes[62] << 16) | (bytes[63] << 24);
+      if (
+        peOffset > 0 &&
+        peOffset + 4 <= bytes.byteLength &&
+        bytes[peOffset] === 0x50 &&
+        bytes[peOffset + 1] === 0x45 &&
+        bytes[peOffset + 2] === 0x00 &&
+        bytes[peOffset + 3] === 0x00
+      ) {
+        return false;
+      }
+    }
+
+    // Nếu là PDF thì yêu cầu chữ ký %PDF-
+    if (mimeType === "application/pdf") {
+      return (
+        bytes.byteLength >= 5 &&
+        bytes[0] === 0x25 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x44 &&
+        bytes[3] === 0x46 &&
+        bytes[4] === 0x2d
+      );
+    }
+
+    // Chặn tài liệu giả mạo chứa thẻ HTML / SVG / Script mở đầu
+    const headStr = Buffer.from(
+      bytes.subarray(0, Math.min(256, bytes.byteLength))
+    )
+      .toString("utf8")
+      .trimStart()
+      .toLowerCase();
+    if (
+      headStr.startsWith("<!doctype html") ||
+      headStr.startsWith("<html") ||
+      headStr.startsWith("<script") ||
+      headStr.startsWith("<svg")
+    ) {
+      return false;
+    }
+    return true;
+  }
+
   if (bytes.byteLength < 8) return false;
 
   if (kind === "IMAGE") {
@@ -148,6 +214,13 @@ export function sanitizeDownloadFilename(
     "video/webm": ".webm",
     "video/quicktime": ".mov",
     "video/ogg": ".ogv",
+    "application/pdf": ".pdf",
+    "application/zip": ".zip",
+    "text/plain": ".txt",
+    "text/csv": ".csv",
+    "audio/mpeg": ".mp3",
+    "audio/wav": ".wav",
+    "audio/mp4": ".m4a",
   };
   const fallbackExt = extFromMime[mimeType] || "";
   const cleaned = (rawName || "")

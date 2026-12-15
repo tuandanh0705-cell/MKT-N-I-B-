@@ -111,13 +111,24 @@ export async function GET(
 
   const { searchParams } = new URL(request.url);
   const forceDownload = searchParams.get("download") === "1";
+  const isInlineSafeFile =
+    attachment.mimeType === "application/pdf" ||
+    attachment.mimeType.startsWith("audio/");
+  const shouldForceAttachment =
+    forceDownload || (attachment.kind === "FILE" && !isInlineSafeFile);
+  const fallbackBase =
+    attachment.kind === "VIDEO"
+      ? "video-chat"
+      : attachment.kind === "FILE"
+        ? "tep-dinh-kem"
+        : "anh-chat";
   const safeName = sanitizeDownloadFilename(
     attachment.fileName,
-    attachment.kind === "VIDEO" ? "video-chat" : "anh-chat",
+    fallbackBase,
     attachment.mimeType
   );
   const asciiName = safeName.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "");
-  const disposition = `${forceDownload ? "attachment" : "inline"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
+  const disposition = `${shouldForceAttachment ? "attachment" : "inline"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`;
 
   const baseHeaders: Record<string, string> = {
     "Content-Type": attachment.mimeType,
@@ -125,6 +136,9 @@ export async function GET(
     "Cache-Control": IMMUTABLE_PRIVATE_IMAGE_CACHE,
     "X-Content-Type-Options": "nosniff",
     "Content-Disposition": disposition,
+    ...(attachment.kind === "FILE" && !isInlineSafeFile
+      ? { "Content-Security-Policy": "default-src 'none'; sandbox" }
+      : {}),
   };
 
   const rangeHeader = request.headers.get("range");

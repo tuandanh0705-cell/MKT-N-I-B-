@@ -73,7 +73,7 @@ export async function POST(request: Request) {
         sender: { select: { id: true, name: true } },
         attachments: {
           orderBy: { sortOrder: "asc" },
-          select: { id: true, kind: true },
+          select: { id: true, kind: true, fileName: true },
         },
         room: {
           select: {

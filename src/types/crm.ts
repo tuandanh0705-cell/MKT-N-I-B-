@@ -522,7 +522,7 @@ export interface ChatParticipantUser {
   departmentScope: DepartmentScope;
 }
 
-export type ChatAttachmentKindType = "IMAGE" | "VIDEO";
+export type ChatAttachmentKindType = "IMAGE" | "VIDEO" | "FILE";
 
 export interface ChatMessageAttachmentItem {
   id: string;

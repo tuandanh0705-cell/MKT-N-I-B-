@@ -187,6 +187,7 @@ enum ChatRoomType {
 enum ChatAttachmentKind {
   IMAGE
   VIDEO
+  FILE
 }
 
 enum BudgetCategory {

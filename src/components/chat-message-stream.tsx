@@ -10,10 +10,13 @@ import {
   CheckCircle2,
   Download,
   ExternalLink,
+  Eye,
   EyeOff,
+  FileText,
   Film,
   Forward,
   Maximize2,
+  Music,
   Plus,
   Quote,
   Repeat,
@@ -31,7 +34,9 @@ import {
   formatMediaFileSize,
   formatVideoDuration,
   getChatMessagePreviewText,
+  getFileVisualBadge,
   getNormalizedMessageMedia,
+  type FileVisualBadge,
 } from "@/lib/chat-media";
 import {
   getStickerNameFromContent,
@@ -86,6 +91,16 @@ const REPEAT_BADGE: Record<ChatReminderRepeatRule, string | null> = {
   NONE: null,
   DAILY: "Hàng ngày",
   WEEKLY: "Hàng tuần",
+};
+
+const FILE_TONE_CLASSES: Record<FileVisualBadge["tone"], string> = {
+  rose: "bg-rose-500 text-white",
+  blue: "bg-blue-600 text-white",
+  emerald: "bg-emerald-600 text-white",
+  orange: "bg-orange-500 text-white",
+  amber: "bg-amber-500 text-white",
+  violet: "bg-violet-600 text-white",
+  slate: "bg-slate-700 text-white",
 };
 
 const QUICK_REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🔥"] as const;
@@ -585,6 +600,9 @@ export function ChatMessageStream({
               const replyHasVideo = Boolean(
                 r.attachments?.some((a) => a.kind === "VIDEO")
               );
+              const replyHasFile = Boolean(
+                r.attachments?.some((a) => a.kind === "FILE")
+              );
               const replyPreviewText =
                 getChatMessagePreviewText(r) || "📎 Đính kèm";
 
@@ -625,6 +643,10 @@ export function ChatMessageStream({
                   ) : replyHasVideo ? (
                     <div className="w-8 h-8 rounded-md bg-slate-900/90 text-amber-300 flex items-center justify-center shrink-0">
                       <Film className="w-4 h-4" />
+                    </div>
+                  ) : replyHasFile ? (
+                    <div className="w-8 h-8 rounded-md bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4" />
                     </div>
                   ) : null}
                 </button>
@@ -824,9 +846,10 @@ export function ChatMessageStream({
                 );
               }
 
-              const { images, videos, externalLinkUrl } =
+              const { images, videos, files, externalLinkUrl } =
                 getNormalizedMessageMedia(msg);
-              const hasMedia = images.length > 0 || videos.length > 0;
+              const hasMedia =
+                images.length > 0 || videos.length > 0 || files.length > 0;
               const trimmedContent = msg.content.trim();
               const allLightboxItems: ChatLightboxItem[] = [
                 ...images.map((img) => ({
@@ -1017,6 +1040,131 @@ export function ChatMessageStream({
                                   <Download className="w-3.5 h-3.5" />
                                 </a>
                               </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {files.length > 0 && (
+                    <div
+                      data-testid={`msg-file-list-${msg.id}`}
+                      className={`space-y-1.5 ${
+                        trimmedContent || images.length > 0 || videos.length > 0
+                          ? "mt-2"
+                          : ""
+                      }`}
+                    >
+                      {files.map((file, fIdx) => {
+                        const badge = getFileVisualBadge(
+                          file.fileName,
+                          file.mimeType
+                        );
+                        const downloadHref = buildChatAttachmentDownloadPath(
+                          file.id
+                        );
+                        const sizeLabel =
+                          file.sizeBytes > 0
+                            ? formatMediaFileSize(file.sizeBytes)
+                            : "";
+                        if (badge.isAudio) {
+                          return (
+                            <div
+                              key={file.id}
+                              data-testid={`msg-file-card-${msg.id}-${fIdx}`}
+                              className="w-[260px] sm:w-[340px] max-w-full rounded-xl border border-slate-200/90 bg-white text-slate-800 p-2.5 shadow-2xs space-y-1.5"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div
+                                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${FILE_TONE_CLASSES[badge.tone]}`}
+                                >
+                                  <Music className="w-4 h-4" />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div
+                                    className="text-xs font-bold text-slate-900 truncate"
+                                    title={file.fileName || "Tệp âm thanh"}
+                                  >
+                                    {file.fileName || "Tệp âm thanh"}
+                                  </div>
+                                  <div className="text-[10px] font-semibold text-slate-500">
+                                    {[badge.extLabel, sizeLabel]
+                                      .filter(Boolean)
+                                      .join(" • ")}
+                                  </div>
+                                </div>
+                                <a
+                                  href={downloadHref}
+                                  download={file.fileName || undefined}
+                                  title="Tải tệp âm thanh về máy"
+                                  aria-label="Tải về"
+                                  className="p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 shrink-0 transition"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                </a>
+                              </div>
+                              <audio
+                                controls
+                                preload="metadata"
+                                src={file.url}
+                                className="w-full h-8"
+                              />
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <div
+                            key={file.id}
+                            data-testid={`msg-file-card-${msg.id}-${fIdx}`}
+                            className="w-[260px] sm:w-[340px] max-w-full rounded-xl border border-slate-200/90 bg-white/95 text-slate-800 px-2.5 py-2 shadow-2xs flex items-center gap-2.5"
+                          >
+                            <div
+                              className={`w-10 h-10 rounded-xl flex flex-col items-center justify-center shrink-0 shadow-2xs ${FILE_TONE_CLASSES[badge.tone]}`}
+                            >
+                              <FileText className="w-3.5 h-3.5 opacity-90" />
+                              <span className="text-[8px] font-black leading-none mt-0.5 tracking-tight">
+                                {badge.extLabel}
+                              </span>
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div
+                                className="text-xs font-bold text-slate-900 truncate"
+                                title={file.fileName || "Tệp đính kèm"}
+                              >
+                                {file.fileName || "Tệp đính kèm"}
+                              </div>
+                              <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                                {[badge.extLabel, sizeLabel]
+                                  .filter(Boolean)
+                                  .join(" • ")}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {badge.isPdf && (
+                                <a
+                                  href={file.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Mở xem PDF"
+                                  className="rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 px-2 py-1 text-[10px] font-extrabold inline-flex items-center gap-1 transition"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  Xem
+                                </a>
+                              )}
+                              <a
+                                href={downloadHref}
+                                download={file.fileName || undefined}
+                                title={`Tải xuống ${file.fileName || "tệp"}`}
+                                className="rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 px-2 py-1 text-[10px] font-extrabold inline-flex items-center gap-1 transition"
+                              >
+                                <Download className="w-3 h-3" />
+                                Tải
+                              </a>
                             </div>
                           </div>
                         );

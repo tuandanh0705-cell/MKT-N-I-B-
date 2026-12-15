@@ -3,6 +3,7 @@
 import {
   CHAT_UPLOAD_CHUNK_BYTES,
   MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+  MAX_CHAT_FILE_BYTES,
   MAX_CHAT_IMAGE_BYTES,
   MAX_CHAT_VIDEO_BYTES,
   MAX_CHAT_VIDEOS_PER_MESSAGE,
@@ -12,7 +13,7 @@ import type { ChatMessageAttachmentItem } from "@/types/crm";
 
 export interface PendingChatMedia {
   localId: string;
-  kind: "IMAGE" | "VIDEO";
+  kind: "IMAGE" | "VIDEO" | "FILE";
   file: File;
   mimeType: string;
   previewUrl: string;
@@ -192,7 +193,7 @@ export async function preparePendingMediaFiles(
   for (const file of rawFiles) {
     if (totalCount >= MAX_CHAT_ATTACHMENTS_PER_MESSAGE) {
       warnings.push(
-        `Tối đa ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} ảnh/video trong một tin nhắn.`
+        `Tối đa ${MAX_CHAT_ATTACHMENTS_PER_MESSAGE} ảnh/video/tệp trong một tin nhắn.`
       );
       break;
     }
@@ -200,8 +201,33 @@ export async function preparePendingMediaFiles(
     const resolved = resolveChatMediaType(file.type, file.name);
     if (!resolved) {
       warnings.push(
-        `"${file.name}" chưa được hỗ trợ (chỉ nhận ảnh JPG/PNG/WebP/GIF và video MP4/WebM/MOV).`
+        `Không thể gửi "${file.name}" (định dạng không hỗ trợ hoặc bị chặn bảo mật như .exe/.bat/.sh/.html/.svg).`
       );
+      continue;
+    }
+
+    if (resolved.kind === "FILE") {
+      if (file.size <= 0 || file.size > MAX_CHAT_FILE_BYTES) {
+        warnings.push(
+          `Tệp "${file.name}" vượt giới hạn tối đa ${Math.round(
+            MAX_CHAT_FILE_BYTES / (1024 * 1024)
+          )}MB.`
+        );
+        continue;
+      }
+      added.push({
+        localId: makeLocalId(),
+        kind: "FILE",
+        file,
+        mimeType: resolved.mimeType,
+        previewUrl: "",
+        fileName: file.name || "tep-dinh-kem",
+        sizeBytes: file.size,
+        width: null,
+        height: null,
+        durationSec: null,
+      });
+      totalCount += 1;
       continue;
     }
 

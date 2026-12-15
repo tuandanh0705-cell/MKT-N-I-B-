@@ -6,11 +6,14 @@ import {
   AtSign,
   Eye,
   EyeOff,
+  FileText,
   Film,
   ImagePlus,
   Link2,
   Loader2,
   MessageCircle,
+  Music,
+  Paperclip,
   Play,
   Plus,
   Quote,
@@ -39,7 +42,9 @@ import {
   formatMediaFileSize,
   formatVideoDuration,
   getChatMessagePreviewText,
+  getFileVisualBadge,
   MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
+  type FileVisualBadge,
 } from "@/lib/chat-media";
 import {
   preparePendingMediaFiles,
@@ -73,6 +78,16 @@ const STEALTH_ALIASES = [
 ];
 
 const QUICK_EMOJIS = ["👍", "🔥", "❤️", "😂", "🎉"];
+
+const PENDING_FILE_TONE: Record<FileVisualBadge["tone"], string> = {
+  rose: "bg-rose-500 text-white",
+  blue: "bg-blue-600 text-white",
+  emerald: "bg-emerald-600 text-white",
+  orange: "bg-orange-500 text-white",
+  amber: "bg-amber-500 text-white",
+  violet: "bg-violet-600 text-white",
+  slate: "bg-slate-700 text-white",
+};
 
 function areReactionsEqual(
   a?: ChatMessageReactionSummary[],
@@ -264,7 +279,7 @@ export function ChatWorkspace({
     return () => {
       if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
       for (const item of pendingMediaRef.current) {
-        URL.revokeObjectURL(item.previewUrl);
+        if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
       }
     };
   }, []);
@@ -447,7 +462,7 @@ export function ChatWorkspace({
   function handleRemovePendingMedia(localId: string) {
     setPendingMedia((prev) => {
       const target = prev.find((m) => m.localId === localId);
-      if (target) URL.revokeObjectURL(target.previewUrl);
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
       return prev.filter((m) => m.localId !== localId);
     });
   }
@@ -455,7 +470,7 @@ export function ChatWorkspace({
   function clearPendingMedia(itemsToClear?: PendingChatMedia[]) {
     const list = itemsToClear ?? pendingMediaRef.current;
     for (const item of list) {
-      URL.revokeObjectURL(item.previewUrl);
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     }
     setPendingMedia([]);
   }
@@ -1727,10 +1742,10 @@ export function ChatWorkspace({
                 <Upload className="w-6 h-6" />
               </div>
               <div className="text-sm font-extrabold">
-                Thả ảnh hoặc video vào đây để gửi
+                Thả ảnh, video hoặc tệp tài liệu vào đây để gửi
               </div>
               <div className="text-xs text-blue-700/80">
-                Hỗ trợ chọn nhiều ảnh (tối đa {MAX_CHAT_ATTACHMENTS_PER_MESSAGE}) &amp; video (tối đa 25MB/video)
+                Hỗ trợ chọn nhiều tệp (tối đa {MAX_CHAT_ATTACHMENTS_PER_MESSAGE}) • PDF, Word, Excel, ZIP, Video, Ảnh… tối đa 25MB/tệp
               </div>
             </div>
           )}
@@ -1887,6 +1902,25 @@ export function ChatWorkspace({
                       accept="video/mp4,video/webm,video/quicktime,video/*"
                       multiple
                       data-testid="chat-upload-videos-input"
+                      disabled={Boolean(uploadStatus)}
+                      className="hidden"
+                      onChange={(e) => {
+                        void handleAddMediaFiles(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+
+                  <label
+                    title="Gửi tệp tài liệu các loại (PDF, Word, Excel, PowerPoint, ZIP, âm thanh, PSD/AI… • tối đa 25MB/tệp)"
+                    className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-700 hover:bg-amber-50 cursor-pointer shrink-0"
+                  >
+                    <Paperclip className="w-3.5 h-3.5 text-sky-600" />
+                    <span>Tệp</span>
+                    <input
+                      type="file"
+                      multiple
+                      data-testid="chat-upload-files-input"
                       disabled={Boolean(uploadStatus)}
                       className="hidden"
                       onChange={(e) => {
@@ -2107,6 +2141,22 @@ export function ChatWorkspace({
                       />
                     </label>
 
+                    <label className="rounded-full px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 border bg-white border-amber-200 text-slate-700 shrink-0 cursor-pointer">
+                      <Paperclip className="w-3.5 h-3.5 text-sky-600" />
+                      Gửi Tệp
+                      <input
+                        type="file"
+                        multiple
+                        disabled={Boolean(uploadStatus)}
+                        className="hidden"
+                        onChange={(e) => {
+                          setMobileToolsOpen(false);
+                          void handleAddMediaFiles(e.target.files);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+
                     <button
                       type="button"
                       onClick={() => {
@@ -2199,6 +2249,9 @@ export function ChatWorkspace({
                       const replyVideo = replyingTo.attachments?.some(
                         (a) => a.kind === "VIDEO"
                       );
+                      const replyFile = replyingTo.attachments?.some(
+                        (a) => a.kind === "FILE"
+                      );
                       if (replyImg) {
                         return (
                           /* eslint-disable-next-line @next/next/no-img-element */
@@ -2216,6 +2269,13 @@ export function ChatWorkspace({
                           </div>
                         );
                       }
+                      if (replyFile) {
+                        return (
+                          <div className="w-8 h-8 rounded-md bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                            <FileText className="w-4 h-4" />
+                          </div>
+                        );
+                      }
                       return null;
                     })()}
                     <button
@@ -2230,7 +2290,7 @@ export function ChatWorkspace({
                   </div>
                 )}
 
-                {/* Khay xem trước nhiều ảnh & video đã chọn */}
+                {/* Khay xem trước nhiều ảnh, video & tệp tài liệu đã chọn */}
                 {pendingMedia.length > 0 && (
                   <div
                     data-testid="chat-pending-media-tray"
@@ -2245,9 +2305,13 @@ export function ChatWorkspace({
                           const vidCount = pendingMedia.filter(
                             (m) => m.kind === "VIDEO"
                           ).length;
+                          const fileCount = pendingMedia.filter(
+                            (m) => m.kind === "FILE"
+                          ).length;
                           const parts: string[] = [];
                           if (imgCount > 0) parts.push(`${imgCount} ảnh`);
                           if (vidCount > 0) parts.push(`${vidCount} video`);
+                          if (fileCount > 0) parts.push(`${fileCount} tệp`);
                           return `Đã chọn ${parts.join(" • ")} (${pendingMedia.length}/${MAX_CHAT_ATTACHMENTS_PER_MESSAGE})`;
                         })()}
                       </span>
@@ -2264,6 +2328,60 @@ export function ChatWorkspace({
 
                     <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                       {pendingMedia.map((item) => {
+                        if (item.kind === "FILE") {
+                          const badge = getFileVisualBadge(
+                            item.fileName,
+                            item.mimeType
+                          );
+                          return (
+                            <div
+                              key={item.localId}
+                              data-testid="chat-pending-item-file"
+                              className="relative w-44 sm:w-48 h-16 sm:h-[72px] rounded-xl border border-emerald-300/90 bg-white px-2.5 py-2 flex items-center gap-2 shrink-0 shadow-2xs"
+                            >
+                              <div
+                                className={`w-9 h-9 rounded-lg flex flex-col items-center justify-center shrink-0 ${PENDING_FILE_TONE[badge.tone]}`}
+                              >
+                                {badge.isAudio ? (
+                                  <Music className="w-4 h-4" />
+                                ) : (
+                                  <>
+                                    <FileText className="w-3.5 h-3.5" />
+                                    <span className="text-[8px] font-black leading-none mt-0.5">
+                                      {badge.extLabel}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1 pr-3">
+                                <div
+                                  className="text-[11px] font-bold text-slate-900 truncate"
+                                  title={item.fileName}
+                                >
+                                  {item.fileName}
+                                </div>
+                                <div className="text-[10px] font-semibold text-slate-500 mt-0.5">
+                                  {badge.extLabel} •{" "}
+                                  {formatMediaFileSize(item.sizeBytes)}
+                                </div>
+                              </div>
+                              {!uploadStatus && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleRemovePendingMedia(item.localId)
+                                  }
+                                  title="Gỡ tệp này"
+                                  aria-label="Gỡ tệp này"
+                                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-slate-900/75 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer transition"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              )}
+                            </div>
+                          );
+                        }
+
                         const dur = formatVideoDuration(item.durationSec);
                         return (
                           <div
@@ -2323,14 +2441,13 @@ export function ChatWorkspace({
                       {!uploadStatus &&
                         pendingMedia.length < MAX_CHAT_ATTACHMENTS_PER_MESSAGE && (
                           <label
-                            title="Thêm ảnh hoặc video"
+                            title="Thêm ảnh, video hoặc tệp tài liệu"
                             className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl border-2 border-dashed border-emerald-300 bg-white/80 hover:bg-white text-emerald-700 flex flex-col items-center justify-center gap-0.5 cursor-pointer shrink-0 transition"
                           >
                             <Plus className="w-4 h-4" />
                             <span className="text-[10px] font-bold">Thêm</span>
                             <input
                               type="file"
-                              accept="image/*,video/mp4,video/webm,video/quicktime,video/*"
                               multiple
                               className="hidden"
                               onChange={(e) => {
@@ -2567,14 +2684,17 @@ export function ChatWorkspace({
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
                     onPaste={(e) => {
+                      const filesFromClipboard = e.clipboardData?.files;
+                      if (filesFromClipboard && filesFromClipboard.length > 0) {
+                        e.preventDefault();
+                        void handleAddMediaFiles(filesFromClipboard);
+                        return;
+                      }
                       const items = e.clipboardData?.items;
                       if (!items) return;
                       const pastedFiles: File[] = [];
                       for (const item of Array.from(items)) {
-                        if (
-                          item.type.startsWith("image/") ||
-                          item.type.startsWith("video/")
-                        ) {
+                        if (item.kind === "file") {
                           const file = item.getAsFile();
                           if (file) pastedFiles.push(file);
                         }

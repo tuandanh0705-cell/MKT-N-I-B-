@@ -2,9 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
+  getMaxBytesForAttachmentKind,
   MAX_CHAT_CHUNK_BYTES,
-  MAX_CHAT_IMAGE_BYTES,
-  MAX_CHAT_VIDEO_BYTES,
 } from "@/lib/chat-media";
 import {
   CHAT_ATTACHMENT_META_SELECT,
@@ -91,7 +90,7 @@ export async function PUT(
     ) {
       await prisma.chatMessageAttachment.delete({ where: { id } }).catch(() => {});
       return NextResponse.json(
-        { error: "Nội dung tệp không khớp với định dạng ảnh/video hợp lệ." },
+        { error: "Nội dung tệp không hợp lệ hoặc bị chặn vì lý do bảo mật." },
         { status: 400 }
       );
     }
@@ -121,8 +120,7 @@ export async function PUT(
 
     const uploadedChunks = chunkSummary._count._all;
     const totalUploadedBytes = chunkSummary._sum.sizeBytes ?? 0;
-    const maxLimit =
-      attachment.kind === "VIDEO" ? MAX_CHAT_VIDEO_BYTES : MAX_CHAT_IMAGE_BYTES;
+    const maxLimit = getMaxBytesForAttachmentKind(attachment.kind);
 
     if (totalUploadedBytes > maxLimit) {
       await prisma.chatMessageAttachment.delete({ where: { id } }).catch(() => {});

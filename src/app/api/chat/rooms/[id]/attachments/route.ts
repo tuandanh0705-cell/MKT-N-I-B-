@@ -3,9 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
   CHAT_UPLOAD_CHUNK_BYTES,
+  getMaxBytesForAttachmentKind,
   MAX_CHAT_CHUNK_BYTES,
-  MAX_CHAT_IMAGE_BYTES,
-  MAX_CHAT_VIDEO_BYTES,
   resolveChatMediaType,
 } from "@/lib/chat-media";
 import {
@@ -82,22 +81,25 @@ export async function POST(
         return NextResponse.json(
           {
             error:
-              "Định dạng chưa hỗ trợ. Vui lòng dùng ảnh (JPG, PNG, WebP, GIF) hoặc video (MP4, WebM, MOV).",
+              "Định dạng tệp không được hỗ trợ hoặc bị chặn vì lý do bảo mật (không cho phép file thực thi .exe/.bat/.sh hoặc .html/.svg).",
           },
           { status: 400 }
         );
       }
 
       const sizeBytes = Number(body.sizeBytes);
-      const maxSize =
-        resolved.kind === "VIDEO" ? MAX_CHAT_VIDEO_BYTES : MAX_CHAT_IMAGE_BYTES;
+      const maxSize = getMaxBytesForAttachmentKind(resolved.kind);
       if (!Number.isFinite(sizeBytes) || sizeBytes <= 0 || sizeBytes > maxSize) {
         const limitMb = Math.round(maxSize / (1024 * 1024));
+        const kindLabel =
+          resolved.kind === "VIDEO"
+            ? "Video"
+            : resolved.kind === "FILE"
+              ? "Tệp"
+              : "Ảnh";
         return NextResponse.json(
           {
-            error: `${
-              resolved.kind === "VIDEO" ? "Video" : "Ảnh"
-            } vượt giới hạn tối đa ${limitMb}MB.`,
+            error: `${kindLabel} vượt giới hạn tối đa ${limitMb}MB.`,
           },
           { status: 400 }
         );
@@ -168,7 +170,7 @@ export async function POST(
         return NextResponse.json(
           {
             error:
-              "Định dạng chưa hỗ trợ. Vui lòng dùng ảnh (JPG, PNG, WebP, GIF) hoặc video (MP4, WebM, MOV).",
+              "Định dạng tệp không được hỗ trợ hoặc bị chặn vì lý do bảo mật (không cho phép file thực thi .exe/.bat/.sh hoặc .html/.svg).",
           },
           { status: 400 }
         );
@@ -176,7 +178,7 @@ export async function POST(
 
       const maxSingle = Math.min(
         MAX_CHAT_CHUNK_BYTES,
-        resolved.kind === "VIDEO" ? MAX_CHAT_VIDEO_BYTES : MAX_CHAT_IMAGE_BYTES
+        getMaxBytesForAttachmentKind(resolved.kind)
       );
       if (fileEntry.size <= 0 || fileEntry.size > maxSingle) {
         return NextResponse.json(
@@ -192,7 +194,7 @@ export async function POST(
       const bytes = new Uint8Array(arrayBuf);
       if (!hasValidMediaMagicBytes(resolved.kind, resolved.mimeType, bytes)) {
         return NextResponse.json(
-          { error: "Nội dung tệp không khớp với định dạng ảnh/video hợp lệ." },
+          { error: "Nội dung tệp không hợp lệ hoặc bị chặn vì lý do bảo mật." },
           { status: 400 }
         );
       }
