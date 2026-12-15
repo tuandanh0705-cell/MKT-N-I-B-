@@ -593,7 +593,7 @@ export function OutputsHubView({
 
   async function handleQuickRound1(
     task: TaskItem,
-    action: "REQUESTER_APPROVE_FINAL" | "REQUESTER_ESCALATE_TO_LEADER"
+    action: "REQUESTER_ESCALATE_TO_LEADER"
   ) {
     setQuickApprovingId(task.id);
     try {
@@ -609,11 +609,9 @@ export function OutputsHubView({
       }
       if (data.task) handleTaskUpdated(data.task as TaskItem);
       showToast(
-        action === "REQUESTER_APPROVE_FINAL"
-          ? task.parentTask
-            ? `Đã chốt nhận Media ${task.code} & ghép vào bài ${task.parentTask.code}!`
-            : `Đã chốt nhận hoàn tất ${task.code}!`
-          : `Đã check đạt vòng 1 & gửi Leader duyệt ${task.code}!`
+        task.parentTask
+          ? `Đã check đạt vòng 1, ghép vào bài ${task.parentTask.code} & gửi Leader duyệt cuối!`
+          : `Đã check đạt vòng 1 & gửi Leader duyệt cuối ${task.code}!`
       );
     } catch {
       showToast("Lỗi kết nối máy chủ.", "error");
@@ -1021,11 +1019,6 @@ export function OutputsHubView({
                 onQuickApprove={() => {
                   void handleQuickApprove(t);
                 }}
-                onQuickRound1Approve={
-                  canRound1
-                    ? () => void handleQuickRound1(t, "REQUESTER_APPROVE_FINAL")
-                    : undefined
-                }
                 onQuickRound1Escalate={
                   canRound1
                     ? () =>

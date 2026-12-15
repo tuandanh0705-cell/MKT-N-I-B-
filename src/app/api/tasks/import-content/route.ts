@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccessProject } from "@/lib/permissions";
+import { canManageProject } from "@/lib/permissions";
 import { getProjectCodePrefix } from "@/lib/constants";
 import { TASK_CARD_INCLUDE } from "@/lib/task-queries";
 
@@ -36,10 +36,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const allowed = await canAccessProject(user, projectId);
+    const allowed = await canManageProject(user, projectId);
     if (!allowed) {
       return NextResponse.json(
-        { error: "Bạn không có quyền thêm bài vào dự án này." },
+        {
+          error:
+            "Chỉ Leader / Admin hoặc Người phụ trách dự án (Cấp 2) mới có quyền import bài viết vào dự án này.",
+        },
         { status: 403 }
       );
     }

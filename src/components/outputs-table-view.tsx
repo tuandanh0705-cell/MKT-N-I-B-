@@ -27,7 +27,7 @@ interface OutputsTableViewProps {
   onQuickApprove: (task: TaskItem) => void;
   onQuickRound1?: (
     task: TaskItem,
-    action: "REQUESTER_APPROVE_FINAL" | "REQUESTER_ESCALATE_TO_LEADER"
+    action: "REQUESTER_ESCALATE_TO_LEADER"
   ) => void;
 }
 
@@ -197,20 +197,11 @@ export function OutputsTableView({
                         type="button"
                         disabled={quickApprovingId === t.id}
                         onClick={() =>
-                          onQuickRound1(
-                            t,
-                            t.parentTask
-                              ? "REQUESTER_APPROVE_FINAL"
-                              : "REQUESTER_ESCALATE_TO_LEADER"
-                          )
+                          onQuickRound1(t, "REQUESTER_ESCALATE_TO_LEADER")
                         }
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-60 ${
-                          t.parentTask
-                            ? "bg-emerald-600 hover:bg-emerald-700"
-                            : "bg-amber-500 hover:bg-amber-600"
-                        }`}
+                        className="rounded-lg bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer disabled:opacity-60"
                       >
-                        {t.parentTask ? "Chốt vào bài" : "Gửi Leader"}
+                        Đạt → Gửi Leader
                       </button>
                     )}
                   </div>

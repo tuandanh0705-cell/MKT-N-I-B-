@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   buildTaskVisibilityWhere,
   canAccessProject,
+  canAccessTask,
+  canManageProject,
 } from "@/lib/permissions";
 import { evaluateOrderTiming } from "@/lib/dates";
 import { createNotification } from "@/lib/notifications";
@@ -125,8 +127,9 @@ export async function POST(request: Request) {
       );
     }
 
+    const isNoProject = isNoProjectInput(rawProjectId);
     let project: { id: string; slug: string; name: string } | null = null;
-    if (isNoProjectInput(rawProjectId)) {
+    if (isNoProject) {
       project = await ensureNoProjectBucket();
     } else {
       const requestedProjectId = String(rawProjectId).trim();
@@ -160,6 +163,8 @@ export async function POST(request: Request) {
       typeof body.isMediaOrder === "boolean"
         ? body.isMediaOrder
         : TASK_TYPE_META[taskType]?.isMediaOrderDefault ?? false;
+    const isMediaDeliverable =
+      isMediaOrder || taskType === "MEDIA_IMAGE" || taskType === "MEDIA_VIDEO";
     const isOutsideDepartment = Boolean(body.isOutsideDepartment);
     const externalSenderName =
       typeof body.externalSenderName === "string" && body.externalSenderName.trim()
@@ -234,6 +239,37 @@ export async function POST(request: Request) {
     const parsedAssigneeIds = parseAssigneeIdsFromBody(body) ?? [];
     const assigneeId = parsedAssigneeIds[0] ?? null;
 
+    // Phân quyền giao việc theo 3 cấp bậc:
+    // - Cấp 1 (Leader / Admin): giao việc cho bất kỳ ai, thuộc dự án hoặc task riêng không thuộc dự án.
+    // - Cấp 2 (Người phụ trách dự án): giao việc & quản trị mọi đầu việc trong dự án mình phụ trách.
+    // - Cấp 3 (Người được giao task): được tạo Order Media (Des / Edit) cho task mình phụ trách
+    //   và tự tạo việc cá nhân cho chính mình; KHÔNG tự giao task thường cho người khác hoặc thêm bài vào dự án không phụ trách.
+    const canManageTargetProject = isNoProject
+      ? user.role === "LEADER"
+      : await canManageProject(user, projectId);
+    const assigningToOthers = parsedAssigneeIds.some((uid) => uid !== user.id);
+
+    if (!isMediaDeliverable && !isOutsideDepartment && !canManageTargetProject) {
+      if (assigningToOthers) {
+        return NextResponse.json(
+          {
+            error:
+              "Chỉ Leader / Admin hoặc Người phụ trách dự án mới có quyền giao việc cho thành viên khác. Bạn có thể tự tạo việc cá nhân hoặc gửi Order Media (Des / Edit).",
+          },
+          { status: 403 }
+        );
+      }
+      if (!isNoProject) {
+        return NextResponse.json(
+          {
+            error:
+              "Bạn đang ở Cấp 3 (Người nhận task) tại dự án này — không thể thêm đầu việc mới vào kế hoạch chung dự án. Bạn có thể Order Media (Des / Edit) cho task được giao hoặc tự tạo việc cá nhân không thuộc dự án.",
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     const allowedInitialStatuses: TaskStatus[] =
       user.role === "LEADER"
         ? ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL", "APPROVED_FINAL"]
@@ -259,21 +295,25 @@ export async function POST(request: Request) {
       : null;
 
     // Chạy song song 3 truy vấn độc lập trước khi insert để giảm độ trễ
+    const rawParentTaskId = body.parentTaskId ? String(body.parentTaskId).trim() : "";
     const [countInProject, minSortAgg, parentCheck] = await Promise.all([
       prisma.task.count({ where: { projectId } }),
       prisma.task.aggregate({
         where: { projectId, deletedAt: null },
         _min: { sortOrder: true },
       }),
-      body.parentTaskId
-        ? prisma.task.findFirst({
-            where: {
-              id: String(body.parentTaskId),
-              projectId,
-              deletedAt: null,
-            },
-            select: { id: true },
-          })
+      rawParentTaskId
+        ? (async () => {
+            const allowedParent = await canAccessTask(user, rawParentTaskId);
+            if (!allowedParent) return null;
+            return prisma.task.findFirst({
+              where: {
+                id: rawParentTaskId,
+                deletedAt: null,
+              },
+              select: { id: true },
+            });
+          })()
         : Promise.resolve(null),
     ]);
 

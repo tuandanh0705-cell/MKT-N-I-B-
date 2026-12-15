@@ -173,8 +173,8 @@ function TeamEditUserModalInner({
               onChange={(e) => setEditRole(e.target.value as UserRole)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white"
             >
-              <option value="MEMBER">Nhân viên</option>
-              <option value="LEADER">Leader</option>
+              <option value="MEMBER">Cấp 2 / 3 • Thành viên</option>
+              <option value="LEADER">Cấp 1 • Leader / Admin</option>
             </select>
           </div>
           <div>

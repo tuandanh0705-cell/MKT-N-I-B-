@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { buildProjectVisibilityWhere, canAccessProject } from "@/lib/permissions";
+import {
+  buildProjectVisibilityWhere,
+  canManageProject,
+} from "@/lib/permissions";
 import { isMediaProductionUser } from "@/lib/constants";
 import { normalizeContentMatrix, sanitizeOptionList } from "@/lib/content-plan";
 import { parseOptionalDate, parseSafeInt } from "@/lib/workflow-server";
@@ -236,6 +239,7 @@ export async function POST(request: Request) {
           create: memberIds.map((uid) => ({
             userId: uid,
             scope: "PROJECT_WIDE",
+            roleLabel: "Phụ trách dự án",
           })),
         },
       },
@@ -308,10 +312,13 @@ export async function PATCH(request: Request) {
       const allowed =
         (editingOnlyMasterLink &&
           isMediaProductionUser(user.role, user.departmentScope)) ||
-        (await canAccessProject(user, id));
+        (await canManageProject(user, id));
       if (!allowed) {
         return NextResponse.json(
-          { error: "Bạn không có quyền chỉnh sửa kế hoạch dự án này." },
+          {
+            error:
+              "Chỉ Leader / Admin hoặc Người phụ trách dự án (Cấp 2) mới có quyền chỉnh sửa cấu trúc & kế hoạch dự án này.",
+          },
           { status: 403 }
         );
       }

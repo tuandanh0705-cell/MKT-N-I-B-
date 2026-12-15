@@ -7,6 +7,7 @@ import {
   buildProjectVisibilityWhere,
   buildTaskVisibilityWhere,
   canAccessProject,
+  canManageProject,
 } from "@/lib/permissions";
 import { getAnonymizedTeamCapacity } from "@/lib/capacity";
 import { getGeminiConfigStatus } from "@/lib/gemini-ai";
@@ -157,12 +158,16 @@ export default async function ProjectDetailPage({
     resources,
   });
 
-  const membersLabel = project.members.map((m) => m.user.name);
+  const isProjectManager = await canManageProject(user, project.id);
+  const membersLabel = project.members
+    .filter((m) => m.scope === "PROJECT_WIDE")
+    .map((m) => m.user.name);
 
   return (
     <ProjectWorkspace
       project={project}
       membersLabel={membersLabel}
+      canManageProject={isProjectManager}
       initialTasks={tasks}
       initialArchivedCount={archivedCount}
       allAccessibleProjects={allAccessibleProjects}

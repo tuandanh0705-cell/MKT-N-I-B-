@@ -25,6 +25,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
+import { ACCESS_TIER_META, getUserAccessTier } from "@/lib/access-tier";
 import type { NotificationItem, SimpleProject } from "@/types/crm";
 import { isMediaProductionUser } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
@@ -430,7 +431,7 @@ export function AppShell({
                 ? "Output Của Tôi"
                 : "Kiểm Tra & Output",
           icon: FolderCheck,
-          badge: !isMediaProduction ? livePendingReviews : 0,
+          badge: livePendingReviews,
         },
         {
           href: "/reports",
@@ -580,6 +581,24 @@ export function AppShell({
             <div className="text-[11px] font-semibold text-blue-100/90 truncate">
               {pirateRank.rank}
             </div>
+            {(() => {
+              const tier = getUserAccessTier(liveUser);
+              const meta = ACCESS_TIER_META[tier];
+              const label =
+                tier === "TIER_2_PROJECT_LEAD"
+                  ? `${meta.emoji} Cấp 2 • Phụ trách ${liveUser.leadProjectIds.length} dự án`
+                  : `${meta.emoji} ${meta.badgeLabel}`;
+              return (
+                <div className="mt-1">
+                  <span
+                    data-testid="sidebar-tier-badge"
+                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold leading-none ${meta.sidebarPillClass}`}
+                  >
+                    {label}
+                  </span>
+                </div>
+              );
+            })()}
           </div>
         </button>
       </div>
@@ -676,24 +695,41 @@ export function AppShell({
                 liveProjects.map((p) => {
                   const href = `/projects/${p.slug}`;
                   const active = pathname === href;
+                  const isLeadHere =
+                    user.role !== "LEADER" &&
+                    liveUser.leadProjectIds.includes(p.id);
                   return (
                     <Link
                       key={p.id}
                       href={href}
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center gap-2.5 rounded-2xl px-3 py-2 text-[13px] transition-all duration-150 ${
+                      className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-[13px] transition-all duration-150 ${
                         active
                           ? "clay-nav-active font-extrabold"
                           : "text-white/90 font-semibold hover:bg-white/15 hover:text-white"
                       }`}
                     >
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                          active ? "ring-2 ring-blue-200" : "ring-2 ring-white/40"
-                        }`}
-                        style={{ backgroundColor: p.color }}
-                      />
-                      <span className="truncate">{p.name}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                            active ? "ring-2 ring-blue-200" : "ring-2 ring-white/40"
+                          }`}
+                          style={{ backgroundColor: p.color }}
+                        />
+                        <span className="truncate">{p.name}</span>
+                      </span>
+                      {isLeadHere && (
+                        <span
+                          title="Bạn là Cấp 2 — Người phụ trách dự án này"
+                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black shrink-0 ${
+                            active
+                              ? "bg-blue-100 text-blue-800"
+                              : "bg-white/20 text-white"
+                          }`}
+                        >
+                          Phụ trách
+                        </span>
+                      )}
                     </Link>
                   );
                 })

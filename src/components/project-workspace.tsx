@@ -97,6 +97,7 @@ export type ProjectViewTab =
 interface ProjectWorkspaceProps {
   project: SimpleProject;
   membersLabel: string[];
+  canManageProject?: boolean;
   initialTasks: TaskItem[];
   initialArchivedCount?: number;
   allAccessibleProjects: SimpleProject[];
@@ -134,6 +135,7 @@ const EMPTY_GROUP_BUNDLE: GroupSeedingBundle = {
 export function ProjectWorkspace({
   project: initialProject,
   membersLabel,
+  canManageProject = true,
   initialTasks,
   initialArchivedCount = 0,
   allAccessibleProjects,
@@ -842,6 +844,21 @@ export function ProjectWorkspace({
               {project.name}
             </h1>
 
+            {currentUserRole !== "LEADER" && (
+              <span
+                data-testid="project-user-tier-badge"
+                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold border shrink-0 ${
+                  canManageProject
+                    ? "bg-blue-50 text-blue-800 border-blue-200"
+                    : "bg-slate-100 text-slate-700 border-slate-200"
+                }`}
+              >
+                {canManageProject
+                  ? "🧭 Cấp 2 • Phụ trách dự án"
+                  : "🎯 Cấp 3 • Chỉ xem việc được giao"}
+              </span>
+            )}
+
             <span className="hidden sm:inline-block h-4 w-px bg-slate-200 mx-0.5" />
 
             {/* TẦNG 1: Bộ chuyển Kênh / Nền tảng gọn ngay trên hàng 1 */}
@@ -880,76 +897,78 @@ export function ProjectWorkspace({
                 );
               })}
 
-              <div ref={channelMenuRef} className="relative">
-                <button
-                  type="button"
-                  data-testid="manage-project-channels-btn"
-                  onClick={() => setChannelMenuOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 rounded-xl border border-dashed border-slate-300 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 px-2 py-1 text-xs font-bold cursor-pointer transition"
-                  title="Bật / tắt nền tảng của dự án"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Nền tảng</span>
-                </button>
-
-                {channelMenuOpen && (
-                  <div
-                    data-testid="manage-project-channels-menu"
-                    className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-[22px] clay-popover p-2 z-40 space-y-1 text-xs"
+              {canManageProject && (
+                <div ref={channelMenuRef} className="relative">
+                  <button
+                    type="button"
+                    data-testid="manage-project-channels-btn"
+                    onClick={() => setChannelMenuOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-xl border border-dashed border-slate-300 bg-white hover:bg-slate-50 text-slate-600 hover:text-slate-900 px-2 py-1 text-xs font-bold cursor-pointer transition"
+                    title="Bật / tắt nền tảng của dự án"
                   >
-                    <div className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400">
-                      Bật / Tắt nền tảng của dự án
-                    </div>
-                    {ALL_PROJECT_CHANNELS.map((ch) => {
-                      const meta = PROJECT_CHANNEL_META[ch];
-                      const enabled = enabledChannels.includes(ch);
-                      return (
-                        <button
-                          key={ch}
-                          type="button"
-                          data-testid={`toggle-project-channel-${ch}`}
-                          disabled={savingChannels}
-                          onClick={() => void handleToggleProjectChannel(ch)}
-                          className={`w-full rounded-xl px-2.5 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition ${
-                            enabled
-                              ? "bg-blue-50/70 hover:bg-blue-100/70"
-                              : "hover:bg-slate-50"
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <PlatformLogo
-                              platform={meta.defaultPlatform}
-                              size="xs"
-                            />
-                            <div className="min-w-0">
-                              <div className="font-extrabold text-slate-900 truncate">
-                                {meta.label}
-                              </div>
-                              <div className="text-[10px] text-slate-500 truncate">
-                                {meta.description}
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                    <Plus className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Nền tảng</span>
+                  </button>
+
+                  {channelMenuOpen && (
+                    <div
+                      data-testid="manage-project-channels-menu"
+                      className="absolute left-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-[22px] clay-popover p-2 z-40 space-y-1 text-xs"
+                    >
+                      <div className="px-2 py-1 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400">
+                        Bật / Tắt nền tảng của dự án
+                      </div>
+                      {ALL_PROJECT_CHANNELS.map((ch) => {
+                        const meta = PROJECT_CHANNEL_META[ch];
+                        const enabled = enabledChannels.includes(ch);
+                        return (
+                          <button
+                            key={ch}
+                            type="button"
+                            data-testid={`toggle-project-channel-${ch}`}
+                            disabled={savingChannels}
+                            onClick={() => void handleToggleProjectChannel(ch)}
+                            className={`w-full rounded-xl px-2.5 py-2 text-left flex items-center justify-between gap-2 cursor-pointer transition ${
                               enabled
-                                ? "bg-blue-600 border-blue-600 text-white"
-                                : "border-slate-300 bg-white"
+                                ? "bg-blue-50/70 hover:bg-blue-100/70"
+                                : "hover:bg-slate-50"
                             }`}
                           >
-                            {enabled && <Check className="w-3 h-3" />}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
+                            <div className="flex items-center gap-2 min-w-0">
+                              <PlatformLogo
+                                platform={meta.defaultPlatform}
+                                size="xs"
+                              />
+                              <div className="min-w-0">
+                                <div className="font-extrabold text-slate-900 truncate">
+                                  {meta.label}
+                                </div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {meta.description}
+                                </div>
+                              </div>
+                            </div>
+                            <span
+                              className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                                enabled
+                                  ? "bg-blue-600 border-blue-600 text-white"
+                                  : "border-slate-300 bg-white"
+                              }`}
+                            >
+                              {enabled && <Check className="w-3 h-3" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {(viewMode === "OVERVIEW" || viewMode === "MATRIX") && (
+            {canManageProject && (viewMode === "OVERVIEW" || viewMode === "MATRIX") && (
               <button
                 type="button"
                 onClick={() => {
@@ -1006,7 +1025,10 @@ export function ProjectWorkspace({
                       )}
                       {membersLabel.length > 0 && (
                         <div className="text-[11px] text-slate-500">
-                          Team: <strong className="text-slate-800">{membersLabel.join(", ")}</strong>
+                          Phụ trách dự án (Cấp 2):{" "}
+                          <strong className="text-slate-800">
+                            {membersLabel.join(", ")}
+                          </strong>
                         </div>
                       )}
                     </div>
@@ -1016,13 +1038,19 @@ export function ProjectWorkspace({
                     type="button"
                     onClick={() => {
                       setMoreMenuOpen(false);
-                      setMatrixDefaults({});
+                      setMatrixDefaults(
+                        canManageProject
+                          ? {}
+                          : { taskType: "MEDIA_IMAGE" }
+                      );
                       setCreateOpen(true);
                     }}
                     className="w-full rounded-xl px-2.5 py-2 text-left font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-2 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 text-blue-600" />
-                    Order Media / Giao việc mới
+                    {canManageProject
+                      ? "Order Media / Giao việc mới"
+                      : "Order Media (Des / Edit)"}
                   </button>
 
                   {project.masterResourceUrl && (

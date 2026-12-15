@@ -446,89 +446,29 @@ export function OutputInspectorQcPanel({
           />
 
           <div className="flex flex-wrap gap-2">
-            {task.parentTask ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="inspector-round1-accept-into-post"
-                  disabled={acting}
-                  onClick={async () => {
-                    const ok = await patchTask(
-                      {
-                        action: "REQUESTER_APPROVE_FINAL",
-                        note: handoverNote.trim() || undefined,
-                      },
-                      `Đã chốt nhận ${task.code} & ghép sản phẩm vào bài ${task.parentTask?.code}!`
-                    );
-                    if (ok) setHandoverNote("");
-                  }}
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Chốt nhận Media vào bài
-                </button>
-                <button
-                  type="button"
-                  data-testid="inspector-round1-escalate"
-                  disabled={acting}
-                  onClick={async () => {
-                    const ok = await patchTask(
-                      {
-                        action: "REQUESTER_ESCALATE_TO_LEADER",
-                        note: handoverNote.trim() || undefined,
-                      },
-                      `Đã xác nhận vòng 1 & gửi ${task.code} lên Leader duyệt!`
-                    );
-                    if (ok) setHandoverNote("");
-                  }}
-                  className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Gửi riêng lên Leader
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  data-testid="inspector-round1-escalate"
-                  disabled={acting}
-                  onClick={async () => {
-                    const ok = await patchTask(
-                      {
-                        action: "REQUESTER_ESCALATE_TO_LEADER",
-                        note: handoverNote.trim() || undefined,
-                      },
-                      `Đã xác nhận vòng 1 & gửi ${task.code} lên Leader duyệt!`
-                    );
-                    if (ok) setHandoverNote("");
-                  }}
-                  className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Đạt → Gửi Leader duyệt
-                </button>
-                <button
-                  type="button"
-                  data-testid="inspector-round1-accept-final"
-                  disabled={acting}
-                  onClick={async () => {
-                    const ok = await patchTask(
-                      {
-                        action: "REQUESTER_APPROVE_FINAL",
-                        note: handoverNote.trim() || undefined,
-                      },
-                      `Đã chốt nhận hoàn tất đơn ${task.code}!`
-                    );
-                    if (ok) setHandoverNote("");
-                  }}
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Chốt nhận xong luôn
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              data-testid="inspector-round1-escalate"
+              disabled={acting}
+              onClick={async () => {
+                const ok = await patchTask(
+                  {
+                    action: "REQUESTER_ESCALATE_TO_LEADER",
+                    note: handoverNote.trim() || undefined,
+                  },
+                  task.parentTask
+                    ? `Đã check đạt vòng 1, đồng bộ vào bài ${task.parentTask.code} & gửi Leader duyệt cuối!`
+                    : `Đã xác nhận vòng 1 & gửi ${task.code} lên Leader duyệt cuối!`
+                );
+                if (ok) setHandoverNote("");
+              }}
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {task.parentTask
+                ? "Đạt → Ghép bài & Gửi Leader duyệt cuối"
+                : "Đạt → Gửi Leader duyệt cuối"}
+            </button>
 
             <button
               type="button"

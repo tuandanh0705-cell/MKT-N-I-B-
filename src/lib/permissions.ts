@@ -1,6 +1,21 @@
 import { prisma } from "@/lib/prisma";
 import type { AuthUser } from "@/lib/auth";
 import type { Prisma } from "@/generated/prisma/client";
+import {
+  ACCESS_TIER_META,
+  getUserAccessTier,
+  isLeaderAdmin,
+  isProjectLeadFor,
+  type AccessTier,
+} from "@/lib/access-tier";
+
+export {
+  ACCESS_TIER_META,
+  getUserAccessTier,
+  isLeaderAdmin,
+  isProjectLeadFor,
+  type AccessTier,
+};
 
 /**
  * Trả về bộ lọc Prisma ProjectWhereInput theo nguyên tắc:
@@ -110,6 +125,25 @@ export async function canAccessProject(
   });
 
   return Boolean(found);
+}
+
+/**
+ * Kiểm tra quyền quản trị cấu trúc & điều phối dự án (Cấp 1 — Leader/Admin HOẶC Cấp 2 — Người phụ trách dự án đó).
+ * Cấp 3 (chỉ có task được giao trong dự án) trả về `false` — không được sửa cấu trúc dự án hay giao việc chung trong dự án.
+ */
+export async function canManageProject(
+  user: Pick<AuthUser, "id" | "role"> & { leadProjectIds?: string[] },
+  projectId: string
+): Promise<boolean> {
+  if (user.role === "LEADER") return true;
+  if (Array.isArray(user.leadProjectIds)) {
+    return user.leadProjectIds.includes(projectId);
+  }
+  const membership = await prisma.projectMember.findUnique({
+    where: { projectId_userId: { projectId, userId: user.id } },
+    select: { scope: true },
+  });
+  return membership?.scope === "PROJECT_WIDE";
 }
 
 export async function canAccessTask(

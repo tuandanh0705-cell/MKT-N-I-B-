@@ -574,7 +574,7 @@ export function CreateTaskModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4">
       <div
         className="fixed inset-0 clay-backdrop"
         onClick={onClose}
@@ -616,7 +616,7 @@ export function CreateTaskModal({
               <div className="flex items-center gap-2">
                 <span>🔗</span>
                 <span className="truncate">
-                  Liên kết 2 chiều với bài viết: <strong>{defaultParentLabel}</strong> (khi Media nộp/duyệt Final sẽ tự báo cho bài viết gốc)
+                  Liên kết 2 chiều với công việc gốc: <strong>{defaultParentLabel}</strong> (Media nộp bài sẽ gửi về cho bạn check vòng 1 trước khi gửi Leader duyệt cuối)
                 </span>
               </div>
               {defaultParentAssetsCount > 0 && (

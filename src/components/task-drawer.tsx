@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeft,
   BellRing,
   Bot,
+  Camera,
   CheckCircle2,
   ClipboardList,
   CopyPlus,
@@ -24,6 +26,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { CreateTaskModal } from "@/components/create-task-modal";
 import {
   AssetPreviewGallery,
   compressImageFileForUpload,
@@ -149,12 +152,33 @@ interface TaskDrawerProps {
 }
 
 export function TaskDrawer(props: TaskDrawerProps) {
+  const [childNav, setChildNav] = useState<{
+    rootTaskId: string;
+    taskId: string;
+    backLabel: string;
+  } | null>(null);
+
   if (!props.taskId) return null;
+
+  const activeNav =
+    childNav && childNav.rootTaskId === props.taskId ? childNav : null;
+  const effectiveTaskId = activeNav ? activeNav.taskId : props.taskId;
+
   return (
     <TaskDrawerInner
-      key={`${props.taskId}-${props.initialTab ?? "OVERVIEW"}`}
+      key={`${effectiveTaskId}-${activeNav ? "CHILD" : (props.initialTab ?? "OVERVIEW")}`}
       {...props}
-      taskId={props.taskId}
+      taskId={effectiveTaskId}
+      backLabel={activeNav?.backLabel ?? null}
+      onBackToParent={activeNav ? () => setChildNav(null) : undefined}
+      onOpenRelatedTask={(nextTaskId, backLabel) => {
+        if (!props.taskId) return;
+        setChildNav({
+          rootTaskId: props.taskId,
+          taskId: nextTaskId,
+          backLabel,
+        });
+      }}
     />
   );
 }
@@ -166,11 +190,19 @@ function TaskDrawerInner({
   currentUserScope,
   centeredModal = true,
   initialTab,
+  backLabel,
+  onBackToParent,
+  onOpenRelatedTask,
   onClose,
   onUpdated,
   onDeleted,
   onDuplicated,
-}: Omit<TaskDrawerProps, "taskId"> & { taskId: string }) {
+}: Omit<TaskDrawerProps, "taskId"> & {
+  taskId: string;
+  backLabel?: string | null;
+  onBackToParent?: () => void;
+  onOpenRelatedTask?: (nextTaskId: string, backLabel: string) => void;
+}) {
   const router = useRouter();
   const { showToast } = useToast();
 
@@ -202,6 +234,7 @@ function TaskDrawerInner({
   const [feedbackText, setFeedbackText] = useState("");
   const [handoverNote, setHandoverNote] = useState("");
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [orderMediaOpen, setOrderMediaOpen] = useState(false);
 
   const {
     aiCheckingTaskId,
@@ -324,7 +357,7 @@ function TaskDrawerInner({
         onUpdated(data.task);
         window.dispatchEvent(new CustomEvent("reviews-count-updated"));
         if (
-          payload.action === "REQUESTER_APPROVE_FINAL" &&
+          payload.action === "REQUESTER_ESCALATE_TO_LEADER" &&
           task.parentTaskId
         ) {
           router.refresh();
@@ -540,6 +573,17 @@ function TaskDrawerInner({
         <div className="px-4 sm:px-5 py-3 sm:py-3.5 clay-modal-header flex items-center justify-between gap-2">
           {task ? (
             <div className="flex items-center gap-2 flex-wrap min-w-0">
+              {onBackToParent && (
+                <button
+                  type="button"
+                  data-testid="drawer-back-parent-btn"
+                  onClick={onBackToParent}
+                  className="inline-flex items-center gap-1 rounded-full bg-white/95 hover:bg-white text-blue-700 border border-blue-200 px-2.5 py-0.5 text-xs font-extrabold shadow-sm cursor-pointer transition"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{backLabel || "Về task gốc"}</span>
+                </button>
+              )}
               <span className="font-mono text-xs font-extrabold bg-white/90 text-blue-800 border border-white px-2.5 py-0.5 rounded-full shadow-sm">
                 {task.code}
               </span>
@@ -826,89 +870,29 @@ function TaskDrawerInner({
 
                     {canRound1Check && (
                       <>
-                        {task.parentTask ? (
-                          <>
-                            <button
-                              type="button"
-                              data-testid="drawer-round1-accept-into-post"
-                              disabled={saving}
-                              onClick={async () => {
-                                await runPatch(
-                                  {
-                                    action: "REQUESTER_APPROVE_FINAL",
-                                    note: handoverNote.trim() || undefined,
-                                  },
-                                  `Đã chốt nhận ${task.code} & ghép sản phẩm vào bài ${task.parentTask?.code}!`
-                                );
-                                setHandoverNote("");
-                              }}
-                              className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Chốt nhận Media vào bài
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="drawer-round1-escalate"
-                              disabled={saving}
-                              onClick={async () => {
-                                await runPatch(
-                                  {
-                                    action: "REQUESTER_ESCALATE_TO_LEADER",
-                                    note: handoverNote.trim() || undefined,
-                                  },
-                                  `Đã check đạt vòng 1 & gửi ${task.code} lên Leader duyệt!`
-                                );
-                                setHandoverNote("");
-                              }}
-                              className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              Gửi riêng lên Leader
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              data-testid="drawer-round1-escalate"
-                              disabled={saving}
-                              onClick={async () => {
-                                await runPatch(
-                                  {
-                                    action: "REQUESTER_ESCALATE_TO_LEADER",
-                                    note: handoverNote.trim() || undefined,
-                                  },
-                                  `Đã check đạt vòng 1 & gửi ${task.code} lên Leader duyệt!`
-                                );
-                                setHandoverNote("");
-                              }}
-                              className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              Đạt → Gửi Leader duyệt
-                            </button>
-                            <button
-                              type="button"
-                              data-testid="drawer-round1-accept-final"
-                              disabled={saving}
-                              onClick={async () => {
-                                await runPatch(
-                                  {
-                                    action: "REQUESTER_APPROVE_FINAL",
-                                    note: handoverNote.trim() || undefined,
-                                  },
-                                  `Đã chốt nhận hoàn tất đơn ${task.code}!`
-                                );
-                                setHandoverNote("");
-                              }}
-                              className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                            >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Chốt nhận xong luôn
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          data-testid="drawer-round1-escalate"
+                          disabled={saving}
+                          onClick={async () => {
+                            await runPatch(
+                              {
+                                action: "REQUESTER_ESCALATE_TO_LEADER",
+                                note: handoverNote.trim() || undefined,
+                              },
+                              task.parentTask
+                                ? `Đã check đạt vòng 1, đồng bộ vào ${task.parentTask.code} & gửi Leader duyệt cuối!`
+                                : `Đã check đạt vòng 1 & gửi ${task.code} lên Leader duyệt cuối!`
+                            );
+                            setHandoverNote("");
+                          }}
+                          className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {task.parentTask
+                            ? "Đạt → Ghép bài & Gửi Leader duyệt cuối"
+                            : "Đạt → Gửi Leader duyệt cuối"}
+                        </button>
                         <button
                           type="button"
                           data-testid="drawer-round1-revise-toggle"
@@ -986,6 +970,24 @@ function TaskDrawerInner({
                           className="rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 px-3 py-1.5 text-xs font-medium cursor-pointer"
                         >
                           Hoàn tất (Done)
+                        </button>
+                      )}
+
+                    {!task.isMediaOrder &&
+                      task.taskType !== "MEDIA_IMAGE" &&
+                      task.taskType !== "MEDIA_VIDEO" &&
+                      task.status !== "DONE" &&
+                      task.status !== "PUBLISHED" && (
+                        <button
+                          type="button"
+                          data-testid="drawer-order-media-btn"
+                          disabled={saving}
+                          onClick={() => setOrderMediaOpen(true)}
+                          title="Đặt đơn Design ảnh / Edit video cho đầu việc này — Media sẽ gửi lại bạn check vòng 1 trước khi gửi Leader duyệt cuối"
+                          className="rounded-xl bg-violet-500 hover:bg-violet-400 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          Order Media (Des / Edit)
                         </button>
                       )}
 
@@ -1305,6 +1307,114 @@ function TaskDrawerInner({
                       </div>
                     </div>
                   </div>
+
+                  {task.childTasks && task.childTasks.length > 0 && (
+                    <div
+                      data-testid="drawer-child-media-orders"
+                      className="rounded-2xl border border-violet-200 bg-violet-50/55 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-extrabold text-violet-950">
+                          <Camera className="w-4 h-4 text-violet-600 shrink-0" />
+                          <span>
+                            Đơn Order Media liên kết ({task.childTasks.length})
+                          </span>
+                          <span className="text-[11px] font-medium text-violet-700/80 hidden sm:inline">
+                            • Media nộp → bạn check vòng 1 → gửi Leader duyệt cuối
+                          </span>
+                        </div>
+                        {!task.isMediaOrder &&
+                          task.status !== "DONE" &&
+                          task.status !== "PUBLISHED" && (
+                            <button
+                              type="button"
+                              onClick={() => setOrderMediaOpen(true)}
+                              className="rounded-lg border border-violet-300 bg-white hover:bg-violet-100 text-violet-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                            >
+                              + Order thêm
+                            </button>
+                          )}
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {task.childTasks.map((child) => {
+                          const needsMyRound1 =
+                            child.status === "REQUESTER_REVIEW" &&
+                            currentUserRole !== "LEADER" &&
+                            effectiveUserId &&
+                            canUserReviewRound1(
+                              {
+                                ...child,
+                                parentTask: {
+                                  id: task.id,
+                                  assigneeId: task.assignee?.id ?? null,
+                                  requesterId: task.requester.id,
+                                  assignees: task.assignees,
+                                },
+                              },
+                              { id: effectiveUserId, role: currentUserRole }
+                            );
+                          return (
+                            <div
+                              key={child.id}
+                              className={`rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 bg-white ${
+                                needsMyRound1
+                                  ? "border-cyan-300 ring-1 ring-cyan-200/80"
+                                  : "border-violet-200/80"
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-mono text-[10px] font-bold bg-violet-100 text-violet-800 px-1.5 py-0.5 rounded">
+                                    {child.code}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenRelatedTask?.(
+                                        child.id,
+                                        `Về ${task.code}`
+                                      )
+                                    }
+                                    className="text-left text-xs font-bold text-slate-900 hover:text-violet-700 truncate cursor-pointer"
+                                  >
+                                    {child.title}
+                                  </button>
+                                </div>
+                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+                                  {child.assignee && (
+                                    <span>PIC Media: <strong>{child.assignee.name}</strong></span>
+                                  )}
+                                  <TaskStatusBadge status={child.status} />
+                                  {child.requesterCheckedAt && (
+                                    <span className="text-emerald-700 font-semibold">
+                                      ✅ Đã check V1
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onOpenRelatedTask?.(
+                                    child.id,
+                                    `Về ${task.code}`
+                                  )
+                                }
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-bold cursor-pointer shrink-0 ${
+                                  needsMyRound1
+                                    ? "bg-cyan-600 hover:bg-cyan-700 text-white shadow-xs"
+                                    : "border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {needsMyRound1 ? "👀 Check vòng 1" : "Mở đơn →"}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {(isMediaBriefTask || orderReferenceGallery.length > 0) && (
                     <div
@@ -1632,6 +1742,63 @@ function TaskDrawerInner({
         onConfirm={handleConfirmDeleteTask}
         onCancel={() => setConfirmDeleteOpen(false)}
       />
+
+      {task && orderMediaOpen && (
+        <CreateTaskModal
+          open={orderMediaOpen}
+          onClose={() => setOrderMediaOpen(false)}
+          projects={projects}
+          users={users}
+          initialCapacity={[]}
+          currentUserId={effectiveUserId || undefined}
+          defaultOrderMode="MEDIA"
+          defaultProjectId={
+            isNoProjectSlug(task.project.slug) ? "" : task.project.id
+          }
+          defaultParentTaskId={task.id}
+          defaultParentLabel={`${task.code} • ${task.title}`}
+          defaultParentAssetsCount={task.assets?.length ?? 0}
+          defaultTitle={task.title}
+          onCreated={(createdOrder) => {
+            setOrderMediaOpen(false);
+            setTask((prev) => {
+              if (!prev) return prev;
+              const nextChild = {
+                id: createdOrder.id,
+                code: createdOrder.code,
+                title: createdOrder.title,
+                status: createdOrder.status,
+                taskType: createdOrder.taskType,
+                isMediaOrder: createdOrder.isMediaOrder,
+                dueAt: createdOrder.dueAt,
+                requesterId: createdOrder.requester.id,
+                requesterCheckedAt: createdOrder.requesterCheckedAt ?? null,
+                requesterCheckedByName: createdOrder.requesterCheckedByName ?? null,
+                assignee: createdOrder.assignee,
+                assignees: createdOrder.assignees,
+                requester: {
+                  id: createdOrder.requester.id,
+                  name: createdOrder.requester.name,
+                  role: createdOrder.requester.role,
+                },
+              };
+              const updatedTask: TaskItem = {
+                ...prev,
+                childTasks: [
+                  nextChild,
+                  ...(prev.childTasks ?? []).filter((c) => c.id !== nextChild.id),
+                ],
+              };
+              onUpdated(updatedTask);
+              return updatedTask;
+            });
+            showToast(
+              `Đã gửi Order Media ${createdOrder.code}! Khi Media nộp bài sẽ tự về cho bạn check vòng 1 trước khi gửi Leader duyệt cuối.`
+            );
+            router.refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -98,7 +98,6 @@ interface OutputsCardItemProps {
   onRunAiCheck: () => void;
   onOpenDrawer: () => void;
   onQuickApprove: () => void;
-  onQuickRound1Approve?: () => void;
   onQuickRound1Escalate?: () => void;
 }
 
@@ -120,7 +119,6 @@ export function OutputsCardItem({
   onRunAiCheck,
   onOpenDrawer,
   onQuickApprove,
-  onQuickRound1Approve,
   onQuickRound1Escalate,
 }: OutputsCardItemProps) {
   const a = analyzed ?? analyzeTaskOutputs(t);
@@ -531,58 +529,20 @@ export function OutputsCardItem({
         {!isLeader &&
           canRound1Review &&
           t.status === "REQUESTER_REVIEW" &&
-          (onQuickRound1Approve || onQuickRound1Escalate) && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {t.parentTask ? (
-                <>
-                  {onQuickRound1Approve && (
-                    <button
-                      type="button"
-                      disabled={quickApproving}
-                      onClick={onQuickRound1Approve}
-                      className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {quickApproving ? "Đang xử lý..." : "Chốt vào bài"}
-                    </button>
-                  )}
-                  {onQuickRound1Escalate && (
-                    <button
-                      type="button"
-                      disabled={quickApproving}
-                      onClick={onQuickRound1Escalate}
-                      className="rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-60 text-amber-900 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
-                    >
-                      Gửi Leader
-                    </button>
-                  )}
-                </>
-              ) : (
-                <>
-                  {onQuickRound1Escalate && (
-                    <button
-                      type="button"
-                      disabled={quickApproving}
-                      onClick={onQuickRound1Escalate}
-                      className="rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {quickApproving ? "Đang gửi..." : "Đạt → Gửi Leader"}
-                    </button>
-                  )}
-                  {onQuickRound1Approve && (
-                    <button
-                      type="button"
-                      disabled={quickApproving}
-                      onClick={onQuickRound1Approve}
-                      className="rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-60 text-emerald-800 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
-                    >
-                      Chốt nhận
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
+          onQuickRound1Escalate && (
+            <button
+              type="button"
+              disabled={quickApproving}
+              onClick={onQuickRound1Escalate}
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {quickApproving
+                ? "Đang gửi..."
+                : t.parentTask
+                  ? "Đạt → Ghép & Gửi Leader"
+                  : "Đạt → Gửi Leader duyệt"}
+            </button>
           )}
       </div>
     </div>

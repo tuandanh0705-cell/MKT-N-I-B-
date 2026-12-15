@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccessProject } from "@/lib/permissions";
+import { canManageProject } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { getVnDateString } from "@/lib/dates";
 import { normalizeExternalUrl } from "@/lib/group-seeding";
@@ -53,9 +53,12 @@ export async function POST(
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
   const { id: projectId } = await context.params;
-  if (!(await canAccessProject(user, projectId))) {
+  if (!(await canManageProject(user, projectId))) {
     return NextResponse.json(
-      { error: "Bạn không có quyền thao tác trong dự án này." },
+      {
+        error:
+          "Chỉ Leader / Admin hoặc Người phụ trách dự án (Cấp 2) mới có quyền điều phối bảng đăng Group của dự án này.",
+      },
       { status: 403 }
     );
   }
@@ -510,9 +513,12 @@ export async function PATCH(
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
   const { id: projectId } = await context.params;
-  if (!(await canAccessProject(user, projectId))) {
+  if (!(await canManageProject(user, projectId))) {
     return NextResponse.json(
-      { error: "Bạn không có quyền thao tác trong dự án này." },
+      {
+        error:
+          "Chỉ Leader / Admin hoặc Người phụ trách dự án (Cấp 2) mới có quyền điều phối bảng đăng Group của dự án này.",
+      },
       { status: 403 }
     );
   }
@@ -690,9 +696,12 @@ export async function DELETE(
     return NextResponse.json({ error: "Chưa đăng nhập" }, { status: 401 });
   }
   const { id: projectId } = await context.params;
-  if (!(await canAccessProject(user, projectId))) {
+  if (!(await canManageProject(user, projectId))) {
     return NextResponse.json(
-      { error: "Bạn không có quyền thao tác trong dự án này." },
+      {
+        error:
+          "Chỉ Leader / Admin hoặc Người phụ trách dự án (Cấp 2) mới có quyền điều phối bảng đăng Group của dự án này.",
+      },
       { status: 403 }
     );
   }

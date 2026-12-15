@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { canAccessProject, canAccessTask } from "@/lib/permissions";
+import {
+  canAccessProject,
+  canAccessTask,
+  canManageProject,
+} from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
 import { evaluateOrderTiming } from "@/lib/dates";
 import { buildFieldDiffs, recordActivity } from "@/lib/activity";
@@ -411,17 +415,22 @@ export async function PATCH(
           { status: 400 }
         );
       }
-    } else if (
-      action === "REQUESTER_ESCALATE_TO_LEADER" ||
-      action === "REQUESTER_APPROVE_FINAL"
-    ) {
+    } else if (action === "REQUESTER_APPROVE_FINAL") {
+      if (user.role !== "LEADER") {
+        return NextResponse.json(
+          {
+            error:
+              "Chỉ Leader / Admin (Cấp 1) mới có quyền duyệt Final cuối cùng. Sau khi kiểm tra vòng 1 đạt, vui lòng bấm 'Đạt → Gửi Leader duyệt cuối'.",
+          },
+          { status: 403 }
+        );
+      }
+    } else if (action === "REQUESTER_ESCALATE_TO_LEADER") {
       if (!canUserReviewRound1(existing, user)) {
         return NextResponse.json(
           {
             error:
-              action === "REQUESTER_ESCALATE_TO_LEADER"
-                ? "Chỉ Người đặt đơn, PIC bài viết gốc hoặc Leader mới có quyền xác nhận vòng 1 và gửi Leader duyệt."
-                : "Chỉ Người đặt đơn, PIC bài viết gốc hoặc Leader mới có quyền chốt nhận sản phẩm Media này.",
+              "Chỉ Người đặt đơn, người phụ trách task gốc hoặc Leader mới có quyền xác nhận vòng 1 và gửi Leader duyệt cuối.",
           },
           { status: 403 }
         );
@@ -527,6 +536,39 @@ export async function PATCH(
                 "Bài Content / Ấn phẩm Ảnh & Video cần được duyệt Final trước khi chuyển sang Hoàn tất / Đã đăng.",
             },
             { status: 400 }
+          );
+        }
+      }
+    }
+
+    // Kiểm tra quyền đổi người thực hiện (reassign) theo 3 cấp bậc TRƯỚC KHI ghi DB
+    const existingAssigneeIdsPreCheck = new Set<string>(
+      [
+        existing.assigneeId,
+        ...existing.assignees.map((a) => a.userId),
+      ].filter((uid): uid is string => Boolean(uid))
+    );
+    const incomingAssigneeIdsPreCheck = isRound1NonLeaderAction
+      ? undefined
+      : parseAssigneeIdsFromBody(body);
+    if (incomingAssigneeIdsPreCheck !== undefined && user.role !== "LEADER") {
+      const nextSet = new Set(incomingAssigneeIdsPreCheck);
+      const isChangingAssignees =
+        nextSet.size !== existingAssigneeIdsPreCheck.size ||
+        incomingAssigneeIdsPreCheck.some((uid) => !existingAssigneeIdsPreCheck.has(uid));
+      if (isChangingAssignees) {
+        const canReassignByProject =
+          !isNoProjectSlug(existing.project.slug) &&
+          (await canManageProject(user, existing.projectId));
+        const canReassignOwnMediaOrder =
+          isMediaDeliverableTask(existing) && existing.requesterId === user.id;
+        if (!canReassignByProject && !canReassignOwnMediaOrder) {
+          return NextResponse.json(
+            {
+              error:
+                "Chỉ Leader / Admin hoặc Người phụ trách dự án (hoặc người đặt đơn Media này) mới có quyền chuyển người thực hiện.",
+            },
+            { status: 403 }
           );
         }
       }
@@ -1060,7 +1102,7 @@ export async function PATCH(
               isNoProjectSlug(existing.project.slug)
                 ? ""
                 : ` (${existing.project.name})`
-            }. Hãy kiểm tra đạt để chốt nhận hoặc đẩy Leader duyệt!`,
+            }. Hãy kiểm tra vòng 1 để trả Media sửa hoặc đẩy lên Leader duyệt cuối!`,
             linkUrl: `/outputs?readiness=NEEDS_REVIEW&taskId=${id}`,
             actionLabel: "Kiểm tra vòng 1 ngay",
           });
@@ -1132,12 +1174,103 @@ export async function PATCH(
       updateData.requesterCheckedByName = user.name;
       updateData.requesterCheckNote = checkNote;
 
+      // Nếu đơn Media gắn với bài viết / task gốc -> tự động đồng bộ thành phẩm Media sang task gốc để Leader xem & duyệt trọn bộ
+      if (existing.parentTaskId) {
+        const [childAssets, parentAssets] = await Promise.all([
+          prisma.assetLink.findMany({
+            where: { taskId: id },
+            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
+            select: {
+              id: true,
+              kind: true,
+              label: true,
+              url: true,
+              inlineData: true,
+              createdById: true,
+              createdAt: true,
+            },
+          }),
+          prisma.assetLink.findMany({
+            where: { taskId: existing.parentTaskId },
+            select: { url: true, inlineData: true, sortOrder: true, version: true, kind: true },
+          }),
+        ]);
+
+        const requesterIsAssignee = existingAssigneeIds.has(existing.requesterId);
+        const taskCreatedMs = existing.createdAt.getTime();
+        const deliverables = childAssets.filter((a) => {
+          if (a.kind === "BRIEF_REF") return false;
+          if (a.kind === "FINAL" || a.kind === "PUBLISHED_LINK") return true;
+          const attachedAtCreation =
+            Math.abs(a.createdAt.getTime() - taskCreatedMs) <= 15_000;
+          const isRequesterDemoRef =
+            a.kind === "DEMO" &&
+            ((a.createdById === existing.requesterId && !requesterIsAssignee) ||
+              attachedAtCreation);
+          return !isRequesterDemoRef;
+        });
+
+        const existingParentUrls = new Set(
+          parentAssets.map((a) => a.url.trim())
+        );
+        const existingParentInline = new Set(
+          parentAssets
+            .map((a) => a.inlineData)
+            .filter((d): d is string => Boolean(d))
+        );
+        let nextParentSort =
+          parentAssets.reduce(
+            (max, a) => (typeof a.sortOrder === "number" ? Math.max(max, a.sortOrder) : max),
+            -1
+          ) + 1;
+        let nextFinalVer =
+          parentAssets.filter((a) => a.kind === "FINAL").length;
+
+        const assetsToSync: Prisma.AssetLinkCreateManyInput[] = [];
+        for (const asset of deliverables) {
+          if (asset.inlineData) {
+            if (existingParentInline.has(asset.inlineData)) continue;
+            existingParentInline.add(asset.inlineData);
+            const newInlineId = generateInlineMediaId("ast");
+            nextFinalVer += 1;
+            assetsToSync.push({
+              id: newInlineId,
+              taskId: existing.parentTaskId,
+              kind: "FINAL",
+              label: asset.label || `Thành phẩm Media (${existing.code})`,
+              url: buildAssetImagePath(newInlineId),
+              inlineData: asset.inlineData,
+              version: nextFinalVer,
+              sortOrder: nextParentSort++,
+              createdById: asset.createdById,
+            });
+          } else {
+            const cleanUrl = asset.url.trim();
+            if (!cleanUrl || existingParentUrls.has(cleanUrl)) continue;
+            existingParentUrls.add(cleanUrl);
+            nextFinalVer += 1;
+            assetsToSync.push({
+              taskId: existing.parentTaskId,
+              kind: asset.kind === "PUBLISHED_LINK" ? "PUBLISHED_LINK" : "FINAL",
+              label: asset.label || `Thành phẩm Media (${existing.code})`,
+              url: cleanUrl,
+              version: nextFinalVer,
+              sortOrder: nextParentSort++,
+              createdById: asset.createdById,
+            });
+          }
+        }
+        if (assetsToSync.length > 0) {
+          await prisma.assetLink.createMany({ data: assetsToSync });
+        }
+      }
+
       if (checkNote) {
         await prisma.taskComment.create({
           data: {
             taskId: id,
             authorId: user.id,
-            content: `[✅ Đã check vòng 1 → Trình Leader duyệt] ${checkNote}`,
+            content: `[✅ Đã check vòng 1 → Trình Leader duyệt cuối] ${checkNote}`,
           },
         });
       }
@@ -1151,10 +1284,12 @@ export async function PATCH(
         await createNotification({
           userId: leader.id,
           type: "REVIEW_REQUESTED",
-          title: `✅ Đã check vòng 1 — Chờ Leader duyệt: ${existing.code}`,
-          message: `${user.name} đã kiểm tra đạt "${existing.title}" (${existing.project.name})${
-            checkNote ? ` — Ghi chú: ${checkNote}` : ""
-          } và trình Leader duyệt cuối.`,
+          title: `✅ Đã check vòng 1 — Chờ Leader duyệt cuối: ${existing.code}`,
+          message: `${user.name} đã kiểm tra đạt "${existing.title}"${
+            isNoProjectSlug(existing.project.slug)
+              ? ""
+              : ` (${existing.project.name})`
+          }${checkNote ? ` — Ghi chú: ${checkNote}` : ""} và gửi Leader duyệt cuối.`,
           linkUrl: `/outputs?readiness=NEEDS_REVIEW&taskId=${id}`,
           actionLabel: "Mở duyệt cuối ngay",
         });
@@ -1165,7 +1300,7 @@ export async function PATCH(
         await createNotification({
           userId: mediaUid,
           type: "SYSTEM",
-          title: `🚀 ${user.name} đã duyệt vòng 1 & gửi Leader: ${existing.code}`,
+          title: `🚀 ${user.name} đã duyệt vòng 1 & gửi Leader duyệt cuối: ${existing.code}`,
           message: `Sản phẩm "${existing.title}" đã qua vòng kiểm tra của ${user.name} và được chuyển lên Leader chốt cuối.`,
           linkUrl: `/my-work?taskId=${id}`,
         });

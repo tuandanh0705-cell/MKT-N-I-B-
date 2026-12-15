@@ -34,6 +34,8 @@ export interface AuthUser {
   dailyKpiJson: unknown;
   lastKpiSyncDate: string | null;
   isActive: boolean;
+  /** Danh sách ID dự án user giữ vai trò Cấp 2 — Người phụ trách dự án (`ProjectMember.scope = PROJECT_WIDE`). */
+  leadProjectIds: string[];
 }
 
 export async function hashPassword(plainText: string): Promise<string> {
@@ -81,9 +83,17 @@ export const getCurrentUser = cache(async (): Promise<AuthUser | null> => {
       dailyKpiJson: true,
       lastKpiSyncDate: true,
       isActive: true,
+      projectMemberships: {
+        where: { scope: "PROJECT_WIDE" },
+        select: { projectId: true },
+      },
     },
   });
 
   if (!user || !user.isActive) return null;
-  return user;
+  const { projectMemberships, ...rest } = user;
+  return {
+    ...rest,
+    leadProjectIds: projectMemberships.map((m) => m.projectId),
+  };
 });

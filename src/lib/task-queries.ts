@@ -154,6 +154,30 @@ export const TASK_DETAIL_INCLUDE = {
     },
   },
   sourceTask: TASK_CARD_INCLUDE.sourceTask,
+  childTasks: {
+    where: { deletedAt: null },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      code: true,
+      title: true,
+      status: true,
+      taskType: true,
+      isMediaOrder: true,
+      dueAt: true,
+      requesterId: true,
+      requesterCheckedAt: true,
+      requesterCheckedByName: true,
+      assignee: { select: TASK_ASSIGNEE_USER_SELECT },
+      assignees: {
+        orderBy: { assignedAt: "asc" },
+        include: { user: { select: TASK_ASSIGNEE_USER_SELECT } },
+      },
+      requester: {
+        select: { id: true, name: true, role: true },
+      },
+    },
+  },
   assets: {
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
     select: ASSET_LINK_DETAIL_SELECT,

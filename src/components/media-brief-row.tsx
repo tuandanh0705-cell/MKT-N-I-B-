@@ -240,10 +240,7 @@ export function MediaBriefRow({
                     ? { action: "REQUESTER_ESCALATE_TO_LEADER" }
                     : { action: "SUBMIT_FOR_REVIEW" };
               } else if (nextStatus === "APPROVED_FINAL") {
-                payload =
-                  currentUserRole === "LEADER"
-                    ? { action: "APPROVE" }
-                    : { action: "REQUESTER_APPROVE_FINAL" };
+                payload = { action: "APPROVE" };
               } else if (nextStatus === "REVISION_NEEDED") {
                 payload = { action: "REQUEST_REVISION" };
               } else if (nextStatus === "PUBLISHED") {
@@ -275,9 +272,7 @@ export function MediaBriefRow({
                   id: currentUserId,
                   role: currentUserRole,
                 }) &&
-                (st === "WAITING_APPROVAL" ||
-                  st === "APPROVED_FINAL" ||
-                  st === "REVISION_NEEDED");
+                (st === "WAITING_APPROVAL" || st === "REVISION_NEEDED");
               const disabledOpt =
                 currentUserRole !== "LEADER" &&
                 !memberEditableStatuses.has(st) &&

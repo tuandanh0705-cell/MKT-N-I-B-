@@ -187,6 +187,21 @@ export interface TaskItem {
     platform?: string;
     project?: { id: string; slug: string; name: string; color: string };
   } | null;
+  childTasks?: Array<{
+    id: string;
+    code: string;
+    title: string;
+    status: TaskStatus;
+    taskType: TaskType;
+    isMediaOrder: boolean;
+    dueAt: string | Date | null;
+    requesterId: string;
+    requesterCheckedAt?: string | Date | null;
+    requesterCheckedByName?: string | null;
+    assignee: TaskAssigneeUser | null;
+    assignees?: TaskAssigneeEntry[];
+    requester?: { id: string; name: string; role?: UserRole } | null;
+  }>;
   lastAiQcJson?: unknown;
   lastAiQcAt?: string | Date | null;
   deletedAt?: string | Date | null;

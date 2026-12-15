@@ -21,7 +21,10 @@ export async function POST(
   const body = await request.json();
   const targetUserId = String(body.userId ?? "");
   const scope = body.scope === "ASSIGNED_ONLY" ? "ASSIGNED_ONLY" : "PROJECT_WIDE";
-  const roleLabel = body.roleLabel ? String(body.roleLabel) : null;
+  const rawRoleLabel =
+    typeof body.roleLabel === "string" ? body.roleLabel.trim() : "";
+  const roleLabel =
+    rawRoleLabel || (scope === "PROJECT_WIDE" ? "Phụ trách dự án" : "Thành viên nhận task");
 
   if (!targetUserId) {
     return NextResponse.json({ error: "Thiếu userId" }, { status: 400 });
