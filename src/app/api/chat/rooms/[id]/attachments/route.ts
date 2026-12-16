@@ -4,9 +4,15 @@ import { getCurrentUser } from "@/lib/auth";
 import {
   CHAT_UPLOAD_CHUNK_BYTES,
   getMaxBytesForAttachmentKind,
+  MAX_BLOB_FILE_BYTES,
+  MAX_BLOB_VIDEO_BYTES,
   MAX_CHAT_CHUNK_BYTES,
   resolveChatMediaType,
 } from "@/lib/chat-media";
+import {
+  safeDeleteBlobUrls,
+  verifyStoredBlob,
+} from "@/lib/blob-storage";
 import {
   CHAT_ATTACHMENT_META_SELECT,
   cleanupOrphanChatAttachments,
@@ -59,9 +65,86 @@ export async function POST(
   const contentType = (request.headers.get("content-type") || "").toLowerCase();
 
   try {
-    // Chế độ 1: Khởi tạo phiên upload chia mảnh cho video dung lượng lớn (tối đa 25MB)
+    // Chế độ 1: Khởi tạo phiên upload chia mảnh HOẶC đăng ký tệp đã tải trực tiếp lên Vercel Blob Storage
     if (contentType.includes("application/json")) {
       const body = await request.json();
+
+      if (body.mode === "blob") {
+        const rawBlobUrl =
+          typeof body.blobUrl === "string" ? body.blobUrl.trim() : "";
+        const verified = await verifyStoredBlob(
+          rawBlobUrl,
+          `chat-media/${roomId}/${user.id}/`
+        );
+        if (!verified.ok) {
+          return NextResponse.json({ error: verified.error }, { status: 400 });
+        }
+
+        const fileName =
+          typeof body.fileName === "string" && body.fileName.trim()
+            ? body.fileName.trim().slice(0, 180)
+            : verified.pathname.split("/").pop() || "tep-dinh-kem";
+        const resolved = resolveChatMediaType(
+          verified.contentType ||
+            (typeof body.mimeType === "string" ? body.mimeType : null),
+          fileName
+        );
+        if (!resolved) {
+          await safeDeleteBlobUrls([verified.url]);
+          return NextResponse.json(
+            {
+              error:
+                "Định dạng tệp không được hỗ trợ hoặc bị chặn vì lý do bảo mật.",
+            },
+            { status: 400 }
+          );
+        }
+
+        const maxBlobSize =
+          resolved.kind === "VIDEO" ? MAX_BLOB_VIDEO_BYTES : MAX_BLOB_FILE_BYTES;
+        if (verified.size <= 0 || verified.size > maxBlobSize) {
+          await safeDeleteBlobUrls([verified.url]);
+          const limitLabel =
+            resolved.kind === "VIDEO" ? "2GB" : "500MB";
+          return NextResponse.json(
+            { error: `Tệp vượt giới hạn tối đa ${limitLabel}.` },
+            { status: 400 }
+          );
+        }
+
+        const attachmentId = generateChatAttachmentId();
+        const created = await prisma.chatMessageAttachment.create({
+          data: {
+            id: attachmentId,
+            roomId,
+            uploaderId: user.id,
+            kind: resolved.kind,
+            mimeType: resolved.mimeType,
+            fileName,
+            sizeBytes: verified.size,
+            chunkCount: 0,
+            blobUrl: verified.url,
+            width: parseOptionalInt(body.width),
+            height: parseOptionalInt(body.height),
+            durationSec: parseOptionalDuration(body.durationSec),
+          },
+          select: CHAT_ATTACHMENT_META_SELECT,
+        });
+
+        after(async () => {
+          try {
+            await cleanupOrphanChatAttachments();
+          } catch {
+            // Bỏ qua lỗi dọn nền
+          }
+        });
+
+        return NextResponse.json(
+          { attachment: serializeChatAttachment(created) },
+          { status: 201 }
+        );
+      }
+
       if (body.mode !== "init") {
         return NextResponse.json(
           { error: "Yêu cầu khởi tạo tải tệp không hợp lệ." },

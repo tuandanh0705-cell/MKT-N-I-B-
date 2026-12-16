@@ -5,6 +5,9 @@ import {
 } from "@/lib/media-brief";
 import { normalizeTikTokEpisodeMeta } from "@/lib/tiktok-plan";
 import {
+  buildGoogleDrivePreviewEmbedUrl,
+  extractGoogleDriveFileId,
+  isGoogleDriveVideoUrl,
   isInlineUploadedMedia,
   isUploadedVideoAssetPath,
   isVideoMediaUrl,
@@ -78,6 +81,7 @@ export function getTaskOutputCategory(taskType: TaskType): OutputCategoryKey {
 export function extractAssetPreviewImageUrl(rawUrl: string): string | null {
   const url = (rawUrl || "").trim();
   if (!url) return null;
+  if (isGoogleDriveVideoUrl(url)) return null;
 
   if (isInlineUploadedMedia(url) || /^blob:/i.test(url)) {
     return url;
@@ -110,6 +114,12 @@ export function extractAssetPreviewMedia(
 ): { url: string; mediaType: "IMAGE" | "VIDEO" } | null {
   const url = (rawUrl || "").trim();
   if (!url) return null;
+  if (isGoogleDriveVideoUrl(url)) {
+    const fileId = extractGoogleDriveFileId(url);
+    return fileId
+      ? { url: buildGoogleDrivePreviewEmbedUrl(fileId), mediaType: "VIDEO" }
+      : null;
+  }
   if (isVideoMediaUrl(url)) {
     return { url, mediaType: "VIDEO" };
   }

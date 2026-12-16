@@ -423,7 +423,7 @@ export function TaskDrawerQcTab({
 
             <label
               data-testid="qc-upload-demo-video-label"
-              title="Tải video demo trực tiếp (MP4, WebM, MOV • tối đa 25MB/video)"
+              title="Tải video demo trực tiếp (MP4, WebM, MOV • tối đa 2GB qua Vercel Blob)"
               className={`rounded-xl border border-violet-300 bg-violet-50 hover:bg-violet-100 text-violet-900 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition ${
                 saving || uploadingDemoImg || uploadingDemoVid
                   ? "opacity-60 pointer-events-none"

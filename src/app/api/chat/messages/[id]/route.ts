@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { safeDeleteBlobUrls } from "@/lib/blob-storage";
 
 export async function DELETE(
   _request: Request,
@@ -14,7 +15,11 @@ export async function DELETE(
   const { id } = await context.params;
   const msg = await prisma.chatMessage.findUnique({
     where: { id },
-    select: { id: true, senderId: true },
+    select: {
+      id: true,
+      senderId: true,
+      attachments: { select: { blobUrl: true } },
+    },
   });
 
   if (!msg) {
@@ -30,6 +35,10 @@ export async function DELETE(
       { status: 403 }
     );
   }
+
+  const candidateBlobUrls = msg.attachments
+    .map((a) => a.blobUrl)
+    .filter((u): u is string => Boolean(u));
 
   await Promise.all([
     prisma.chatMessage.update({
@@ -49,6 +58,23 @@ export async function DELETE(
       where: { messageId: id },
     }),
   ]);
+
+  if (candidateBlobUrls.length > 0) {
+    after(async () => {
+      try {
+        const stillUsed = await prisma.chatMessageAttachment.findMany({
+          where: { blobUrl: { in: candidateBlobUrls } },
+          select: { blobUrl: true },
+        });
+        const usedSet = new Set(stillUsed.map((r) => r.blobUrl));
+        await safeDeleteBlobUrls(
+          candidateBlobUrls.filter((u) => !usedSet.has(u))
+        );
+      } catch {
+        // Bỏ qua lỗi dọn nền
+      }
+    });
+  }
 
   return NextResponse.json({ ok: true });
 }

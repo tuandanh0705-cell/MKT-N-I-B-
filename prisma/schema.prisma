@@ -498,8 +498,9 @@ model UploadedVideoAsset {
   uploaderId  String
   mimeType    String
   fileName    String?
-  sizeBytes   Int
+  sizeBytes   Float
   chunkCount  Int      @default(1)
+  blobUrl     String?  @db.Text
   width       Int?
   height      Int?
   durationSec Float?
@@ -708,8 +709,9 @@ model ChatMessageAttachment {
   kind        ChatAttachmentKind
   mimeType    String
   fileName    String?
-  sizeBytes   Int
+  sizeBytes   Float
   chunkCount  Int                @default(1)
+  blobUrl     String?            @db.Text
   sortOrder   Int                @default(0)
   width       Int?
   height      Int?

@@ -42,7 +42,12 @@ export function MockupLightboxProvider({
   );
 }
 import { FB_POST_LAYOUTS, parseCustomLayoutValue } from "@/lib/constants";
-import { isVideoMediaUrl } from "@/lib/inline-media";
+import {
+  buildGoogleDrivePreviewEmbedUrl,
+  extractGoogleDriveFileId,
+  isGoogleDriveVideoUrl,
+  isVideoMediaUrl,
+} from "@/lib/inline-media";
 import { extractAssetPreviewMedia } from "@/lib/output-helpers";
 
 export type SocialMockupPlatform =
@@ -218,6 +223,8 @@ function MockupVisualTile({
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const failed = Boolean(src && failedSrc === src);
   const onOpenLightbox = useContext(MockupLightboxContext);
+  const gdriveVideoId =
+    src && isGoogleDriveVideoUrl(src) ? extractGoogleDriveFileId(src) : null;
   const isRealVideo = Boolean(src && isVideoMediaUrl(src));
   const showMedia = Boolean(src && !failed);
   const canZoom = Boolean(showMedia && src && onOpenLightbox && !isRealVideo);
@@ -267,7 +274,17 @@ function MockupVisualTile({
       }
     >
       {showMedia && src ? (
-        isRealVideo ? (
+        gdriveVideoId ? (
+          <iframe
+            src={buildGoogleDrivePreviewEmbedUrl(gdriveVideoId)}
+            title={alt || "Video Google Drive"}
+            allow="autoplay; fullscreen"
+            allowFullScreen
+            referrerPolicy="no-referrer-when-downgrade"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full h-full border-0 bg-black block relative z-10"
+          />
+        ) : isRealVideo ? (
           <video
             src={src}
             controls

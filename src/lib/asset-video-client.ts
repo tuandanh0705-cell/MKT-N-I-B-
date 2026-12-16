@@ -1,8 +1,13 @@
 "use client";
 
+import { upload } from "@vercel/blob/client";
+import {
+  formatLimitLabel,
+  getClientBlobConfig,
+  sanitizeBlobPathnameFileName,
+} from "@/lib/blob-upload-client";
 import {
   CHAT_UPLOAD_CHUNK_BYTES,
-  MAX_CHAT_VIDEO_BYTES,
   resolveChatMediaType,
 } from "@/lib/chat-media";
 
@@ -60,8 +65,8 @@ function readVideoFileMeta(
 
 /**
  * Tải Video Demo cho bài viết/task:
- * - Hỗ trợ MP4, WebM, MOV, M4V, OGV tối đa 25MB/video.
- * - Video <= 2MB tải trực tiếp 1 request; > 2MB tự động chia mảnh 2MB/request (an toàn tuyệt đối trên Vercel).
+ * - Khi bật Vercel Blob Storage: trình duyệt đẩy thẳng Multipart Upload (tới 2GB/video, không đi qua giới hạn 4.5MB của Vercel Function).
+ * - Khi chạy local chưa bật Blob: tự fallback tải trực tiếp (<=2MB) hoặc chia mảnh 2MB/chunk (<=25MB).
  */
 export async function uploadDemoVideoFile(
   file: File,
@@ -75,18 +80,69 @@ export async function uploadDemoVideoFile(
       `Video "${file.name}" chưa được hỗ trợ (vui lòng dùng MP4, WebM hoặc MOV).`
     );
   }
-  if (file.size <= 0 || file.size > MAX_CHAT_VIDEO_BYTES) {
+
+  const blobCfg = await getClientBlobConfig();
+
+  if (file.size <= 0 || file.size > blobCfg.maxVideoBytes) {
+    const limitText = formatLimitLabel(blobCfg.maxVideoBytes);
     throw new Error(
-      `Video "${file.name}" vượt quá giới hạn tối đa ${Math.round(
-        MAX_CHAT_VIDEO_BYTES / (1024 * 1024)
-      )}MB.`
+      blobCfg.enabled
+        ? `Video "${file.name}" vượt quá giới hạn tối đa ${limitText}. Bạn có thể dán link Google Drive ở nút "+ URL" để phát trực tiếp không giới hạn dung lượng.`
+        : `Video "${file.name}" vượt quá ${limitText} (chế độ lưu DB tạm). Hãy bật Vercel Blob Storage (tới 2GB) hoặc dán link Google Drive ở nút "+ URL" để phát trực tiếp!`
     );
   }
 
   const meta = await readVideoFileMeta(file);
-  options?.onProgress?.(5);
+  options?.onProgress?.(4);
 
-  // Video <= 2MB: gửi thẳng 1 request multipart
+  // 1. Ưu tiên đẩy thẳng lên Vercel Blob Storage (không giới hạn 4.5MB, hỗ trợ multipart song song tới 2GB)
+  if (blobCfg.enabled && blobCfg.userId) {
+    const safeName = sanitizeBlobPathnameFileName(
+      file.name || "video-demo.mp4",
+      "video-demo.mp4"
+    );
+    const pathname = `demo-videos/${blobCfg.userId}/${safeName}`;
+    const blobResult = await upload(pathname, file, {
+      access: blobCfg.access,
+      handleUploadUrl: "/api/blob/upload",
+      contentType: resolved.mimeType,
+      multipart: file.size > 5 * 1024 * 1024,
+      clientPayload: JSON.stringify({
+        purpose: "DEMO_VIDEO",
+        fileName: file.name || safeName,
+        mimeType: resolved.mimeType,
+      }),
+      onUploadProgress: ({ percentage }) => {
+        options?.onProgress?.(
+          Math.min(96, Math.max(5, Math.round(percentage * 0.92 + 4)))
+        );
+      },
+    });
+
+    const regRes = await fetch("/api/assets/video", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "blob",
+        blobUrl: blobResult.url,
+        fileName: file.name || safeName,
+        mimeType: resolved.mimeType,
+        width: meta.width,
+        height: meta.height,
+        durationSec: meta.durationSec,
+      }),
+    });
+    const regData = await regRes.json().catch(() => ({}));
+    if (!regRes.ok || !regData.video) {
+      throw new Error(
+        regData.error || `Không lưu được thông tin video "${file.name}".`
+      );
+    }
+    options?.onProgress?.(100);
+    return regData.video as UploadedDemoVideoResult;
+  }
+
+  // 2. Fallback DB local: Video <= 2MB gửi thẳng 1 request multipart
   if (file.size <= CHAT_UPLOAD_CHUNK_BYTES) {
     const formData = new FormData();
     formData.append("file", file, file.name || "video-demo.mp4");

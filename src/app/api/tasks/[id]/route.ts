@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { safeDeleteBlobUrls } from "@/lib/blob-storage";
 import {
   canAccessProject,
   canAccessTask,
@@ -579,12 +580,32 @@ export async function PATCH(
     // ------------------------------------------------------------------
     // 0. Xóa Link đính kèm (bất kỳ thành viên nào có quyền truy cập task trong dự án đều xóa được)
     if (body.deleteAssetId) {
+      const targetAssetId = String(body.deleteAssetId);
+      const linkedVideo = await prisma.uploadedVideoAsset.findFirst({
+        where: { assetLinkId: targetAssetId, taskId: id },
+        select: { blobUrl: true },
+      });
       await prisma.assetLink.deleteMany({
         where: {
-          id: String(body.deleteAssetId),
+          id: targetAssetId,
           taskId: id,
         },
       });
+      if (linkedVideo?.blobUrl) {
+        const blobUrlToDelete = linkedVideo.blobUrl;
+        after(async () => {
+          try {
+            const stillReferenced = await prisma.uploadedVideoAsset.count({
+              where: { blobUrl: blobUrlToDelete },
+            });
+            if (stillReferenced === 0) {
+              await safeDeleteBlobUrls([blobUrlToDelete]);
+            }
+          } catch {
+            // Bỏ qua lỗi dọn nền
+          }
+        });
+      }
     }
 
     // 1. Thêm 1 hoặc nhiều link/ảnh Google Drive / Canva / ảnh Demo mới + cập nhật thứ tự hiển thị (sortOrder)

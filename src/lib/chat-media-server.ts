@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { ChatAttachmentKind } from "@/generated/prisma/client";
 import type { ChatMessageAttachmentItem } from "@/types/crm";
 import { buildChatAttachmentPath } from "@/lib/chat-media";
+import { safeDeleteBlobUrls } from "@/lib/blob-storage";
 
 export interface RawChatAttachmentMeta {
   id: string;
@@ -289,12 +290,29 @@ export function parseHttpRangeHeader(
  */
 export async function cleanupOrphanChatAttachments(): Promise<void> {
   const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000);
-  await prisma.chatMessageAttachment.deleteMany({
+  const stale = await prisma.chatMessageAttachment.findMany({
     where: {
       messageId: null,
       createdAt: { lt: cutoff },
     },
+    select: { id: true, blobUrl: true },
+    take: 100,
   });
+  if (stale.length === 0) return;
+  await prisma.chatMessageAttachment.deleteMany({
+    where: { id: { in: stale.map((s) => s.id) } },
+  });
+  const candidateUrls = stale
+    .map((s) => s.blobUrl)
+    .filter((u): u is string => Boolean(u));
+  if (candidateUrls.length > 0) {
+    const stillUsed = await prisma.chatMessageAttachment.findMany({
+      where: { blobUrl: { in: candidateUrls } },
+      select: { blobUrl: true },
+    });
+    const usedSet = new Set(stillUsed.map((r) => r.blobUrl));
+    await safeDeleteBlobUrls(candidateUrls.filter((u) => !usedSet.has(u)));
+  }
 }
 
 /**
@@ -330,17 +348,22 @@ export async function cloneAttachmentsToMessage(
         fileName: src.fileName,
         sizeBytes: src.sizeBytes,
         chunkCount: src.chunkCount,
+        blobUrl: src.blobUrl,
         sortOrder: src.sortOrder,
         width: src.width,
         height: src.height,
         durationSec: src.durationSec,
-        chunks: {
-          create: src.chunks.map((c) => ({
-            chunkIndex: c.chunkIndex,
-            sizeBytes: c.sizeBytes,
-            data: c.data,
-          })),
-        },
+        ...(src.chunks.length > 0
+          ? {
+              chunks: {
+                create: src.chunks.map((c) => ({
+                  chunkIndex: c.chunkIndex,
+                  sizeBytes: c.sizeBytes,
+                  data: c.data,
+                })),
+              },
+            }
+          : {}),
       },
     });
   }

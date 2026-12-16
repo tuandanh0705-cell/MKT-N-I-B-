@@ -10,6 +10,12 @@
 const ASSET_PATH_RE = /^\/api\/assets\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
 const UPLOADED_VIDEO_ASSET_PATH_RE =
   /^\/api\/assets\/video\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
+const GDRIVE_FILE_PATH_RE =
+  /drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)/i;
+const GDRIVE_ID_PARAM_RE =
+  /drive\.google\.com\/(?:open|uc|thumbnail)\?(?:[^#\s]*&)?id=([a-zA-Z0-9_-]+)/i;
+const GDRIVE_PREVIEW_URL_RE =
+  /drive\.google\.com\/file\/(?:u\/\d+\/)?d\/([a-zA-Z0-9_-]+)\/preview(?:\?[^#\s]*)?(?:#\S*)?$/i;
 const PUBLIC_ASSET_PATH_RE =
   /^\/api\/intake\/public\/assets\/([a-zA-Z0-9_-]+)(?:\?.*)?$/i;
 const COMMENT_ATTACHMENT_PATH_RE =
@@ -47,10 +53,71 @@ export function extractUploadedVideoAssetId(
   return m?.[1] ?? null;
 }
 
+export function extractGoogleDriveFileId(
+  url: string | null | undefined
+): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  const m1 = trimmed.match(GDRIVE_FILE_PATH_RE);
+  if (m1?.[1]) return m1[1];
+  const m2 = trimmed.match(GDRIVE_ID_PARAM_RE);
+  if (m2?.[1]) return m2[1];
+  return null;
+}
+
+export function buildGoogleDrivePreviewEmbedUrl(fileId: string): string {
+  return `https://drive.google.com/file/d/${fileId}/preview`;
+}
+
+export function buildGoogleDriveViewUrl(fileId: string): string {
+  return `https://drive.google.com/file/d/${fileId}/view`;
+}
+
+export function buildGoogleDriveThumbnailUrl(
+  fileId: string,
+  width = 1000
+): string {
+  return `https://drive.google.com/thumbnail?id=${fileId}&sz=w${width}`;
+}
+
+export function isGoogleDriveVideoUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const trimmed = url.trim();
+  if (GDRIVE_PREVIEW_URL_RE.test(trimmed)) return true;
+  if (
+    extractGoogleDriveFileId(trimmed) &&
+    /#(?:video|media=video)\b/i.test(trimmed)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function markGoogleDriveVideoUrl(rawUrl: string): string {
+  const fileId = extractGoogleDriveFileId(rawUrl);
+  if (!fileId) return rawUrl.trim();
+  return buildGoogleDrivePreviewEmbedUrl(fileId);
+}
+
+export function extractGoogleDriveFileIdsFromText(text: string): string[] {
+  if (!text || !text.includes("drive.google.com")) return [];
+  const matches = text.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+  const ids: string[] = [];
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[),.;!?]+$/, "");
+    const id = extractGoogleDriveFileId(cleaned);
+    if (id && !ids.includes(id)) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
 export function isVideoMediaUrl(url: string | null | undefined): boolean {
   if (!url) return false;
   const trimmed = url.trim();
   if (isUploadedVideoAssetPath(trimmed)) return true;
+  if (isGoogleDriveVideoUrl(trimmed)) return true;
   if (/^data:video\//i.test(trimmed)) return true;
   if (/\.(mp4|webm|mov|m4v|ogv)(\?.*)?$/i.test(trimmed)) return true;
   return false;

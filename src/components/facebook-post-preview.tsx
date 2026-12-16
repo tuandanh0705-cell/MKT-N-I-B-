@@ -33,7 +33,13 @@ import {
 } from "@/components/social-mockup-cards";
 import { FbLayoutSelector } from "@/components/fb-layout-selector";
 import { uploadDemoVideoFile } from "@/lib/asset-video-client";
-import { isVideoMediaUrl } from "@/lib/inline-media";
+import {
+  buildGoogleDriveThumbnailUrl,
+  extractGoogleDriveFileId,
+  isGoogleDriveVideoUrl,
+  isVideoMediaUrl,
+  markGoogleDriveVideoUrl,
+} from "@/lib/inline-media";
 import {
   compareFileNamesNaturally,
   extractAssetPreviewMedia,
@@ -232,6 +238,7 @@ export function FacebookPostPreview({
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   const [extraUrlInput, setExtraUrlInput] = useState("");
+  const [urlAsDriveVideo, setUrlAsDriveVideo] = useState(false);
   const [showUrlAdd, setShowUrlAdd] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
@@ -617,12 +624,23 @@ export function FacebookPostPreview({
   }
 
   async function handleAddImageUrl() {
-    const cleaned = extraUrlInput.trim();
-    if (!cleaned) return;
+    const rawCleaned = extraUrlInput.trim();
+    if (!rawCleaned) return;
+    const driveId = extractGoogleDriveFileId(rawCleaned);
+    const shouldMarkDriveVideo = Boolean(
+      driveId && (urlAsDriveVideo || isGoogleDriveVideoUrl(rawCleaned))
+    );
+    const cleaned = shouldMarkDriveVideo
+      ? markGoogleDriveVideoUrl(rawCleaned)
+      : rawCleaned;
     setExtraUrlInput("");
+    setUrlAsDriveVideo(false);
     setShowUrlAdd(false);
 
     const urlLabel = (() => {
+      if (shouldMarkDriveVideo) {
+        return "Video Google Drive";
+      }
       try {
         const parsed = new URL(cleaned);
         const tail = parsed.pathname.split("/").filter(Boolean).pop();
@@ -632,14 +650,21 @@ export function FacebookPostPreview({
       } catch {
         // ignore URL parse error
       }
-      return "Ảnh / Thành phẩm bài viết";
+      return isVideoMediaUrl(cleaned)
+        ? "Video demo bài viết"
+        : "Ảnh / Thành phẩm bài viết";
     })();
 
+    const hadNoMediaBefore = previewMedia.length === 0;
     if (onPersistNewImages) {
       setSavingDemoImages(true);
       try {
         await onPersistNewImages([{ url: cleaned, label: urlLabel }]);
-        autoUpgradeLayoutForCount(previewMedia.length + 1);
+        if (!shouldMarkDriveVideo) {
+          autoUpgradeLayoutForCount(previewMedia.length + 1);
+        } else if (hadNoMediaBefore && effectiveLayout === "SINGLE_SQUARE") {
+          handleChangeLayout("SINGLE_LANDSCAPE");
+        }
       } finally {
         setSavingDemoImages(false);
       }
@@ -648,7 +673,7 @@ export function FacebookPostPreview({
 
     if (activeDraftItems.some((d) => d.url === cleaned)) return;
     const newEntry: DraftDemoImageItem = {
-      key: createDraftKey("url"),
+      key: createDraftKey(shouldMarkDriveVideo ? "vid" : "url"),
       url: cleaned,
       label: urlLabel,
     };
@@ -657,7 +682,11 @@ export function FacebookPostPreview({
       const currentKeys = orderedStripItems.map((it) => it.key);
       onUnifiedOrderKeysChange([...currentKeys, `draft:${newEntry.key}`]);
     }
-    autoUpgradeLayoutForCount(previewMedia.length + 1);
+    if (!shouldMarkDriveVideo) {
+      autoUpgradeLayoutForCount(previewMedia.length + 1);
+    } else if (hadNoMediaBefore && effectiveLayout === "SINGLE_SQUARE") {
+      handleChangeLayout("SINGLE_LANDSCAPE");
+    }
   }
 
   const safeCaption = caption.trim();
@@ -748,7 +777,7 @@ export function FacebookPostPreview({
           </label>
 
           <label
-            title="Tải Video Demo từ máy (MP4, WebM, MOV • tối đa 25MB/video)"
+            title="Tải Video Demo trực tiếp từ máy (MP4, WebM, MOV • tối đa 2GB qua Vercel Blob, hoặc dán link Google Drive ở nút '+ URL')"
             className={`inline-flex items-center gap-1 rounded-lg border border-violet-200 bg-white hover:bg-violet-50 px-2 py-1 text-[11px] font-bold text-violet-800 cursor-pointer ${
               uploadingVideoProgress !== null ? "opacity-75 pointer-events-none" : ""
             }`}
@@ -782,11 +811,13 @@ export function FacebookPostPreview({
 
           <button
             type="button"
+            data-testid="preview-toggle-url-btn"
             onClick={() => setShowUrlAdd((v) => !v)}
+            title="Dán link ảnh, link .mp4 hoặc link Video Google Drive (phát trực tiếp không giới hạn dung lượng)"
             className="inline-flex items-center gap-1 rounded-lg border border-[#E4D8CA] bg-white hover:bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 cursor-pointer"
           >
             <Link2 className="w-3 h-3" />
-            + URL
+            + URL / Drive
           </button>
 
           {selectedPlatform === "INSTAGRAM" && (
@@ -871,22 +902,52 @@ export function FacebookPostPreview({
       )}
 
       {showUrlAdd && (
-        <div className="flex gap-1.5">
-          <input
-            type="url"
-            value={extraUrlInput}
-            onChange={(e) => setExtraUrlInput(e.target.value)}
-            placeholder="Dán link ảnh / video (.png, .jpg, .mp4 hoặc Google Drive) để xem thử..."
-            className="flex-1 rounded-lg border border-[#DECBB8] bg-white px-2.5 py-1.5 text-xs"
-          />
-          <button
-            type="button"
-            disabled={savingDemoImages}
-            onClick={() => void handleAddImageUrl()}
-            className="rounded-lg bg-[#A65D37] hover:bg-[#8E4D2B] disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
-          >
-            {savingDemoImages ? "Đang lưu..." : "Thêm"}
-          </button>
+        <div className="space-y-1.5 rounded-xl border border-[#E6DDD2] bg-white/90 p-2">
+          <div className="flex gap-1.5">
+            <input
+              type="url"
+              data-testid="preview-url-input"
+              value={extraUrlInput}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                setExtraUrlInput(nextVal);
+                if (
+                  extractGoogleDriveFileId(nextVal) &&
+                  (selectedPlatform === "TIKTOK" ||
+                    effectiveLayout === "REELS_VERTICAL" ||
+                    (postFormat || "").toLowerCase().includes("video") ||
+                    (postFormat || "").toLowerCase().includes("reel"))
+                ) {
+                  setUrlAsDriveVideo(true);
+                }
+              }}
+              placeholder="Dán link ảnh, .mp4 hoặc link Video Google Drive..."
+              className="flex-1 rounded-lg border border-[#DECBB8] bg-white px-2.5 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              data-testid="preview-url-add-submit"
+              disabled={savingDemoImages}
+              onClick={() => void handleAddImageUrl()}
+              className="rounded-lg bg-[#A65D37] hover:bg-[#8E4D2B] disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold cursor-pointer shrink-0"
+            >
+              {savingDemoImages ? "Đang lưu..." : "Thêm"}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+            <label
+              data-testid="preview-url-as-video-toggle"
+              className="inline-flex items-center gap-1.5 font-bold text-violet-800 cursor-pointer select-none"
+            >
+              <input
+                type="checkbox"
+                checked={urlAsDriveVideo}
+                onChange={(e) => setUrlAsDriveVideo(e.target.checked)}
+                className="rounded border-violet-300 text-violet-600 focus:ring-violet-500"
+              />
+              <span>🎬 Phát trực tiếp dạng Video Google Drive (không giới hạn dung lượng)</span>
+            </label>
+          </div>
         </div>
       )}
 
@@ -1040,20 +1101,42 @@ export function FacebookPostPreview({
                     className="relative block w-full rounded-lg overflow-hidden cursor-zoom-in bg-slate-900"
                   >
                     {item.mediaType === "VIDEO" ? (
-                      <>
-                        <video
-                          src={item.previewUrl}
-                          muted
-                          playsInline
-                          preload="metadata"
-                          className="w-full h-[50px] object-cover opacity-90"
-                        />
-                        <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
-                          <span className="w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center">
-                            <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
-                          </span>
-                        </span>
-                      </>
+                      (() => {
+                        const gdriveId = isGoogleDriveVideoUrl(item.previewUrl)
+                          ? extractGoogleDriveFileId(item.previewUrl)
+                          : null;
+                        return (
+                          <>
+                            {gdriveId ? (
+                              /* eslint-disable-next-line @next/next/no-img-element */
+                              <img
+                                src={buildGoogleDriveThumbnailUrl(gdriveId, 320)}
+                                alt={item.label || `Video Drive ${i + 1}`}
+                                draggable={false}
+                                className="w-full h-[50px] object-cover opacity-90 bg-slate-900"
+                              />
+                            ) : (
+                              <video
+                                src={item.previewUrl}
+                                muted
+                                playsInline
+                                preload="metadata"
+                                className="w-full h-[50px] object-cover opacity-90"
+                              />
+                            )}
+                            <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/25">
+                              <span className="w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center">
+                                <Play className="w-2.5 h-2.5 fill-current ml-0.5" />
+                              </span>
+                            </span>
+                            {gdriveId && (
+                              <span className="pointer-events-none absolute bottom-0.5 right-0.5 rounded bg-violet-600/90 px-1 text-[8px] font-black text-white leading-tight">
+                                Drive
+                              </span>
+                            )}
+                          </>
+                        );
+                      })()
                     ) : (
                       <Image
                         src={item.previewUrl}

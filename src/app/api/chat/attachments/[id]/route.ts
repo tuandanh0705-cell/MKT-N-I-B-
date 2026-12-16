@@ -7,6 +7,11 @@ import {
   MAX_CHAT_RANGE_WINDOW_BYTES,
 } from "@/lib/chat-media";
 import {
+  buildPublicBlobRedirectUrl,
+  isPrivateVercelBlobUrl,
+  isValidVercelBlobUrl,
+} from "@/lib/blob-storage";
+import {
   parseHttpRangeHeader,
   sanitizeDownloadFilename,
 } from "@/lib/chat-media-server";
@@ -41,6 +46,7 @@ export async function GET(
       mimeType: true,
       fileName: true,
       chunkCount: true,
+      blobUrl: true,
       message: {
         select: { isDeleted: true },
       },
@@ -80,6 +86,73 @@ export async function GET(
     );
   }
 
+  const { searchParams } = new URL(request.url);
+  const forceDownload = searchParams.get("download") === "1";
+  const isInlineSafeFile =
+    attachment.mimeType === "application/pdf" ||
+    attachment.mimeType.startsWith("audio/");
+  const shouldForceAttachment =
+    forceDownload || (attachment.kind === "FILE" && !isInlineSafeFile);
+
+  // Tệp lưu trên Vercel Blob Storage -> stream trực tiếp qua CDN (HTTP Range 206 native, 0 tốn băng thông DB)
+  if (attachment.blobUrl && isValidVercelBlobUrl(attachment.blobUrl)) {
+    if (
+      isPrivateVercelBlobUrl(attachment.blobUrl) &&
+      process.env.BLOB_READ_WRITE_TOKEN
+    ) {
+      const rangeHeader = request.headers.get("range");
+      const upstream = await fetch(attachment.blobUrl, {
+        headers: {
+          Authorization: `Bearer ${process.env.BLOB_READ_WRITE_TOKEN}`,
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        return NextResponse.json(
+          { error: "Không tải được tệp từ kho lưu trữ." },
+          { status: upstream.status === 404 ? 404 : 502 }
+        );
+      }
+      const headers = new Headers();
+      headers.set(
+        "Content-Type",
+        upstream.headers.get("content-type") || attachment.mimeType
+      );
+      headers.set("Accept-Ranges", "bytes");
+      headers.set("Cache-Control", IMMUTABLE_PRIVATE_IMAGE_CACHE);
+      headers.set("X-Content-Type-Options", "nosniff");
+      const contentLen = upstream.headers.get("content-length");
+      if (contentLen) headers.set("Content-Length", contentLen);
+      const contentRange = upstream.headers.get("content-range");
+      if (contentRange) headers.set("Content-Range", contentRange);
+      const fallbackBase =
+        attachment.kind === "VIDEO"
+          ? "video-chat"
+          : attachment.kind === "FILE"
+            ? "tep-dinh-kem"
+            : "anh-chat";
+      const safeName = sanitizeDownloadFilename(
+        attachment.fileName,
+        fallbackBase,
+        attachment.mimeType
+      );
+      const asciiName = safeName.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "");
+      headers.set(
+        "Content-Disposition",
+        `${shouldForceAttachment ? "attachment" : "inline"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
+      );
+      return new NextResponse(upstream.body, {
+        status: upstream.status,
+        headers,
+      });
+    }
+
+    return NextResponse.redirect(
+      buildPublicBlobRedirectUrl(attachment.blobUrl, shouldForceAttachment),
+      { status: 307 }
+    );
+  }
+
   if (attachment.chunks.length < attachment.chunkCount) {
     return NextResponse.json(
       { error: "Tệp đang tải lên chưa hoàn tất." },
@@ -109,13 +182,6 @@ export async function GET(
     return NextResponse.json({ error: "Tệp rỗng." }, { status: 404 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const forceDownload = searchParams.get("download") === "1";
-  const isInlineSafeFile =
-    attachment.mimeType === "application/pdf" ||
-    attachment.mimeType.startsWith("audio/");
-  const shouldForceAttachment =
-    forceDownload || (attachment.kind === "FILE" && !isInlineSafeFile);
   const fallbackBase =
     attachment.kind === "VIDEO"
       ? "video-chat"

@@ -8,13 +8,18 @@ import {
   Download,
   ExternalLink,
   Film,
+  Play,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import {
+  buildGoogleDrivePreviewEmbedUrl,
+  buildGoogleDriveViewUrl,
   buildUploadedVideoAssetDownloadPath,
+  extractGoogleDriveFileId,
   extractUploadedVideoAssetId,
+  isGoogleDriveVideoUrl,
   isVideoMediaUrl,
 } from "@/lib/inline-media";
 
@@ -41,6 +46,7 @@ export function DemoImageLightbox({
   onChangeIndex,
 }: DemoImageLightboxProps) {
   const [zoomed, setZoomed] = useState(false);
+  const [drivePlayerIndices, setDrivePlayerIndices] = useState<Record<number, boolean>>({});
 
   const isOpen =
     activeIndex !== null &&
@@ -76,11 +82,17 @@ export function DemoImageLightbox({
   }
 
   const currentSrc = images[activeIndex];
-  const isCurrentVideo = isVideoMediaUrl(currentSrc);
+  const driveFileId = extractGoogleDriveFileId(currentSrc);
+  const isGDriveEmbedVideo =
+    Boolean(driveFileId) &&
+    (isGoogleDriveVideoUrl(currentSrc) || Boolean(drivePlayerIndices[activeIndex]));
+  const isCurrentVideo = isVideoMediaUrl(currentSrc) || isGDriveEmbedVideo;
   const highResSrc = isCurrentVideo
     ? currentSrc
     : getHighResLightboxUrl(currentSrc);
   const isExternalHttp = /^https?:\/\//i.test(currentSrc);
+  const externalOpenUrl =
+    driveFileId ? buildGoogleDriveViewUrl(driveFileId) : highResSrc;
   const uploadedVidId = extractUploadedVideoAssetId(currentSrc);
   const videoDownloadUrl = uploadedVidId
     ? buildUploadedVideoAssetDownloadPath(uploadedVidId)
@@ -147,7 +159,26 @@ export function DemoImageLightbox({
             </button>
           )}
 
-          {isCurrentVideo && (
+          {driveFileId && !isGoogleDriveVideoUrl(currentSrc) && (
+            <button
+              type="button"
+              onClick={() =>
+                setDrivePlayerIndices((prev) => ({
+                  ...prev,
+                  [activeIndex]: !prev[activeIndex],
+                }))
+              }
+              title="Chuyển giữa xem ảnh thumbnail và phát trực tiếp Video Google Drive"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-violet-500/80 hover:bg-violet-500 border border-violet-300/40 px-3 py-1.5 text-xs font-bold text-white cursor-pointer transition"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">
+                {drivePlayerIndices[activeIndex] ? "Xem dạng ảnh" : "Phát Video Drive"}
+              </span>
+            </button>
+          )}
+
+          {isCurrentVideo && !isGDriveEmbedVideo && (
             <a
               href={videoDownloadUrl}
               download
@@ -163,14 +194,16 @@ export function DemoImageLightbox({
 
           {isExternalHttp && (
             <a
-              href={highResSrc}
+              href={externalOpenUrl}
               target="_blank"
               rel="noopener noreferrer"
-              title="Mở ảnh ở tab mới"
+              title={driveFileId ? "Mở trên Google Drive" : "Mở ở tab mới"}
               className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 px-3 py-1.5 text-xs font-bold text-white transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Tab gốc</span>
+              <span className="hidden sm:inline">
+                {driveFileId ? "Google Drive" : "Tab gốc"}
+              </span>
             </a>
           )}
 
@@ -214,7 +247,17 @@ export function DemoImageLightbox({
               : "max-w-full max-h-full"
           }`}
         >
-          {isCurrentVideo ? (
+          {isGDriveEmbedVideo && driveFileId ? (
+            <iframe
+              key={`gdrive-${driveFileId}`}
+              src={buildGoogleDrivePreviewEmbedUrl(driveFileId)}
+              title={title || "Video Google Drive"}
+              allow="autoplay; fullscreen"
+              allowFullScreen
+              referrerPolicy="no-referrer-when-downgrade"
+              className="w-[88vw] max-w-4xl aspect-video max-h-[78vh] rounded-xl shadow-2xl bg-black border-0"
+            />
+          ) : isCurrentVideo ? (
             <video
               key={highResSrc}
               src={highResSrc}

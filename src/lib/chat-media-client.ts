@@ -1,11 +1,15 @@
 "use client";
 
+import { upload } from "@vercel/blob/client";
+import {
+  formatLimitLabel,
+  getClientBlobConfig,
+  sanitizeBlobPathnameFileName,
+} from "@/lib/blob-upload-client";
 import {
   CHAT_UPLOAD_CHUNK_BYTES,
   MAX_CHAT_ATTACHMENTS_PER_MESSAGE,
-  MAX_CHAT_FILE_BYTES,
   MAX_CHAT_IMAGE_BYTES,
-  MAX_CHAT_VIDEO_BYTES,
   MAX_CHAT_VIDEOS_PER_MESSAGE,
   resolveChatMediaType,
 } from "@/lib/chat-media";
@@ -186,6 +190,7 @@ export async function preparePendingMediaFiles(
 ): Promise<{ added: PendingChatMedia[]; warnings: string[] }> {
   const warnings: string[] = [];
   const added: PendingChatMedia[] = [];
+  const blobCfg = await getClientBlobConfig();
 
   let totalCount = existing.length;
   let videoCount = existing.filter((m) => m.kind === "VIDEO").length;
@@ -207,11 +212,12 @@ export async function preparePendingMediaFiles(
     }
 
     if (resolved.kind === "FILE") {
-      if (file.size <= 0 || file.size > MAX_CHAT_FILE_BYTES) {
+      if (file.size <= 0 || file.size > blobCfg.maxFileBytes) {
+        const limitText = formatLimitLabel(blobCfg.maxFileBytes);
         warnings.push(
-          `Tệp "${file.name}" vượt giới hạn tối đa ${Math.round(
-            MAX_CHAT_FILE_BYTES / (1024 * 1024)
-          )}MB.`
+          blobCfg.enabled
+            ? `Tệp "${file.name}" vượt giới hạn tối đa ${limitText}.`
+            : `Tệp "${file.name}" vượt ${limitText} (chế độ DB tạm — bật Vercel Blob để gửi tới 500MB hoặc dán link Google Drive).`
         );
         continue;
       }
@@ -238,11 +244,12 @@ export async function preparePendingMediaFiles(
         );
         continue;
       }
-      if (file.size <= 0 || file.size > MAX_CHAT_VIDEO_BYTES) {
+      if (file.size <= 0 || file.size > blobCfg.maxVideoBytes) {
+        const limitText = formatLimitLabel(blobCfg.maxVideoBytes);
         warnings.push(
-          `Video "${file.name}" vượt giới hạn tối đa ${Math.round(
-            MAX_CHAT_VIDEO_BYTES / (1024 * 1024)
-          )}MB.`
+          blobCfg.enabled
+            ? `Video "${file.name}" vượt giới hạn tối đa ${limitText}. Bạn có thể dán link Google Drive để phát trực tiếp trong Chat.`
+            : `Video "${file.name}" vượt ${limitText} (chế độ DB tạm — bật Vercel Blob để gửi tới 2GB hoặc dán link Google Drive để phát trực tiếp!).`
         );
         continue;
       }
@@ -322,7 +329,61 @@ export async function uploadChatMediaItem(
   item: PendingChatMedia,
   onProgress?: (fraction: number) => void
 ): Promise<ChatMessageAttachmentItem> {
-  // Tải trực tiếp 1 request cho ảnh & video nhỏ <= 2MB
+  const blobCfg = await getClientBlobConfig();
+
+  // Khi bật Vercel Blob: đẩy thẳng mọi video & tệp nặng lên Vercel Blob (multipart tới 2GB)
+  if (
+    blobCfg.enabled &&
+    blobCfg.userId &&
+    (item.kind === "VIDEO" ||
+      item.kind === "FILE" ||
+      item.file.size > CHAT_UPLOAD_CHUNK_BYTES)
+  ) {
+    const safeName = sanitizeBlobPathnameFileName(
+      item.fileName || "tep-dinh-kem",
+      "tep-dinh-kem"
+    );
+    const pathname = `chat-media/${roomId}/${blobCfg.userId}/${safeName}`;
+    const blobResult = await upload(pathname, item.file, {
+      access: blobCfg.access,
+      handleUploadUrl: "/api/blob/upload",
+      contentType: item.mimeType || undefined,
+      multipart: item.file.size > 5 * 1024 * 1024,
+      clientPayload: JSON.stringify({
+        purpose: "CHAT_ATTACHMENT",
+        roomId,
+        fileName: item.fileName || safeName,
+        mimeType: item.mimeType,
+      }),
+      onUploadProgress: ({ percentage }) => {
+        onProgress?.(Math.min(0.95, Math.max(0.05, percentage / 100)));
+      },
+    });
+
+    const regRes = await fetch(`/api/chat/rooms/${roomId}/attachments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: "blob",
+        blobUrl: blobResult.url,
+        fileName: item.fileName || safeName,
+        mimeType: item.mimeType,
+        width: item.width,
+        height: item.height,
+        durationSec: item.durationSec,
+      }),
+    });
+    const regData = await regRes.json().catch(() => ({}));
+    if (!regRes.ok || !regData.attachment) {
+      throw new Error(
+        regData.error || `Không lưu được thông tin tệp "${item.fileName}".`
+      );
+    }
+    onProgress?.(1);
+    return regData.attachment as ChatMessageAttachmentItem;
+  }
+
+  // Fallback DB: Tải trực tiếp 1 request cho ảnh & video nhỏ <= 2MB
   if (item.file.size <= CHAT_UPLOAD_CHUNK_BYTES) {
     const formData = new FormData();
     formData.append("file", item.file, item.fileName);

@@ -13,8 +13,10 @@ import {
 export const MAX_CHAT_ATTACHMENTS_PER_MESSAGE = 10;
 export const MAX_CHAT_VIDEOS_PER_MESSAGE = 3;
 export const MAX_CHAT_IMAGE_BYTES = 4 * 1024 * 1024; // 4 MB
-export const MAX_CHAT_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB
-export const MAX_CHAT_FILE_BYTES = 25 * 1024 * 1024; // 25 MB
+export const MAX_CHAT_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB (giới hạn an toàn khi lưu trực tiếp trong DB local/fallback)
+export const MAX_CHAT_FILE_BYTES = 25 * 1024 * 1024; // 25 MB (fallback DB)
+export const MAX_BLOB_VIDEO_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB / video khi bật Vercel Blob Storage
+export const MAX_BLOB_FILE_BYTES = 500 * 1024 * 1024; // 500 MB / tệp bất kỳ khi bật Vercel Blob Storage
 export const CHAT_UPLOAD_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB / request (an toàn dưới giới hạn 4.5MB của Vercel)
 export const MAX_CHAT_CHUNK_BYTES = 3 * 1024 * 1024; // 3 MB hard ceiling cho 1 request đơn
 export const MAX_CHAT_RANGE_WINDOW_BYTES = 2 * 1024 * 1024; // 2 MB / Range slice cho streaming video/audio mượt trên Vercel

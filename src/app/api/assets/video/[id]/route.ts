@@ -11,6 +11,11 @@ import {
   parseHttpRangeHeader,
   sanitizeDownloadFilename,
 } from "@/lib/chat-media-server";
+import {
+  buildPublicBlobRedirectUrl,
+  isPrivateVercelBlobUrl,
+  isValidVercelBlobUrl,
+} from "@/lib/blob-storage";
 import { buildUploadedVideoAssetPath } from "@/lib/inline-media";
 
 /**
@@ -40,6 +45,7 @@ export async function GET(
       mimeType: true,
       fileName: true,
       chunkCount: true,
+      blobUrl: true,
       chunks: {
         orderBy: { chunkIndex: "asc" },
         select: { chunkIndex: true, sizeBytes: true },
@@ -82,6 +88,56 @@ export async function GET(
     );
   }
 
+  const { searchParams } = new URL(request.url);
+  const forceDownload = searchParams.get("download") === "1";
+
+  // Video lưu trên Vercel Blob Storage -> stream trực tiếp qua CDN (hỗ trợ HTTP Range 206 native, 0 tốn băng thông DB)
+  if (video.blobUrl && isValidVercelBlobUrl(video.blobUrl)) {
+    if (isPrivateVercelBlobUrl(video.blobUrl) && process.env.BLOB_READ_WRITE_TOKEN) {
+      const rangeHeader = request.headers.get("range");
+      const upstream = await fetch(video.blobUrl, {
+        headers: {
+          Authorization: `Bearer ${process.env.BLOB_READ_WRITE_TOKEN}`,
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        return NextResponse.json(
+          { error: "Không tải được video từ kho lưu trữ." },
+          { status: upstream.status === 404 ? 404 : 502 }
+        );
+      }
+      const headers = new Headers();
+      headers.set("Content-Type", upstream.headers.get("content-type") || video.mimeType);
+      headers.set("Accept-Ranges", "bytes");
+      headers.set("Cache-Control", IMMUTABLE_PRIVATE_IMAGE_CACHE);
+      headers.set("X-Content-Type-Options", "nosniff");
+      const contentLen = upstream.headers.get("content-length");
+      if (contentLen) headers.set("Content-Length", contentLen);
+      const contentRange = upstream.headers.get("content-range");
+      if (contentRange) headers.set("Content-Range", contentRange);
+      const safeName = sanitizeDownloadFilename(
+        video.fileName,
+        "video-demo",
+        video.mimeType
+      );
+      const asciiName = safeName.replace(/[^\x20-\x7E]/g, "_").replace(/"/g, "");
+      headers.set(
+        "Content-Disposition",
+        `${forceDownload ? "attachment" : "inline"}; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
+      );
+      return new NextResponse(upstream.body, {
+        status: upstream.status,
+        headers,
+      });
+    }
+
+    return NextResponse.redirect(
+      buildPublicBlobRedirectUrl(video.blobUrl, forceDownload),
+      { status: 307 }
+    );
+  }
+
   if (video.chunks.length < video.chunkCount) {
     return NextResponse.json(
       { error: "Video đang tải lên chưa hoàn tất." },
@@ -110,8 +166,6 @@ export async function GET(
     return NextResponse.json({ error: "Tệp video rỗng." }, { status: 404 });
   }
 
-  const { searchParams } = new URL(request.url);
-  const forceDownload = searchParams.get("download") === "1";
   const safeName = sanitizeDownloadFilename(
     video.fileName,
     "video-demo",

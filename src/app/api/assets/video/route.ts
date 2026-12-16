@@ -4,10 +4,15 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import {
   CHAT_UPLOAD_CHUNK_BYTES,
+  MAX_BLOB_VIDEO_BYTES,
   MAX_CHAT_CHUNK_BYTES,
   MAX_CHAT_VIDEO_BYTES,
   resolveChatMediaType,
 } from "@/lib/chat-media";
+import {
+  safeDeleteBlobUrls,
+  verifyStoredBlob,
+} from "@/lib/blob-storage";
 import { hasValidMediaMagicBytes } from "@/lib/chat-media-server";
 import { buildUploadedVideoAssetPath } from "@/lib/inline-media";
 
@@ -31,12 +36,19 @@ function parseOptionalDuration(val: unknown): number | null {
 
 async function cleanupOrphanVideoAssets() {
   const cutoff = new Date(Date.now() - 2 * 60 * 60 * 1000);
-  await prisma.uploadedVideoAsset.deleteMany({
+  const stale = await prisma.uploadedVideoAsset.findMany({
     where: {
       assetLinkId: null,
       createdAt: { lt: cutoff },
     },
+    select: { id: true, blobUrl: true },
+    take: 100,
   });
+  if (stale.length === 0) return;
+  await prisma.uploadedVideoAsset.deleteMany({
+    where: { id: { in: stale.map((s) => s.id) } },
+  });
+  await safeDeleteBlobUrls(stale.map((s) => s.blobUrl));
 }
 
 /**
@@ -55,6 +67,91 @@ export async function POST(request: Request) {
   try {
     if (contentType.includes("application/json")) {
       const body = await request.json();
+
+      // Chế độ Blob: Đăng ký video đã tải trực tiếp từ trình duyệt lên Vercel Blob Storage (tới 2GB)
+      if (body.mode === "blob") {
+        const rawBlobUrl =
+          typeof body.blobUrl === "string" ? body.blobUrl.trim() : "";
+        const verified = await verifyStoredBlob(
+          rawBlobUrl,
+          `demo-videos/${user.id}/`
+        );
+        if (!verified.ok) {
+          return NextResponse.json({ error: verified.error }, { status: 400 });
+        }
+
+        const fileName =
+          typeof body.fileName === "string" && body.fileName.trim()
+            ? body.fileName.trim().slice(0, 180)
+            : verified.pathname.split("/").pop() || "video-demo.mp4";
+        const resolved = resolveChatMediaType(
+          verified.contentType ||
+            (typeof body.mimeType === "string" ? body.mimeType : null),
+          fileName
+        );
+        if (!resolved || resolved.kind !== "VIDEO") {
+          await safeDeleteBlobUrls([verified.url]);
+          return NextResponse.json(
+            {
+              error:
+                "Định dạng video chưa hỗ trợ (vui lòng dùng MP4, WebM, MOV hoặc M4V).",
+            },
+            { status: 400 }
+          );
+        }
+        if (verified.size <= 0 || verified.size > MAX_BLOB_VIDEO_BYTES) {
+          await safeDeleteBlobUrls([verified.url]);
+          return NextResponse.json(
+            { error: "Video vượt quá giới hạn tối đa 2GB." },
+            { status: 400 }
+          );
+        }
+
+        const videoId = generateVideoAssetId();
+        const created = await prisma.uploadedVideoAsset.create({
+          data: {
+            id: videoId,
+            uploaderId: user.id,
+            mimeType: resolved.mimeType,
+            fileName,
+            sizeBytes: verified.size,
+            chunkCount: 0,
+            blobUrl: verified.url,
+            width: parseOptionalInt(body.width),
+            height: parseOptionalInt(body.height),
+            durationSec: parseOptionalDuration(body.durationSec),
+          },
+          select: {
+            id: true,
+            mimeType: true,
+            fileName: true,
+            sizeBytes: true,
+            width: true,
+            height: true,
+            durationSec: true,
+          },
+        });
+
+        after(async () => {
+          try {
+            await cleanupOrphanVideoAssets();
+          } catch {
+            // Bỏ qua lỗi dọn nền
+          }
+        });
+
+        return NextResponse.json(
+          {
+            video: {
+              ...created,
+              fileName: created.fileName || "video-demo.mp4",
+              url: buildUploadedVideoAssetPath(created.id),
+            },
+          },
+          { status: 201 }
+        );
+      }
+
       if (body.mode !== "init") {
         return NextResponse.json(
           { error: "Yêu cầu khởi tạo tải video không hợp lệ." },
