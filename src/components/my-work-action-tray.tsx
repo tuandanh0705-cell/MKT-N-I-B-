@@ -94,7 +94,9 @@ export function MyWorkActionTray({
   onBringAllOverdueToToday,
   onOpenTask,
 }: MyWorkActionTrayProps) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(
+    () => revisionTasks.length === 0 && overdueOrCarryoverTasks.length === 0
+  );
   const [filter, setFilter] = useState<TrayFilter>("ALL");
   const [showAllItems, setShowAllItems] = useState(false);
 
@@ -121,7 +123,7 @@ export function MyWorkActionTray({
   const hiddenCount = combinedItems.length - visibleItems.length;
 
   return (
-    <div className="rounded-2xl border-2 border-sky-200/90 bg-gradient-to-br from-sky-50/60 via-white to-amber-50/40 p-3.5 sm:p-4 space-y-3 shadow-xs">
+    <div className="rounded-xl border border-sky-200/90 bg-gradient-to-br from-sky-50/55 via-white to-amber-50/35 px-3 py-2.5 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
           type="button"

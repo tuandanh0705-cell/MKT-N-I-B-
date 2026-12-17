@@ -36,7 +36,7 @@ export function MyWorkWeekStrip({
   onSelectDate,
 }: MyWorkWeekStripProps) {
   return (
-    <div className="grid grid-cols-7 gap-1.5 border-b border-slate-100 pb-3">
+    <div className="grid grid-cols-7 gap-1 border-b border-slate-100 pb-2">
       {upcomingDays.map((d) => {
         const count = (dayBuckets.get(d.dateStr) ?? []).length;
         const dayKpi = kpiByDayMap.get(d.dateStr);
@@ -46,18 +46,19 @@ export function MyWorkWeekStrip({
         const hasKpi = Boolean(dayKpi && dayKpi.totalTarget > 0);
         const isRestDayWithoutTasks =
           dayOffInfo.isOff && (!dayKpi || dayKpi.totalPlanned === 0) && count === 0;
+        const showBadge = isRestDayWithoutTasks || hasKpi || count > 0;
 
         const kpiBadgeText = isRestDayWithoutTasks
           ? dayOffInfo.reason === "SUNDAY"
-            ? "Nghỉ CN"
-            : "Nghỉ phép"
+            ? "CN"
+            : "Phép"
           : hasKpi
             ? dayKpi!.totalDone === 0 && dayKpi!.totalSubmitted > 0
-              ? `⏳ ${dayKpi!.totalSubmitted}/${dayKpi!.totalTarget}`
-              : `${dayKpi!.allDoneMet ? "✓ " : ""}${dayKpi!.totalDone}/${dayKpi!.totalTarget}`
+              ? `⏳${dayKpi!.totalSubmitted}/${dayKpi!.totalTarget}`
+              : `${dayKpi!.allDoneMet ? "✓" : ""}${dayKpi!.totalDone}/${dayKpi!.totalTarget}`
             : count > 0
               ? `${count} việc`
-              : "0";
+              : "";
 
         const kpiBadgeClass = isRestDayWithoutTasks
           ? "bg-slate-100 text-slate-500"
@@ -73,14 +74,14 @@ export function MyWorkWeekStrip({
                     : "bg-slate-100 text-slate-400"
             : count > 0
               ? "bg-amber-100 text-amber-800"
-              : "text-transparent select-none";
+              : "";
 
         return (
           <button
             key={d.dateStr}
             type="button"
             onClick={() => onSelectDate(d.dateStr)}
-            className={`flex flex-col items-center justify-center gap-1 rounded-xl border py-2 transition cursor-pointer ${
+            className={`flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 rounded-xl border py-1.5 px-1 sm:px-2 transition cursor-pointer ${
               isSelected
                 ? isToday
                   ? "bg-rose-50/90 border-rose-300 shadow-xs"
@@ -100,11 +101,11 @@ export function MyWorkWeekStrip({
               {d.shortDow}
             </span>
             <span
-              className={`w-7 h-7 rounded-lg text-xs font-extrabold inline-flex items-center justify-center ${
+              className={`w-6 h-6 rounded-lg text-xs font-extrabold inline-flex items-center justify-center shrink-0 ${
                 isSelected && isToday
                   ? "bg-rose-500 text-white shadow-xs"
                   : isSelected
-                    ? "bg-blue-600 text-white shadow-sm shadow-xs"
+                    ? "bg-blue-600 text-white shadow-xs"
                     : isToday
                       ? "bg-rose-100 text-rose-700"
                       : "text-slate-800"
@@ -112,20 +113,22 @@ export function MyWorkWeekStrip({
             >
               {d.dayNum}
             </span>
-            <span
-              className={`text-[10px] font-bold px-1.5 rounded-full leading-tight ${kpiBadgeClass}`}
-              title={
-                isRestDayWithoutTasks
-                  ? dayOffInfo.reason === "SUNDAY"
-                    ? "Chủ Nhật — Ngày nghỉ"
-                    : "Ngày nghỉ phép đã duyệt"
-                  : hasKpi
-                    ? `KPI ngày: xong ${dayKpi!.totalDone}/${dayKpi!.totalTarget}, đã xếp ${dayKpi!.totalPlanned}/${dayKpi!.totalTarget}`
-                    : undefined
-              }
-            >
-              {kpiBadgeText}
-            </span>
+            {showBadge && (
+              <span
+                className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full leading-none shrink-0 ${kpiBadgeClass}`}
+                title={
+                  isRestDayWithoutTasks
+                    ? dayOffInfo.reason === "SUNDAY"
+                      ? "Chủ Nhật — Ngày nghỉ"
+                      : "Ngày nghỉ phép đã duyệt"
+                    : hasKpi
+                      ? `KPI ngày: xong ${dayKpi!.totalDone}/${dayKpi!.totalTarget}, đã xếp ${dayKpi!.totalPlanned}/${dayKpi!.totalTarget}`
+                      : undefined
+                }
+              >
+                {kpiBadgeText}
+              </span>
+            )}
           </button>
         );
       })}

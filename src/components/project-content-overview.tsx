@@ -236,9 +236,9 @@ export function ProjectContentOverviewPanel({
   }
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5">
       {/* Thanh tóm tắt chỉ số gọn 1 dòng thay cho 5 ô KPI cồng kềnh */}
-      <div className="bg-white rounded-2xl border border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div className="bg-white rounded-xl border border-slate-200 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
           <span className="text-slate-500">
             {isTikTok ? "Tập TikTok:" : `Bài ${channelMeta.shortLabel}:`}{" "}
@@ -874,8 +874,8 @@ export function ProjectContentOverviewPanel({
           PHẦN 2: HỒ SƠ THÔNG TIN LÕI DỰ ÁN (DÙNG CHUNG TOÀN DỰ ÁN)
          ================================================================= */}
       {(isFacebook || overviewSection === "CORE") && (
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-4 space-y-3 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
@@ -1054,7 +1054,7 @@ export function ProjectContentOverviewPanel({
             </div>
           </form>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
             {[
               {
                 title: "📦 Sản phẩm / Dịch vụ cốt lõi",
@@ -1086,21 +1086,30 @@ export function ProjectContentOverviewPanel({
                 value: initialOverview.forbiddenNotes,
                 accent: "bg-slate-50 border-slate-200",
               },
-            ].map((card) => (
-              <div
-                key={card.title}
-                className={`rounded-2xl border p-4 space-y-1.5 ${card.accent}`}
-              >
-                <div className="font-extrabold text-slate-900">{card.title}</div>
-                {card.value.trim() ? (
-                  <p className="text-slate-700 whitespace-pre-line leading-relaxed">
-                    {card.value}
-                  </p>
-                ) : (
-                  <p className="text-slate-400 italic">Chưa nhập</p>
-                )}
-              </div>
-            ))}
+            ].map((card) => {
+              const hasValue = Boolean(card.value.trim());
+              return (
+                <div
+                  key={card.title}
+                  className={`rounded-xl border p-3 space-y-1 ${
+                    hasValue
+                      ? card.accent
+                      : "bg-slate-50/50 border-dashed border-slate-200/90"
+                  }`}
+                >
+                  <div className="font-extrabold text-slate-800 text-[12px]">
+                    {card.title}
+                  </div>
+                  {hasValue ? (
+                    <p className="text-slate-700 whitespace-pre-line leading-relaxed">
+                      {card.value}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-400 italic">Chưa nhập</p>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 

@@ -875,7 +875,7 @@ export function MyWorkView({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <MyWorkTopWidgets
         currentUserId={currentUserId}
         currentUserName={currentUserName}
@@ -913,26 +913,15 @@ export function MyWorkView({
           onToggleDone={(task) => void handleToggleTaskDone(task)}
         />
       ) : (
-      <div className="clay-card rounded-[24px] p-4 sm:p-6 space-y-5">
-        {/* Thanh đầu trang Nhật Ký */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-              Nhật Ký Hải Trình
-            </h2>
-            {tab === "ASSIGNED" && (
-              <span className="text-xs sm:text-sm font-bold text-slate-500">
-                Tháng {headerMonth} {headerYear}
-              </span>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+      <div className="clay-card rounded-[20px] p-3.5 sm:p-4 space-y-3">
+        {/* Thanh công cụ gọn 1 hàng: Tabs + Tìm kiếm + Lọc dự án + Điều hướng tuần */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <div className="inline-flex rounded-xl bg-amber-50 p-0.5 border border-amber-200">
               <button
                 type="button"
                 onClick={() => setTab("ASSIGNED")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   tab === "ASSIGNED"
                     ? "bg-blue-600 text-white shadow-sm"
                     : "text-slate-700 hover:bg-amber-100"
@@ -945,7 +934,7 @@ export function MyWorkView({
               <button
                 type="button"
                 onClick={() => setTab("REQUESTED")}
-                className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                className={`rounded-lg px-2.5 py-1 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
                   tab === "REQUESTED"
                     ? "bg-blue-600 text-white shadow-sm"
                     : "text-slate-700 hover:bg-amber-100"
@@ -955,15 +944,79 @@ export function MyWorkView({
                 Đã giao / Order (
                 {requestedByMe.filter((t) => !isCompletedTaskStatus(t.status)).length})
                 {pendingRound1CheckCount > 0 && (
-                  <span className="ml-1.5 inline-flex items-center rounded-full bg-cyan-600 text-white px-1.5 py-0.5 text-[10px] font-black leading-none">
+                  <span className="ml-1 inline-flex items-center rounded-full bg-cyan-600 text-white px-1.5 py-0.5 text-[10px] font-black leading-none">
                     👀 {pendingRound1CheckCount} check
                   </span>
                 )}
               </button>
             </div>
+            {tab === "ASSIGNED" && (
+              <span className="text-xs font-bold text-slate-400">
+                Th{headerMonth}/{headerYear}
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 flex-1 sm:flex-initial justify-end">
+            <div className="relative flex-1 sm:w-52 lg:w-60 min-w-[160px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Tìm việc, mã, người giao..."
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none pl-8 pr-7 py-1 text-xs text-slate-800 placeholder:text-slate-400 transition"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  title="Xóa tìm kiếm"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <select
+              value={projectFilter}
+              onChange={(e) => setProjectFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none px-2.5 py-1 text-xs font-semibold text-slate-700 max-w-[170px] cursor-pointer"
+            >
+              <option value="ALL">Tất cả dự án ({projects.length})</option>
+              {hasNoProjectTasks && (
+                <option value="__NO_PROJECT__">{NO_PROJECT_LABEL}</option>
+              )}
+              {projects.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+
+            {(searchQuery.trim() !== "" || projectFilter !== "ALL") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery("");
+                  setProjectFilter("ALL");
+                }}
+                className="rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-800 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <span>
+                  Lọc (
+                  {tab === "ASSIGNED"
+                    ? filteredAssigned.length
+                    : filteredRequested.length}
+                  )
+                </span>
+                <X className="w-3 h-3" />
+              </button>
+            )}
 
             {tab === "ASSIGNED" && (
-              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white">
+              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-white shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -971,7 +1024,7 @@ export function MyWorkView({
                     setSelectedDateStr((prev) => addDaysYmd(prev, -7));
                     setInlineAddDayStr(null);
                   }}
-                  className="p-1.5 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="p-1 text-slate-600 hover:bg-slate-50 cursor-pointer"
                   title="Tuần trước"
                 >
                   <ChevronLeft className="w-4 h-4" />
@@ -983,7 +1036,7 @@ export function MyWorkView({
                     setSelectedDateStr(todayDate);
                     setInlineAddDayStr(null);
                   }}
-                  className="px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 border-x border-slate-200 cursor-pointer"
+                  className="px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 border-x border-slate-200 cursor-pointer"
                 >
                   Hôm nay
                 </button>
@@ -994,7 +1047,7 @@ export function MyWorkView({
                     setSelectedDateStr((prev) => addDaysYmd(prev, 7));
                     setInlineAddDayStr(null);
                   }}
-                  className="p-1.5 text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="p-1 text-slate-600 hover:bg-slate-50 cursor-pointer"
                   title="Tuần sau"
                 >
                   <ChevronRight className="w-4 h-4" />
@@ -1002,66 +1055,6 @@ export function MyWorkView({
               </div>
             )}
           </div>
-        </div>
-
-        {/* Bộ lọc tìm kiếm nhanh theo từ khóa & dự án */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[220px]">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm tên việc, mã task, người giao, kênh đăng, hoặc đầu việc nhỏ..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none pl-9 pr-8 py-1.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 transition"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                title="Xóa tìm kiếm"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          <select
-            value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none px-3 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer"
-          >
-            <option value="ALL">Tất cả dự án ({projects.length})</option>
-            {hasNoProjectTasks && (
-              <option value="__NO_PROJECT__">{NO_PROJECT_LABEL}</option>
-            )}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-
-          {(searchQuery.trim() !== "" || projectFilter !== "ALL") && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setProjectFilter("ALL");
-              }}
-              className="rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 text-xs font-bold text-amber-800 inline-flex items-center gap-1 cursor-pointer"
-            >
-              <span>
-                Đang lọc (
-                {tab === "ASSIGNED"
-                  ? filteredAssigned.length
-                  : filteredRequested.length}
-                )
-              </span>
-              <X className="w-3 h-3" />
-            </button>
-          )}
         </div>
 
         {tab === "REQUESTED" ? (
@@ -1120,11 +1113,11 @@ export function MyWorkView({
                 const isAddingHere = inlineAddDayStr === day.dateStr;
 
                 return (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-200 pb-2">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
                       <div className="flex items-center gap-2">
                         <span
-                          className={`text-sm sm:text-base font-extrabold ${
+                          className={`text-sm font-extrabold ${
                             day.dateStr === todayDate
                               ? "text-rose-600"
                               : "text-slate-900"
@@ -1133,7 +1126,7 @@ export function MyWorkView({
                           {day.dayNum} Th{day.monthNum}
                         </span>
                         {day.relLabel && (
-                          <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[11px] font-bold text-rose-700">
+                          <span className="rounded-full bg-rose-50 border border-rose-200 px-2 py-0.5 text-[10.5px] font-bold text-rose-700 leading-none">
                             {day.relLabel}
                           </span>
                         )}

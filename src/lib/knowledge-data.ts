@@ -330,6 +330,7 @@ export async function getLeaderLearningOverview(
     set.add(p.lessonId);
   }
 
+  let applicableMembersCount = 0;
   let membersCompletedAllCount = 0;
   let totalExpectedLessons = 0;
   let totalCompletedLessons = 0;
@@ -339,19 +340,34 @@ export async function getLeaderLearningOverview(
     const applicable = mandatoryCourses.filter(
       (c) => !c.targetDepartment || c.targetDepartment === m.departmentScope
     );
-    let memberDoneAll = true;
+    const memberExpected = applicable.reduce(
+      (sum, c) => sum + c.lessons.length,
+      0
+    );
+    if (memberExpected === 0) continue;
+
+    applicableMembersCount += 1;
+    let memberCompleted = 0;
     for (const c of applicable) {
-      totalExpectedLessons += c.lessons.length;
-      const doneInCourse = c.lessons.filter((l) => userDone.has(l.id)).length;
-      totalCompletedLessons += doneInCourse;
-      if (doneInCourse < c.lessons.length) memberDoneAll = false;
+      memberCompleted += c.lessons.filter((l) => userDone.has(l.id)).length;
     }
-    if (memberDoneAll) membersCompletedAllCount += 1;
+    totalExpectedLessons += memberExpected;
+    totalCompletedLessons += memberCompleted;
+    if (memberCompleted >= memberExpected) membersCompletedAllCount += 1;
+  }
+
+  if (applicableMembersCount === 0) {
+    return {
+      mandatoryCoursesCount: mandatoryCourses.length,
+      membersCount: activeMembers.length,
+      membersCompletedAllCount: activeMembers.length,
+      overallMandatoryPercent: 100,
+    };
   }
 
   return {
     mandatoryCoursesCount: mandatoryCourses.length,
-    membersCount: activeMembers.length,
+    membersCount: applicableMembersCount,
     membersCompletedAllCount,
     overallMandatoryPercent:
       totalExpectedLessons > 0

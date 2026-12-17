@@ -19,6 +19,7 @@ interface CheckinWidgetProps {
   todayDate: string;
   initialCheckin: CheckinItem | null;
   todayPlanSummary?: TodayPlanCheckinSummary;
+  variant?: "card" | "inline";
   onStatusChange?: (status: "ON_TRACK" | "AT_RISK" | "DONE_TODAY") => void;
 }
 
@@ -26,6 +27,7 @@ export function CheckinWidget({
   todayDate,
   initialCheckin,
   todayPlanSummary,
+  variant = "card",
   onStatusChange,
 }: CheckinWidgetProps) {
   const router = useRouter();
@@ -95,12 +97,130 @@ export function CheckinWidget({
       }`}
     >
       {checkin.status === "AT_RISK"
-        ? "🌊 Đang gặp sóng lớn"
+        ? "🌊 Gặp sóng lớn"
         : checkin.status === "DONE_TODAY"
-          ? "⚓ Đã cập bến hôm nay"
-          : "⛵ Thuận buồm xuôi gió"}
+          ? "⚓ Đã cập bến"
+          : "⛵ Thuận buồm"}
     </span>
   ) : null;
+
+  function triggerOnTrack() {
+    let autoSummary: string | undefined;
+    if (
+      !note.trim() &&
+      todayPlanSummary &&
+      todayPlanSummary.titles.length > 0
+    ) {
+      autoSummary = `Hôm nay (${todayPlanSummary.total} việc): ${todayPlanSummary.titles
+        .slice(0, 3)
+        .join("; ")}${todayPlanSummary.titles.length > 3 ? "..." : ""}`;
+      setNote(autoSummary);
+    }
+    void submitCheckin("ON_TRACK", autoSummary);
+  }
+
+  if (variant === "inline") {
+    return (
+      <>
+        <div className="order-2 flex flex-wrap items-center gap-1.5">
+          {checkin && !expanded ? (
+            <>
+              {statusBadge}
+              <button
+                type="button"
+                onClick={() => setExpanded(true)}
+                className="rounded-xl border border-slate-200/90 bg-white/90 hover:bg-blue-50 hover:border-blue-200 px-2 py-1 text-[11px] font-bold text-slate-600 transition cursor-pointer"
+              >
+                Đổi
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="hidden xl:inline text-[11px] font-bold text-slate-400 mr-0.5">
+                Điểm danh:
+              </span>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={triggerOnTrack}
+                className="clay-kpi-sky hover:brightness-[0.98] text-blue-900 rounded-xl px-2.5 py-1 text-[11.5px] font-extrabold transition cursor-pointer"
+              >
+                ⛵ Thuận buồm
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setShowRiskInput((v) => !v)}
+                className={`clay-kpi-peach hover:brightness-[0.98] text-rose-800 rounded-xl px-2.5 py-1 text-[11.5px] font-extrabold transition cursor-pointer ${
+                  showRiskInput ? "ring-2 ring-rose-300" : ""
+                }`}
+              >
+                🌊 Sóng lớn
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => submitCheckin("DONE_TODAY")}
+                className="clay-kpi-mint hover:brightness-[0.98] text-emerald-900 rounded-xl px-2.5 py-1 text-[11.5px] font-extrabold transition cursor-pointer"
+              >
+                ⚓ Cập bến
+              </button>
+              {checkin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    setShowRiskInput(false);
+                  }}
+                  className="text-[11px] font-semibold text-slate-400 hover:text-slate-700 px-1 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              )}
+            </>
+          )}
+        </div>
+
+        {showRiskInput && (
+          <div className="order-4 basis-full pt-2 mt-0.5 border-t border-amber-200/70 space-y-1.5">
+            {todayPlanSummary && todayPlanSummary.titles.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setNote(
+                    `Cần hỗ trợ tiến độ hôm nay (${todayPlanSummary.titles
+                      .slice(0, 2)
+                      .join(", ")}): `
+                  )
+                }
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-700 hover:underline cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                Chèn nhanh tên việc từ To-Do hôm nay
+              </button>
+            )}
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Nhập lý do gặp sóng lớn để Thuyền trưởng hỗ trợ..."
+                className="flex-1 rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs focus:border-rose-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => submitCheckin("AT_RISK")}
+                className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3.5 py-1.5 text-xs font-bold shrink-0 cursor-pointer"
+              >
+                🐌 Báo Leader
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
 
   if (checkin && !expanded) {
     return (

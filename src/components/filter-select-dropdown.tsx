@@ -107,7 +107,7 @@ export function FilterSelectDropdown({
         className={`${
           compact
             ? "inline-flex items-center justify-between gap-1.5"
-            : "w-full h-9 rounded-2xl px-3 flex items-center justify-between gap-1.5"
+            : "w-full h-8 rounded-xl px-2.5 flex items-center justify-between gap-1.5"
         } border text-xs font-semibold cursor-pointer transition focus:outline-none focus:ring-2 focus:ring-blue-200 shadow-2xs ${buttonClassName}`}
       >
         <span className="inline-flex items-center gap-1.5 min-w-0">

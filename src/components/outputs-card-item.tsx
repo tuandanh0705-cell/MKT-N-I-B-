@@ -56,7 +56,7 @@ function CardThumbnail({
     <button
       type="button"
       onClick={onClick}
-      className="group relative h-24 w-28 sm:w-32 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shrink-0 cursor-pointer hover:border-amber-400 transition"
+      className="group relative h-20 w-24 sm:w-28 rounded-xl border border-slate-200 bg-slate-100 overflow-hidden shrink-0 cursor-pointer hover:border-amber-400 transition"
       title={`Xem to: ${label}`}
     >
       {failed ? (
@@ -143,9 +143,9 @@ export function OutputsCardItem({
         isSelected
           ? "border-blue-500 ring-2 ring-blue-200 bg-blue-50/15"
           : `${catMeta.accentBorder} bg-white`
-      } p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3.5 transition`}
+      } p-3.5 shadow-sm flex flex-col justify-between gap-2.5 transition`}
     >
-      <div className="space-y-3">
+      <div className="space-y-2">
         {/* Top Row: Selection Checkbox (Leader), Member, Project, Saved AI Score, Status */}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 text-xs">
@@ -248,7 +248,7 @@ export function OutputsCardItem({
 
         {/* Content Output Block */}
         {(a.hasCaption || a.category === "CONTENT") && (
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase text-sky-800">
                 <FileText className="w-3.5 h-3.5" />
@@ -278,8 +278,8 @@ export function OutputsCardItem({
             {a.hasCaption ? (
               <div>
                 <div
-                  className={`text-xs sm:text-[13px] text-slate-800 whitespace-pre-wrap leading-relaxed ${
-                    isExpanded ? "" : "line-clamp-4"
+                  className={`text-xs text-slate-800 whitespace-pre-wrap leading-relaxed ${
+                    isExpanded ? "" : "line-clamp-3"
                   }`}
                 >
                   {captionText}
@@ -310,7 +310,7 @@ export function OutputsCardItem({
           a.deliverableAssets.length > 0 ||
           a.mediaBriefItems.length > 0 ||
           Boolean(t.productLink)) && (
-          <div className="rounded-xl border border-amber-200/70 bg-amber-50/30 p-3 space-y-2.5">
+          <div className="rounded-xl border border-amber-200/70 bg-amber-50/30 p-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1 text-[11px] font-extrabold uppercase text-amber-900">
                 {a.category === "VIDEO" ? (
@@ -504,35 +504,35 @@ export function OutputsCardItem({
       </div>
 
       {/* Footer Action Bar */}
-      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={onInspect}
-            className="rounded-xl clay-btn-ocean px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl clay-btn-ocean px-2.5 py-1 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <Sparkles className="w-3 h-3" />
             Check Output
           </button>
           <button
             type="button"
             disabled={aiChecking}
             onClick={onRunAiCheck}
-            className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-indigo-800 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-60 text-indigo-800 px-2.5 py-1 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
           >
-            <Wand2 className={`w-3.5 h-3.5 ${aiChecking ? "animate-spin" : ""}`} />
+            <Wand2 className={`w-3 h-3 ${aiChecking ? "animate-spin" : ""}`} />
             {aiChecking
-              ? "Gemini đang soi..."
+              ? "Đang soi..."
               : savedAiResult
-                ? `AI Check lại (${savedAiResult.result.score}đ)`
+                ? `AI (${savedAiResult.result.score}đ)`
                 : "AI Check"}
           </button>
           <button
             type="button"
             onClick={onOpenDrawer}
-            className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 px-2.5 py-1 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
           >
-            <Eye className="w-3.5 h-3.5" />
+            <Eye className="w-3 h-3" />
             Mở Task
           </button>
         </div>
@@ -543,9 +543,9 @@ export function OutputsCardItem({
               type="button"
               disabled={quickApproving}
               onClick={onQuickApprove}
-              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-2.5 py-1 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3 h-3" />
               {quickApproving
                 ? "Đang duyệt..."
                 : t.status === "BRIEF_REVIEW"
@@ -561,9 +561,9 @@ export function OutputsCardItem({
               type="button"
               disabled={quickApproving}
               onClick={onQuickRound1Escalate}
-              className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-2.5 py-1 text-[11.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
             >
-              <CheckCircle2 className="w-3.5 h-3.5" />
+              <CheckCircle2 className="w-3 h-3" />
               {quickApproving
                 ? "Đang gửi..."
                 : t.parentTask

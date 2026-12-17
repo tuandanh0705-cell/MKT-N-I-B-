@@ -22,6 +22,7 @@ import {
   GraduationCap,
   CalendarClock,
   Camera,
+  ChevronDown,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -103,6 +104,9 @@ export function AppShell({
   }
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [adminGroupOverride, setAdminGroupOverride] = useState<boolean | null>(
+    null
+  );
   const [bellOpen, setBellOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     initialNotifications
@@ -384,9 +388,19 @@ export function AppShell({
     user.departmentScope
   );
 
+  const isAdminRouteActive = [
+    "/knowledge",
+    "/resources",
+    "/schedule",
+    "/budgets",
+    "/team",
+  ].some((p) => pathname === p || pathname.startsWith(p + "/"));
+  const isAdminGroupOpen = adminGroupOverride ?? isAdminRouteActive;
+
   const navGroups = [
     {
       label: "Hằng ngày",
+      collapsible: false,
       items: [
         ...(user.role === "LEADER"
           ? [
@@ -416,7 +430,7 @@ export function AppShell({
           : []),
         {
           href: "/chat",
-          label: "Chat Băng Mũ Rơm",
+          label: "Chat Team",
           icon: MessageCircle,
           badge: chatUnread,
         },
@@ -424,21 +438,22 @@ export function AppShell({
     },
     {
       label: "Kiểm tra & Báo cáo",
+      collapsible: false,
       items: [
         {
           href: "/outputs",
           label:
             user.role === "LEADER"
-              ? "Kiểm Tra & Duyệt Output"
+              ? "Duyệt Output"
               : isMediaProduction
                 ? "Output Của Tôi"
-                : "Kiểm Tra & Output",
+                : "Kiểm Tra Output",
           icon: FolderCheck,
           badge: livePendingReviews,
         },
         {
           href: "/reports",
-          label: isMediaProduction ? "Báo Cáo Công Việc" : "Báo Cáo & Dữ Liệu",
+          label: isMediaProduction ? "Báo Cáo Việc" : "Báo Cáo",
           icon: ScrollText,
           badge: 0,
           matchPrefixes: ["/reports", "/fanpage-reports"],
@@ -446,7 +461,8 @@ export function AppShell({
       ],
     },
     {
-      label: "Hậu cần / Quản trị",
+      label: "Quản trị & Tiện ích",
+      collapsible: true,
       items: [
         {
           href: "/knowledge",
@@ -456,19 +472,19 @@ export function AppShell({
         },
         {
           href: "/resources",
-          label: "Tài Nguyên & Thiết Bị",
+          label: "Tài Nguyên",
           icon: FolderOpen,
           badge: 0,
         },
         {
           href: "/schedule",
-          label: "Lịch Hoạt Động Băng",
+          label: "Lịch Team",
           icon: CalendarClock,
           badge: 0,
         },
         {
           href: "/budgets",
-          label: "Kho Báu Ngân Sách",
+          label: "Ngân Sách",
           icon: Coins,
           badge: 0,
         },
@@ -476,7 +492,7 @@ export function AppShell({
           ? [
               {
                 href: "/team",
-                label: "Băng & Ốc Sên Tin",
+                label: "Quản Trị Team",
                 icon: Users,
                 badge: 0,
               },
@@ -534,15 +550,15 @@ export function AppShell({
   }
 
   const sidebarContent = (
-    <div className="flex flex-col h-full clay-sidebar rounded-[28px] text-white overflow-hidden">
+    <div className="flex flex-col h-full clay-sidebar rounded-[24px] text-white overflow-hidden">
       {/* Header thương hiệu + Nút đóng trên mobile */}
-      <div className="px-4 pt-3.5 pb-2 flex items-center justify-between gap-2">
+      <div className="px-3 pt-3 pb-1.5 flex items-center justify-between gap-2">
         <Link
           href={user.role === "LEADER" ? "/leader" : "/my-work"}
           onClick={() => setMobileMenuOpen(false)}
           className="inline-flex items-center gap-2 rounded-full bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1 transition"
         >
-          <StrawHatLogo className="w-6 h-6 shrink-0" />
+          <StrawHatLogo className="w-5 h-5 shrink-0" />
           <span className="text-[11px] font-extrabold tracking-tight text-white">
             Băng Mũ Rơm • Sunny
           </span>
@@ -557,8 +573,8 @@ export function AppShell({
         </button>
       </div>
 
-      {/* Huy chương Nhân vật 3D cá nhân ở đỉnh Sidebar (gọn 2 dòng để danh sách Dự án luôn dễ thấy) */}
-      <div className="px-3.5 pb-2.5">
+      {/* Huy chương Nhân vật 3D cá nhân ở đỉnh Sidebar */}
+      <div className="px-3 pb-2">
         <button
           type="button"
           data-testid="sidebar-account-btn"
@@ -567,18 +583,18 @@ export function AppShell({
             setAccountModalTab("PROFILE");
           }}
           title={`${pirateRank.rank} — Nhấn để chỉnh tài khoản, nhân vật 3D & mật khẩu`}
-          className="w-full rounded-[20px] bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-2 flex items-center gap-2.5 text-left transition cursor-pointer shadow-[inset_0_1px_2px_rgba(255,255,255,0.28)]"
+          className="w-full rounded-[16px] bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-1.5 flex items-center gap-2 text-left transition cursor-pointer shadow-[inset_0_1px_2px_rgba(255,255,255,0.28)]"
         >
-          <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-[#FFFDF7] via-[#EBF5FF] to-[#FFEFC7] p-0.5 shrink-0 shadow-[0_6px_14px_-4px_rgba(15,42,118,0.35),inset_0_2px_3px_rgba(255,255,255,1)] flex items-center justify-center overflow-visible">
+          <div className="relative w-9 h-9 rounded-xl bg-gradient-to-br from-[#FFFDF7] via-[#EBF5FF] to-[#FFEFC7] p-0.5 shrink-0 shadow-[0_6px_14px_-4px_rgba(15,42,118,0.35),inset_0_2px_3px_rgba(255,255,255,1)] flex items-center justify-center overflow-visible">
             <Pirate3DCharacterCutout
               name={liveUser.name}
               scope={liveUser.departmentScope}
               pirateCharacter={liveUser.pirateCharacter}
-              className="w-10 h-10 -mt-0.5 animate-pirate-bob"
+              className="w-9 h-9 -mt-0.5 animate-pirate-bob"
             />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="font-display text-[13px] font-black text-white truncate leading-snug">
+            <div className="font-display text-[12.5px] font-black text-white truncate leading-snug">
               {liveUser.name} {liveUser.preferredIcon || "👋"}
             </div>
             {(() => {
@@ -586,13 +602,13 @@ export function AppShell({
               const meta = ACCESS_TIER_META[tier];
               const label =
                 tier === "TIER_2_PROJECT_LEAD"
-                  ? `${meta.emoji} Cấp 2 • Phụ trách ${liveUser.leadProjectIds.length} dự án`
+                  ? `${meta.emoji} Cấp 2 • ${liveUser.leadProjectIds.length} dự án`
                   : `${meta.emoji} ${meta.badgeLabel}`;
               return (
                 <div className="mt-0.5">
                   <span
                     data-testid="sidebar-tier-badge"
-                    className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold leading-none ${meta.sidebarPillClass}`}
+                    className={`inline-flex items-center rounded-full px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none ${meta.sidebarPillClass}`}
                   >
                     {label}
                   </span>
@@ -603,69 +619,96 @@ export function AppShell({
         </button>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 pb-3 space-y-4 no-scrollbar">
-        <nav className="space-y-3.5">
-          {navGroups.map((group) => (
-            <div key={group.label} className="space-y-1">
-              <div className="px-3 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-100/75">
-                {group.label}
-              </div>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const baseHref = item.href.split("?")[0];
-                const prefixes =
-                  "matchPrefixes" in item && Array.isArray(item.matchPrefixes)
-                    ? item.matchPrefixes
-                    : [baseHref];
-                const active = prefixes.some(
-                  (p) => pathname === p || pathname.startsWith(p + "/")
-                );
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center justify-between rounded-2xl px-3 py-2 text-[13px] transition-all duration-150 ${
-                      active
-                        ? "clay-nav-active font-extrabold"
-                        : "text-white/90 font-semibold hover:bg-white/15 hover:text-white"
-                    }`}
+      <div className="flex-1 overflow-y-auto px-2.5 pb-2 space-y-2.5 no-scrollbar">
+        <nav className="space-y-2.5">
+          {navGroups.map((group) => {
+            const isOpen = group.collapsible ? isAdminGroupOpen : true;
+            return (
+              <div key={group.label} className="space-y-0.5">
+                {group.collapsible ? (
+                  <button
+                    type="button"
+                    data-testid="sidebar-admin-group-toggle"
+                    onClick={() => setAdminGroupOverride(!isAdminGroupOpen)}
+                    aria-expanded={isOpen}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-blue-100/85 hover:bg-white/10 hover:text-white transition cursor-pointer"
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          active ? "text-blue-600" : "text-blue-100/90"
+                    <span className="truncate">{group.label}</span>
+                    <span className="inline-flex items-center gap-1 shrink-0">
+                      <span className="rounded-full bg-white/15 px-1.5 py-0.5 text-[9.5px] font-bold leading-none text-blue-50">
+                        {group.items.length}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform duration-150 ${
+                          isOpen ? "rotate-180" : ""
                         }`}
                       />
-                      <span className="truncate">{item.label}</span>
                     </span>
-                    {item.badge > 0 && (
-                      <span
-                        className={`rounded-full text-[10.5px] font-black px-2 py-0.5 shrink-0 ${
+                  </button>
+                ) : (
+                  <div className="px-2.5 pb-0.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-100/75">
+                    {group.label}
+                  </div>
+                )}
+
+                {isOpen &&
+                  group.items.map((item) => {
+                    const Icon = item.icon;
+                    const baseHref = item.href.split("?")[0];
+                    const prefixes =
+                      "matchPrefixes" in item && Array.isArray(item.matchPrefixes)
+                        ? item.matchPrefixes
+                        : [baseHref];
+                    const active = prefixes.some(
+                      (p) => pathname === p || pathname.startsWith(p + "/")
+                    );
+                    return (
+                      <Link
+                        key={item.href}
+                        href={item.href}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className={`flex items-center justify-between rounded-xl px-2.5 py-1.5 text-[12.5px] transition-all duration-150 ${
                           active
-                            ? "bg-rose-500 text-white shadow-xs"
-                            : "bg-amber-300 text-slate-950 shadow-xs"
+                            ? "clay-nav-active font-extrabold"
+                            : "text-white/90 font-semibold hover:bg-white/15 hover:text-white"
                         }`}
                       >
-                        {item.badge}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </div>
-          ))}
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon
+                            className={`w-4 h-4 shrink-0 ${
+                              active ? "text-blue-600" : "text-blue-100/90"
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge > 0 && (
+                          <span
+                            className={`rounded-full text-[10px] font-black px-1.5 py-0.5 leading-none shrink-0 ${
+                              active
+                                ? "bg-rose-500 text-white shadow-xs"
+                                : "bg-amber-300 text-slate-950 shadow-xs"
+                            }`}
+                          >
+                            {item.badge}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
+              </div>
+            );
+          })}
         </nav>
 
         {!isMediaProduction && (
-          <div>
-            <div className="px-2.5 mb-1.5 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-wider text-blue-100/80">
-                <LogPose3DIcon className="w-4 h-4 shrink-0" />
+          <div className="pt-0.5 border-t border-white/15">
+            <div className="px-2 mt-1.5 mb-1 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-blue-100/85">
+                <LogPose3DIcon className="w-3.5 h-3.5 shrink-0" />
                 {user.role === "LEADER" ? "Toàn bộ Hải Đồ" : "Hải Đồ Của Bạn"}
               </span>
               <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-blue-100/75">
+                <span className="text-[10.5px] font-bold text-blue-100/75">
                   {liveProjects.length}
                 </span>
                 {user.role === "LEADER" && (
@@ -686,9 +729,9 @@ export function AppShell({
               </div>
             </div>
 
-            <div className="space-y-1">
+            <div className="space-y-0.5">
               {liveProjects.length === 0 ? (
-                <div className="px-3 py-2 text-xs text-blue-100/70">
+                <div className="px-2.5 py-1.5 text-xs text-blue-100/70">
                   Chưa tham gia đảo nào
                 </div>
               ) : (
@@ -702,16 +745,17 @@ export function AppShell({
                     <Link
                       key={p.id}
                       href={href}
+                      title={p.name}
                       onClick={() => setMobileMenuOpen(false)}
-                      className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-[13px] transition-all duration-150 ${
+                      className={`flex items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-[12.5px] transition-all duration-150 ${
                         active
                           ? "clay-nav-active font-extrabold"
                           : "text-white/90 font-semibold hover:bg-white/15 hover:text-white"
                       }`}
                     >
-                      <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="flex items-center gap-2 min-w-0">
                         <span
-                          className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                          className={`w-2 h-2 rounded-full shrink-0 ${
                             active ? "ring-2 ring-blue-200" : "ring-2 ring-white/40"
                           }`}
                           style={{ backgroundColor: p.color }}
@@ -721,7 +765,7 @@ export function AppShell({
                       {isLeadHere && (
                         <span
                           title="Bạn là Cấp 2 — Người phụ trách dự án này"
-                          className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black shrink-0 ${
+                          className={`rounded-full px-1.5 py-0.5 text-[9px] font-black shrink-0 ${
                             active
                               ? "bg-blue-100 text-blue-800"
                               : "bg-white/20 text-white"
@@ -740,8 +784,8 @@ export function AppShell({
       </div>
 
       {/* Thẻ Tiện Ích Đáy Sidebar (gọn: Thùng rác & Rời tàu) */}
-      <div className="p-3 pt-2">
-        <div className="rounded-[20px] bg-white/15 border border-white/25 p-2 flex items-center gap-1.5 shadow-[inset_0_1px_2px_rgba(255,255,255,0.22)]">
+      <div className="p-2.5 pt-1.5">
+        <div className="rounded-[16px] bg-white/15 border border-white/25 p-1.5 flex items-center gap-1.5 shadow-[inset_0_1px_2px_rgba(255,255,255,0.22)]">
           <button
             type="button"
             onClick={() => {
@@ -750,7 +794,7 @@ export function AppShell({
             }}
             title="Thùng rác & Khôi phục"
             aria-label="Thùng rác & Khôi phục"
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white px-2.5 py-2 text-xs font-bold transition cursor-pointer"
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white px-2 py-1.5 text-[11.5px] font-bold transition cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5 text-amber-200" />
             <span>Thùng rác</span>
@@ -760,7 +804,7 @@ export function AppShell({
             onClick={handleLogout}
             title="Rời tàu (Đăng xuất)"
             aria-label="Đăng xuất"
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-rose-500 text-white px-2.5 py-2 text-xs font-bold transition cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/15 hover:bg-rose-500 text-white px-2 py-1.5 text-[11.5px] font-bold transition cursor-pointer shrink-0"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Rời tàu</span>
@@ -772,7 +816,7 @@ export function AppShell({
 
   return (
     <div className="min-h-screen flex">
-      <aside className="hidden md:block w-[272px] shrink-0 sticky top-0 h-screen p-3 pr-1.5 print:hidden">
+      <aside className="hidden md:block w-[244px] shrink-0 sticky top-0 h-screen p-2.5 pr-1 print:hidden">
         {sidebarContent}
       </aside>
 
@@ -782,59 +826,59 @@ export function AppShell({
             className="fixed inset-0 bg-slate-900/45 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[85vw] h-full z-10">
+          <div className="relative w-64 max-w-[85vw] h-full z-10">
             {sidebarContent}
           </div>
         </div>
       )}
 
-      <div className="flex-1 min-w-0 flex flex-col md:my-3 md:mr-3 md:ml-1.5 md:rounded-[28px] clay-shell pb-24 md:pb-6">
-        <header className="sticky top-0 z-30 bg-gradient-to-r from-[#EEF6FF]/85 via-[#FFFDF9]/92 to-[#FFF8E8]/80 backdrop-blur-md md:rounded-t-[28px] pt-safe print:hidden">
-          <div className="px-3.5 sm:px-6 h-[60px] flex items-center justify-between gap-2 sm:gap-3">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div className="flex-1 min-w-0 flex flex-col md:my-2.5 md:mr-2.5 md:ml-1 md:rounded-[24px] clay-shell pb-24 md:pb-5">
+        <header className="sticky top-0 z-30 bg-gradient-to-r from-[#EEF6FF]/85 via-[#FFFDF9]/92 to-[#FFF8E8]/80 backdrop-blur-md md:rounded-t-[24px] pt-safe print:hidden">
+          <div className="px-3.5 sm:px-5 h-[50px] flex items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Mở menu điều hướng"
-                className="md:hidden p-2 -ml-1 rounded-2xl clay-pill text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
+                className="md:hidden p-1.5 -ml-1 rounded-xl clay-pill text-blue-700 hover:bg-blue-50 shrink-0 cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
               </button>
-              <span className="font-display text-base sm:text-lg font-black text-slate-900 truncate tracking-tight">
+              <span className="font-display text-[15px] sm:text-base font-black text-slate-900 truncate tracking-tight">
                 {activePageTitle}
               </span>
             </div>
 
-            <div className="flex items-center gap-2 relative shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 relative shrink-0">
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full clay-pill hover:bg-blue-50/70 px-3 sm:px-4 py-2 text-xs font-bold text-slate-600 cursor-pointer transition hover:-translate-y-0.5"
+                className="inline-flex items-center gap-1.5 rounded-full clay-pill hover:bg-blue-50/70 px-3 py-1.5 text-xs font-bold text-slate-600 cursor-pointer transition hover:-translate-y-0.5"
                 title="Tìm nhanh toàn hệ thống (Ctrl + K)"
                 aria-label="Tìm nhanh toàn hệ thống"
               >
-                <Search className="w-4 h-4 text-blue-500" />
+                <Search className="w-3.5 h-3.5 text-blue-500" />
                 <span className="hidden sm:inline text-slate-500">
-                  Tìm dự án, task, kịch bản...
+                  Tìm nhanh...
                 </span>
-                <kbd className="hidden lg:inline-block rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-mono text-slate-400">
+                <kbd className="hidden lg:inline-block rounded-full border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-mono text-slate-400 leading-none">
                   Ctrl K
                 </kbd>
               </button>
               <button
                 type="button"
                 onClick={() => setBellOpen((prev) => !prev)}
-                className="relative px-2.5 sm:px-3.5 py-1.5 rounded-full clay-pill hover:bg-amber-50/70 transition hover:-translate-y-0.5 cursor-pointer inline-flex items-center gap-1.5"
+                className="relative px-2.5 py-1 rounded-full clay-pill hover:bg-amber-50/70 transition hover:-translate-y-0.5 cursor-pointer inline-flex items-center gap-1.5"
                 aria-label="Ốc sên truyền tin"
                 aria-expanded={bellOpen}
                 title="Den Den Mushi — Thông báo"
               >
-                <DenDenMushiIcon className="w-6 h-6" />
+                <DenDenMushiIcon className="w-5 h-5" />
                 <span className="hidden sm:inline text-xs font-extrabold text-slate-700">
                   Tin Bão
                 </span>
                 {unreadCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[21px] h-[21px] rounded-full bg-gradient-to-b from-rose-400 to-rose-600 text-white text-[10px] font-black flex items-center justify-center px-1 border-2 border-white shadow-sm">
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full bg-gradient-to-b from-rose-400 to-rose-600 text-white text-[9.5px] font-black flex items-center justify-center px-1 border-2 border-white shadow-sm">
                     {unreadCount}
                   </span>
                 )}
@@ -843,7 +887,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-3.5 sm:p-6 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-3 sm:p-4 max-w-[1440px] w-full mx-auto">
           {children}
         </main>
       </div>
