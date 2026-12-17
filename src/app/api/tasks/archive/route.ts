@@ -5,6 +5,7 @@ import { recordActivity } from "@/lib/activity";
 import {
   buildTaskVisibilityWhere,
   canAccessProject,
+  canManageProject,
 } from "@/lib/permissions";
 import { TASK_CARD_INCLUDE, sanitizeTasksAssets } from "@/lib/task-queries";
 
@@ -64,10 +65,13 @@ export async function POST(request: Request) {
           { status: 400 }
         );
       }
-      const allowed = await canAccessProject(user, projectId);
+      const allowed = await canManageProject(user, projectId);
       if (!allowed) {
         return NextResponse.json(
-          { error: "Bạn không có quyền thao tác kho lưu trữ của dự án này." },
+          {
+            error:
+              "Chỉ Leader / Admin hoặc Người phụ trách dự án mới được khôi phục hàng loạt Kho lưu trữ.",
+          },
           { status: 403 }
         );
       }

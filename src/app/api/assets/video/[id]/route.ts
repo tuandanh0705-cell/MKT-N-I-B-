@@ -63,10 +63,12 @@ export async function GET(
   let allowed = false;
   if (video.uploaderId === user.id) {
     allowed = true;
-  } else if (video.taskId) {
-    allowed = await canReadTaskAsset(user, video.taskId);
+  } else {
+    if (video.taskId) {
+      allowed = await canReadTaskAsset(user, video.taskId);
+    }
     if (!allowed) {
-      // Hỗ trợ trường hợp bài viết chứa video đã được chuyển tiếp / nhân bản sang bài khác
+      // Hỗ trợ trường hợp bài viết chứa video đã được chuyển tiếp / nhân bản hoặc taskId null
       const referencingLinks = await prisma.assetLink.findMany({
         where: { url: buildUploadedVideoAssetPath(video.id) },
         select: { taskId: true },

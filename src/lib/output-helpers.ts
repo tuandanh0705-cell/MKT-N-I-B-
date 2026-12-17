@@ -166,6 +166,11 @@ export interface AnalyzedTaskOutput {
   briefRefAssets: AssetLinkItem[];
   deliverableAssets: AssetLinkItem[];
   imagePreviews: Array<{ asset: AssetLinkItem; previewUrl: string }>;
+  mediaPreviews: Array<{
+    asset: AssetLinkItem;
+    previewUrl: string;
+    mediaType: "IMAGE" | "VIDEO";
+  }>;
   mediaBriefItems: MediaBriefItem[];
   hasSubmittedOutput: boolean;
   unitLabel: string;
@@ -342,11 +347,23 @@ export function analyzeTaskOutputs(task: TaskItem): AnalyzedTaskOutput {
 
   const seenPreviewUrls = new Set<string>();
   const imagePreviews: Array<{ asset: AssetLinkItem; previewUrl: string }> = [];
+  const mediaPreviews: Array<{
+    asset: AssetLinkItem;
+    previewUrl: string;
+    mediaType: "IMAGE" | "VIDEO";
+  }> = [];
   for (const asset of deliverableAssets) {
-    const previewUrl = extractAssetPreviewImageUrl(asset.url);
-    if (previewUrl && !seenPreviewUrls.has(previewUrl)) {
-      seenPreviewUrls.add(previewUrl);
-      imagePreviews.push({ asset, previewUrl });
+    const media = extractAssetPreviewMedia(asset.url);
+    if (media && !seenPreviewUrls.has(media.url)) {
+      seenPreviewUrls.add(media.url);
+      mediaPreviews.push({
+        asset,
+        previewUrl: media.url,
+        mediaType: media.mediaType,
+      });
+      if (media.mediaType === "IMAGE") {
+        imagePreviews.push({ asset, previewUrl: media.url });
+      }
     }
   }
 
@@ -388,6 +405,7 @@ export function analyzeTaskOutputs(task: TaskItem): AnalyzedTaskOutput {
     briefRefAssets,
     deliverableAssets,
     imagePreviews,
+    mediaPreviews,
     mediaBriefItems,
     hasSubmittedOutput,
     unitLabel,

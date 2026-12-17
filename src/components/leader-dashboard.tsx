@@ -21,7 +21,10 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/toast-provider";
 import { parseSavedAiQcResult } from "@/lib/gemini-shared";
-import { isInlineUploadedMedia } from "@/lib/inline-media";
+import {
+  isInlineUploadedMedia,
+  isUploadedVideoAssetPath,
+} from "@/lib/inline-media";
 import type { LeaderLearningOverview } from "@/lib/knowledge-data";
 import { TaskCard } from "@/components/task-card";
 import { TaskStatusBadge } from "@/components/status-badge";
@@ -125,29 +128,67 @@ export function LeaderDashboard({
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [showCrewPanel, setShowCrewPanel] = useState(false);
   const [showShipDeck, setShowShipDeck] = useState(false);
+  const [showAllPendingOrders, setShowAllPendingOrders] = useState(false);
   const listSectionRef = useRef<HTMLDivElement>(null);
 
-  const waitingReviewCount = tasks.filter(
-    (t) => t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW"
-  ).length;
-  const overdueTasks = tasks.filter((t) => isTaskOverdue(t));
-  const outsideDeptCount = tasks.filter((t) => Boolean(t.isOutsideDepartment)).length;
-  const pendingExternalOrders = useMemo(
-    () =>
-      tasks
-        .filter(
-          (t) =>
-            Boolean(t.isOutsideDepartment) &&
-            t.status !== "DONE" &&
-            t.status !== "PUBLISHED" &&
-            (t.status === "BRIEF_REVIEW" || getTaskAssignees(t).length === 0)
-        )
-        .sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-        ),
-    [tasks]
-  );
+  const {
+    openCount,
+    waitingReviewCount,
+    overdueTasks,
+    outsideDeptCount,
+    doneCount,
+    pendingExternalOrders,
+  } = useMemo(() => {
+    let open = 0;
+    let waitingReview = 0;
+    let outsideDept = 0;
+    let done = 0;
+    const overdue: TaskItem[] = [];
+    const pendingExternal: TaskItem[] = [];
+
+    for (const t of tasks) {
+      if (t.status !== "DONE" && t.status !== "PUBLISHED") {
+        open += 1;
+      }
+      if (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW") {
+        waitingReview += 1;
+      }
+      if (isTaskOverdue(t)) {
+        overdue.push(t);
+      }
+      if (t.isOutsideDepartment) {
+        outsideDept += 1;
+        if (
+          t.status !== "DONE" &&
+          t.status !== "PUBLISHED" &&
+          (t.status === "BRIEF_REVIEW" || getTaskAssignees(t).length === 0)
+        ) {
+          pendingExternal.push(t);
+        }
+      }
+      if (
+        t.status === "APPROVED_FINAL" ||
+        t.status === "PUBLISHED" ||
+        t.status === "DONE"
+      ) {
+        done += 1;
+      }
+    }
+
+    pendingExternal.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+
+    return {
+      openCount: open,
+      waitingReviewCount: waitingReview,
+      overdueTasks: overdue,
+      outsideDeptCount: outsideDept,
+      doneCount: done,
+      pendingExternalOrders: pendingExternal,
+    };
+  }, [tasks]);
+
   const checkingOrder = useMemo(
     () =>
       checkingOrderId
@@ -155,13 +196,10 @@ export function LeaderDashboard({
         : null,
     [checkingOrderId, tasks]
   );
-  const atRiskCheckins = todayCheckins.filter((c) => c.status === "AT_RISK");
-  const doneCount = tasks.filter(
-    (t) =>
-      t.status === "APPROVED_FINAL" ||
-      t.status === "PUBLISHED" ||
-      t.status === "DONE"
-  ).length;
+  const atRiskCheckins = useMemo(
+    () => todayCheckins.filter((c) => c.status === "AT_RISK"),
+    [todayCheckins]
+  );
 
   const selectedAssigneeName =
     users.find((u) => u.id === selectedAssigneeId)?.name || null;
@@ -360,35 +398,34 @@ export function LeaderDashboard({
 
   return (
     <div className="space-y-5">
-      {/* Hero Banner Boong Thuyền Trưởng — Phong cách Sunny Clay 3D */}
-      <div className="clay-hero rounded-[28px] px-4 py-4 sm:px-6 sm:py-5 relative overflow-visible">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
-            <div className="relative w-20 h-20 sm:w-24 sm:h-24 shrink-0 flex items-center justify-center rounded-[24px] bg-white/70 border border-white shadow-[0_10px_20px_-8px_rgba(37,99,235,0.22),inset_0_2px_4px_rgba(255,255,255,1)]">
+      {/* Hero Banner Boong Thuyền Trưởng — Gọn gàng để bảng Nhiệm vụ lên ngay trên màn hình */}
+      <div className="clay-hero rounded-[26px] px-4 py-3.5 sm:px-5 sm:py-4 relative overflow-visible">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="relative w-14 h-14 sm:w-16 sm:h-16 shrink-0 flex items-center justify-center rounded-[20px] bg-white/75 border border-white shadow-[0_8px_18px_-8px_rgba(37,99,235,0.22),inset_0_2px_4px_rgba(255,255,255,1)]">
               <Pirate3DCharacterCutout
                 name={leaderUser?.name || "Hương"}
                 scope="LEADER"
                 pirateCharacter={leaderUser?.pirateCharacter}
-                className="w-[88px] h-[88px] sm:w-[104px] sm:h-[104px] -mt-3 animate-pirate-bob"
+                className="w-[62px] h-[62px] sm:w-[72px] sm:h-[72px] -mt-2 animate-pirate-bob"
               />
             </div>
-            <div className="min-w-0 space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 rounded-full bg-white/80 border border-white px-2.5 py-0.5 text-[11px] font-extrabold text-blue-700 shadow-2xs">
-                <span>☀️ {todayDate}</span>
-                <span>•</span>
-                <span>
-                  {todayCheckins.length}/
-                  {users.filter((u) => u.role === "MEMBER").length} đã check-in
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-display text-lg sm:text-xl font-black text-slate-900 leading-tight">
+                  {leaderIcon ? `${leaderIcon} ` : ""}
+                  {tone.leaderDeckTitle}
+                </h1>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/80 border border-white px-2.5 py-0.5 text-[11px] font-extrabold text-blue-700 shadow-2xs">
+                  <span>☀️ {todayDate}</span>
+                  <span>•</span>
+                  <span>
+                    {todayCheckins.length}/
+                    {users.filter((u) => u.role === "MEMBER").length} đã check-in
+                  </span>
                 </span>
               </div>
-              <h1 className="font-display text-xl sm:text-2xl font-black text-slate-900 leading-tight">
-                {leaderIcon ? `${leaderIcon} ` : ""}
-                {tone.leaderDeckTitle}
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-600 font-medium">
-                Tổng quan tiến độ Hải đồ, duyệt Output &amp; điều phối Băng Mũ Rơm hôm nay.
-              </p>
-              <div className="pt-1 flex flex-wrap items-center gap-2">
+              <div className="pt-0.5 flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   data-testid="leader-create-task-btn"
@@ -396,7 +433,7 @@ export function LeaderDashboard({
                     setCreateOrderMode("TASK");
                     setCreateOpen(true);
                   }}
-                  className="clay-btn-primary rounded-2xl px-4 py-2 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="clay-btn-primary rounded-2xl px-3.5 py-1.5 text-xs sm:text-[13px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   {tone.assignBtnLabel.replace(/^\+\s*/, "")}
@@ -408,14 +445,14 @@ export function LeaderDashboard({
                     setCreateOrderMode("ADHOC");
                     setCreateOpen(true);
                   }}
-                  className="clay-kpi-sun rounded-2xl px-3.5 py-2 text-xs font-extrabold text-amber-950 hover:brightness-98 inline-flex items-center gap-1.5 transition hover:-translate-y-0.5 cursor-pointer"
+                  className="clay-kpi-sun rounded-2xl px-3 py-1.5 text-xs font-extrabold text-amber-950 hover:brightness-98 inline-flex items-center gap-1.5 transition hover:-translate-y-0.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-600" />
                   Việc ngoài / Sự kiện
                 </button>
                 <Link
                   href="/outputs?readiness=NEEDS_REVIEW"
-                  className="clay-pill rounded-2xl px-3.5 py-2 text-xs font-extrabold text-blue-800 hover:bg-blue-50/70 inline-flex items-center gap-1.5 transition hover:-translate-y-0.5"
+                  className="clay-pill rounded-2xl px-3 py-1.5 text-xs font-extrabold text-blue-800 hover:bg-blue-50/70 inline-flex items-center gap-1.5 transition hover:-translate-y-0.5"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                   Duyệt QC ({waitingReviewCount})
@@ -424,8 +461,8 @@ export function LeaderDashboard({
             </div>
           </div>
 
-          <div className="hidden lg:flex items-center justify-center shrink-0 pr-2">
-            <SunnyShipIllustration className="w-28 h-28 animate-float-slow" />
+          <div className="hidden lg:flex items-center justify-center shrink-0 pr-1">
+            <SunnyShipIllustration className="w-20 h-20 animate-float-slow" />
           </div>
         </div>
       </div>
@@ -490,7 +527,7 @@ export function LeaderDashboard({
               <LayoutGrid className="w-4 h-4" />
             </span>
             <span className="font-display text-2xl font-black text-slate-900 leading-none">
-              {tasks.filter((t) => t.status !== "DONE" && t.status !== "PUBLISHED").length}
+              {openCount}
             </span>
           </div>
           <div className="mt-2.5 text-xs font-extrabold text-blue-950">
@@ -646,88 +683,87 @@ export function LeaderDashboard({
           </div>
 
           <div className="space-y-2">
-            {pendingExternalOrders.slice(0, 6).map((ord) => {
-              const picIds = getTaskAssigneeIds(ord);
-              return (
-                <div
-                  key={ord.id}
-                  className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
-                >
-                  <div className="min-w-0 space-y-1 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[11px] font-black rounded bg-slate-900 text-amber-300 px-2 py-0.5">
-                        {ord.code}
+            {(showAllPendingOrders
+              ? pendingExternalOrders.slice(0, 12)
+              : pendingExternalOrders.slice(0, 3)
+            ).map((ord) => (
+              <div
+                key={ord.id}
+                className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs"
+              >
+                <div className="min-w-0 space-y-1 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] font-black rounded bg-slate-900 text-amber-300 px-2 py-0.5">
+                      {ord.code}
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900">
+                      <Building2 className="w-3 h-3" />
+                      {ord.externalDepartment || "Ngoài team"}
+                    </span>
+                    {ord.externalSenderName && (
+                      <span className="inline-flex items-center gap-1 rounded bg-white border border-orange-200 px-1.5 py-0.5 text-[11px] font-semibold text-orange-900">
+                        <User className="w-3 h-3" />
+                        {ord.externalSenderName}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded bg-amber-100 border border-amber-300 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900">
-                        <Building2 className="w-3 h-3" />
-                        {ord.externalDepartment || "Ngoài team"}
+                    )}
+                    {ord.isRushOrder && (
+                      <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 border border-rose-200 px-1.5 py-0.5 text-[10.5px] font-extrabold text-rose-700">
+                        <AlertTriangle className="w-3 h-3" />
+                        Gấp &lt; 7 ngày
                       </span>
-                      {ord.externalSenderName && (
-                        <span className="inline-flex items-center gap-1 rounded bg-white border border-orange-200 px-1.5 py-0.5 text-[11px] font-semibold text-orange-900">
-                          <User className="w-3 h-3" />
-                          {ord.externalSenderName}
-                        </span>
-                      )}
-                      {ord.isRushOrder && (
-                        <span className="inline-flex items-center gap-0.5 rounded bg-rose-100 border border-rose-200 px-1.5 py-0.5 text-[10.5px] font-extrabold text-rose-700">
-                          <AlertTriangle className="w-3 h-3" />
-                          Gấp &lt; 7 ngày
-                        </span>
-                      )}
-                      <TaskStatusBadge status={ord.status} />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setCheckingOrderId(ord.id)}
-                      className="text-left font-extrabold text-slate-900 hover:text-blue-700 line-clamp-1 cursor-pointer"
-                    >
-                      {ord.title}
-                    </button>
-                    <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
-                      <span>
-                        {TASK_TYPE_META[ord.taskType]?.label} •{" "}
-                        <strong>{ord.quantity}</strong>{" "}
-                        {ord.taskType === "MEDIA_VIDEO" ? "video" : "ảnh/sp"}
-                      </span>
-                      <span>•</span>
-                      <span>Deadline: {formatVnDateTime(ord.dueAt)}</span>
-                      {ord.externalContact && (
-                        <>
-                          <span>•</span>
-                          <span>Liên hệ: {ord.externalContact}</span>
-                        </>
-                      )}
-                    </div>
+                    )}
+                    <TaskStatusBadge status={ord.status} />
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <div className="w-44">
-                      <MultiAssigneePicker
-                        users={users}
-                        value={picIds}
-                        disabled={assigningId === ord.id}
-                        compact
-                        highlightEmpty
-                        usePortal
-                        popoverAlign="right"
-                        placeholder="+ Chọn PIC nhanh"
-                        testId={`leader-inbox-pic-${ord.code}`}
-                        onChange={(nextIds) => void handleAssignRowPic(ord, nextIds)}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      data-testid={`leader-inbox-check-${ord.code}`}
-                      onClick={() => setCheckingOrderId(ord.id)}
-                      className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                    >
-                      <ClipboardCheck className="w-3.5 h-3.5" />
-                      Check &amp; Giao PIC
-                    </button>
+                  <button
+                    type="button"
+                    onClick={() => setCheckingOrderId(ord.id)}
+                    className="text-left font-extrabold text-slate-900 hover:text-blue-700 line-clamp-1 cursor-pointer"
+                  >
+                    {ord.title}
+                  </button>
+                  <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-2">
+                    <span>
+                      {TASK_TYPE_META[ord.taskType]?.label} •{" "}
+                      <strong>{ord.quantity}</strong>{" "}
+                      {ord.taskType === "MEDIA_VIDEO" ? "video" : "ảnh/sp"}
+                    </span>
+                    <span>•</span>
+                    <span>Deadline: {formatVnDateTime(ord.dueAt)}</span>
+                    {ord.externalContact && (
+                      <>
+                        <span>•</span>
+                        <span>Liên hệ: {ord.externalContact}</span>
+                      </>
+                    )}
                   </div>
                 </div>
-              );
-            })}
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    data-testid={`leader-inbox-check-${ord.code}`}
+                    onClick={() => setCheckingOrderId(ord.id)}
+                    className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                  >
+                    <ClipboardCheck className="w-3.5 h-3.5" />
+                    Check &amp; Giao PIC
+                  </button>
+                </div>
+              </div>
+            ))}
+            {pendingExternalOrders.length > 3 && (
+              <div className="flex justify-center pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowAllPendingOrders((v) => !v)}
+                  className="text-xs font-bold text-orange-700 hover:text-orange-900 hover:underline cursor-pointer"
+                >
+                  {showAllPendingOrders
+                    ? "Thu gọn bớt"
+                    : `Xem thêm ${Math.min(9, pendingExternalOrders.length - 3)} đơn chờ khác`}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -735,23 +771,9 @@ export function LeaderDashboard({
       {/* Biệt Đội Mũ Rơm (thu gọn gọn gàng mặc định để bảng Nhiệm vụ lên ngay trên màn hình) */}
       <div className="clay-card rounded-[24px] p-3.5 sm:p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="font-display text-sm font-black text-slate-900">
-              ⚓ Biệt đội 3D ({crewCards.length} thành viên)
-            </h2>
-            {selectedAssigneeName && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-200 text-amber-900 px-2.5 py-0.5 text-[11px] font-bold">
-                Đang lọc: {selectedAssigneeName}
-                <button
-                  type="button"
-                  onClick={() => setSelectedAssigneeId("ALL")}
-                  className="hover:text-slate-950 cursor-pointer"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              </span>
-            )}
-          </div>
+          <h2 className="font-display text-sm font-black text-slate-900">
+            ⚓ Biệt đội 3D ({crewCards.length} thành viên)
+          </h2>
           <div className="flex items-center gap-2">
             {showCrewPanel && (
               <button
@@ -917,16 +939,6 @@ export function LeaderDashboard({
               </button>
             )}
           </div>
-
-          {waitingReviewCount > 0 && (
-            <Link
-              href="/outputs?readiness=NEEDS_REVIEW"
-              className="rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-800 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-rose-600" />
-              Mở hàng đợi Duyệt Output ({waitingReviewCount}) →
-            </Link>
-          )}
         </div>
 
         {filteredTasks.length === 0 ? (
@@ -1069,13 +1081,16 @@ export function LeaderDashboard({
                               </button>
                             ))}
                           {latestAsset &&
-                            (isInlineUploadedMedia(latestAsset.url) ? (
+                            (isInlineUploadedMedia(latestAsset.url) ||
+                            isUploadedVideoAssetPath(latestAsset.url) ? (
                               <button
                                 type="button"
                                 onClick={() => setActiveTaskId(t.id)}
                                 className="inline-flex items-center gap-1 text-xs font-semibold text-sky-600 hover:underline cursor-pointer"
                               >
-                                Xem ảnh
+                                {isUploadedVideoAssetPath(latestAsset.url)
+                                  ? "Xem video"
+                                  : "Xem ảnh"}
                               </button>
                             ) : (
                               <a

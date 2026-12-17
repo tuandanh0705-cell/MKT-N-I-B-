@@ -1,13 +1,54 @@
 const VN_TZ = "Asia/Ho_Chi_Minh";
 
+// Khởi tạo sẵn các Intl formatter dùng chung toàn app (tránh cấp phát lại Intl trên mỗi dòng/thẻ việc)
+const VN_DATE_ISO_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: VN_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const VN_TIME_24H_FMT = new Intl.DateTimeFormat("en-GB", {
+  timeZone: VN_TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const VN_DATE_TIME_DISPLAY_FMT = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: VN_TZ,
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const VN_DATE_DISPLAY_FMT = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: VN_TZ,
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+const VN_DATETIME_LOCAL_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: VN_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+const VND_NUMBER_FMT = new Intl.NumberFormat("vi-VN", {
+  style: "currency",
+  currency: "VND",
+  maximumFractionDigits: 0,
+});
+
 /** Trả về chuỗi YYYY-MM-DD theo múi giờ Việt Nam (UTC+7). */
 export function getVnDateString(date: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: VN_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
+  const parts = VN_DATE_ISO_FMT.formatToParts(date);
 
   const year = parts.find((p) => p.type === "year")?.value ?? "2026";
   const month = parts.find((p) => p.type === "month")?.value ?? "01";
@@ -23,12 +64,7 @@ export function getVnTimeString(
   if (!date) return fallback;
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return fallback;
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: VN_TZ,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(d);
+  const parts = VN_TIME_24H_FMT.formatToParts(d);
   const rawHour = parts.find((p) => p.type === "hour")?.value ?? "09";
   const hour = rawHour === "24" ? "00" : rawHour;
   const minute = parts.find((p) => p.type === "minute")?.value ?? "00";
@@ -131,32 +167,19 @@ export function evaluateOrderTiming(
 export function formatVnDateTime(date: Date | string | null | undefined): string {
   if (!date) return "Chưa đặt";
   const d = typeof date === "string" ? new Date(date) : date;
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: VN_TZ,
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
+  if (Number.isNaN(d.getTime())) return "Chưa đặt";
+  return VN_DATE_TIME_DISPLAY_FMT.format(d);
 }
 
 export function formatVnDate(date: Date | string | null | undefined): string {
   if (!date) return "Chưa đặt";
   const d = typeof date === "string" ? new Date(date) : date;
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: VN_TZ,
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  }).format(d);
+  if (Number.isNaN(d.getTime())) return "Chưa đặt";
+  return VN_DATE_DISPLAY_FMT.format(d);
 }
 
 export function formatVnd(amount: number): string {
-  return new Intl.NumberFormat("vi-VN", {
-    style: "currency",
-    currency: "VND",
-    maximumFractionDigits: 0,
-  }).format(amount);
+  return VND_NUMBER_FMT.format(amount);
 }
 
 /** Chuyển Date sang chuỗi YYYY-MM-DDTHH:mm theo giờ VN để gắn vào input datetime-local. */
@@ -166,15 +189,7 @@ export function toVnDateTimeLocalValue(
   if (!date) return "";
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: VN_TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(d);
+  const parts = VN_DATETIME_LOCAL_FMT.formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "00";
   const hr = get("hour") === "24" ? "00" : get("hour");
   return `${get("year")}-${get("month")}-${get("day")}T${hr}:${get("minute")}`;

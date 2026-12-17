@@ -32,6 +32,7 @@ export function CheckinWidget({
   const { showToast } = useToast();
   const [checkin, setCheckin] = useState<CheckinItem | null>(initialCheckin);
   const [note, setNote] = useState(initialCheckin?.note || "");
+  const [expanded, setExpanded] = useState(!initialCheckin);
   const [showRiskInput, setShowRiskInput] = useState(
     initialCheckin?.status === "AT_RISK"
   );
@@ -61,6 +62,7 @@ export function CheckinWidget({
       } else {
         setCheckin(data.checkin);
         setShowRiskInput(status === "AT_RISK");
+        if (status !== "AT_RISK") setExpanded(false);
         onStatusChange?.(status);
         showToast(
           status === "AT_RISK"
@@ -82,40 +84,80 @@ export function CheckinWidget({
       ? Math.round((todayPlanSummary.done / todayPlanSummary.total) * 100)
       : 0;
 
+  const statusBadge = checkin ? (
+    <span
+      className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold shadow-2xs ${
+        checkin.status === "AT_RISK"
+          ? "bg-rose-100 text-rose-700"
+          : checkin.status === "DONE_TODAY"
+            ? "bg-emerald-100 text-emerald-700"
+            : "bg-sky-100 text-sky-800"
+      }`}
+    >
+      {checkin.status === "AT_RISK"
+        ? "🌊 Đang gặp sóng lớn"
+        : checkin.status === "DONE_TODAY"
+          ? "⚓ Đã cập bến hôm nay"
+          : "⛵ Thuận buồm xuôi gió"}
+    </span>
+  ) : null;
+
+  if (checkin && !expanded) {
+    return (
+      <div className="w-full clay-card rounded-[20px] px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <LogPose3DIcon className="w-6 h-6 shrink-0" />
+          <span className="font-display text-xs sm:text-sm font-black text-slate-900">
+            Điểm danh {todayDate}:
+          </span>
+          {statusBadge}
+          {todayPlanSummary && todayPlanSummary.total > 0 && (
+            <span className="text-xs font-semibold text-slate-600">
+              • Kế hoạch: {todayPlanSummary.done}/{todayPlanSummary.total} xong ({planPercent}%)
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="rounded-xl border border-slate-200 bg-white hover:bg-blue-50 hover:border-blue-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition cursor-pointer shrink-0"
+        >
+          Đổi trạng thái
+        </button>
+      </div>
+    );
+  }
+
   return (
-    <div className="w-full h-full clay-card rounded-[24px] px-4 py-4 sm:px-5 flex flex-col justify-center">
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+    <div className="w-full h-full clay-card rounded-[24px] px-4 py-3.5 sm:px-5 flex flex-col justify-center">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <div className="w-12 h-12 rounded-2xl clay-kpi-sky flex items-center justify-center shrink-0">
-            <LogPose3DIcon className="w-10 h-10" />
+          <div className="w-11 h-11 rounded-2xl clay-kpi-sky flex items-center justify-center shrink-0">
+            <LogPose3DIcon className="w-9 h-9" />
           </div>
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="font-display text-sm sm:text-base font-black text-slate-900">
                 Điểm danh ra khơi sáng ({todayDate})
               </span>
+              {statusBadge}
               {checkin && (
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-extrabold shadow-2xs ${
-                    checkin.status === "AT_RISK"
-                      ? "bg-rose-100 text-rose-700"
-                      : checkin.status === "DONE_TODAY"
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-sky-100 text-sky-800"
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    setShowRiskInput(false);
+                  }}
+                  className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
                 >
-                  {checkin.status === "AT_RISK"
-                    ? "🌊 Đang gặp sóng lớn"
-                    : checkin.status === "DONE_TODAY"
-                      ? "⚓ Đã cập bến hôm nay"
-                      : "⛵ Thuận buồm xuôi gió"}
-                </span>
+                  Thu gọn
+                </button>
               )}
             </div>
             <p className="text-xs text-slate-600 font-medium">
               {todayPlanSummary && todayPlanSummary.total > 0
                 ? `Kế hoạch hôm nay: ${todayPlanSummary.total} việc (${todayPlanSummary.inProgress} đang làm • ${todayPlanSummary.waitingApproval} chờ duyệt • ${todayPlanSummary.done} xong)`
-                : "Bấm 1 chạm thay báo cáo 09:00 trên Bitrix / Zalo"}
+                : "Bấm 1 chạm để báo tiến độ đầu ngày cho Leader"}
             </p>
             {todayPlanSummary && todayPlanSummary.total > 0 && (
               <div className="pt-0.5 flex items-center gap-2 max-w-sm">

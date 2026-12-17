@@ -17,15 +17,22 @@ interface TaskDrawerEditFormProps {
   task: TaskItem;
   users: SimpleUser[];
   projects?: SimpleProject[];
+  canChangeProject?: boolean;
+  canReassign?: boolean;
   saving: boolean;
   onCancel: () => void;
-  onSave: (payload: Record<string, unknown>, successToast: string) => Promise<void>;
+  onSave: (
+    payload: Record<string, unknown>,
+    successToast: string
+  ) => Promise<boolean | void>;
 }
 
 export function TaskDrawerEditForm({
   task,
   users,
   projects = [],
+  canChangeProject = true,
+  canReassign = true,
   saving,
   onCancel,
   onSave,
@@ -70,35 +77,39 @@ export function TaskDrawerEditForm({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    await onSave(
-      {
-        projectId: editProjectId || null,
-        title: editTitle,
-        description: editDescription,
-        caption: editCaption,
-        platform: editPlatform,
-        publishChannel: editPublishChannel.trim() || null,
-        taskType: editTaskType,
-        isMediaOrder: TASK_TYPE_META[editTaskType]?.isMediaOrderDefault ?? false,
-        isOutsideDepartment: editOutsideDept,
-        externalSenderName: editOutsideDept ? editExtSender.trim() || null : null,
-        externalDepartment: editOutsideDept
-          ? editExtDepartment.trim() || null
-          : null,
-        externalContact: editOutsideDept ? editExtContact.trim() || null : null,
-        externalPublicNote: editOutsideDept
-          ? editExtPublicNote.trim() || null
-          : null,
-        priority: editPriority,
-        assigneeIds: editAssigneeIds,
-        assigneeId: editAssigneeIds[0] || null,
-        quantity: editQuantity,
-        dueAt: parseVnDateTimeLocalToIso(editDueAt),
-        scheduledPublishAt: parseVnDateTimeLocalToIso(editScheduleAt),
-      },
-      "Đã cập nhật thông tin công việc."
-    );
-    onCancel();
+    const payload: Record<string, unknown> = {
+      title: editTitle,
+      description: editDescription,
+      caption: editCaption,
+      platform: editPlatform,
+      publishChannel: editPublishChannel.trim() || null,
+      taskType: editTaskType,
+      isMediaOrder: TASK_TYPE_META[editTaskType]?.isMediaOrderDefault ?? false,
+      isOutsideDepartment: editOutsideDept,
+      externalSenderName: editOutsideDept ? editExtSender.trim() || null : null,
+      externalDepartment: editOutsideDept
+        ? editExtDepartment.trim() || null
+        : null,
+      externalContact: editOutsideDept ? editExtContact.trim() || null : null,
+      externalPublicNote: editOutsideDept
+        ? editExtPublicNote.trim() || null
+        : null,
+      priority: editPriority,
+      quantity: editQuantity,
+      dueAt: parseVnDateTimeLocalToIso(editDueAt),
+      scheduledPublishAt: parseVnDateTimeLocalToIso(editScheduleAt),
+    };
+    if (canChangeProject) {
+      payload.projectId = editProjectId || null;
+    }
+    if (canReassign) {
+      payload.assigneeIds = editAssigneeIds;
+      payload.assigneeId = editAssigneeIds[0] || null;
+    }
+    const ok = await onSave(payload, "Đã cập nhật thông tin công việc.");
+    if (ok !== false) {
+      onCancel();
+    }
   }
 
   return (
@@ -122,13 +133,19 @@ export function TaskDrawerEditForm({
       {projects.length > 0 && (
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Dự án <span className="text-slate-400 font-normal">(tùy chọn)</span>
+            Dự án{" "}
+            <span className="text-slate-400 font-normal">
+              {canChangeProject
+                ? "(tùy chọn)"
+                : "(chỉ Leader / Phụ trách dự án được chuyển)"}
+            </span>
           </label>
           <select
             data-testid="edit-task-project-select"
+            disabled={!canChangeProject}
             value={editProjectId}
             onChange={(e) => setEditProjectId(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800"
+            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
           >
             <option value="">— Không thuộc dự án nào —</option>
             {projects.map((p) => (
@@ -236,11 +253,17 @@ export function TaskDrawerEditForm({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Người thực hiện (chọn 1 hoặc nhiều)
+            Người thực hiện{" "}
+            <span className="text-slate-400 font-normal">
+              {canReassign
+                ? "(chọn 1 hoặc nhiều)"
+                : "(chỉ Leader / Phụ trách dự án đổi PIC)"}
+            </span>
           </label>
           <MultiAssigneePicker
             users={users}
             value={editAssigneeIds}
+            disabled={!canReassign}
             onChange={setEditAssigneeIds}
             placeholder="-- Chưa gán --"
           />

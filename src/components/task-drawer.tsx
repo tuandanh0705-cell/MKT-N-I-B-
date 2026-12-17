@@ -88,22 +88,28 @@ interface DrawerStaticCache {
   projects: SimpleProject[];
   aiConfig?: GeminiConfigInfo;
   meId?: string;
+  meLeadProjectIds?: string[];
 }
 let drawerStaticCache: DrawerStaticCache | null = null;
 let drawerStaticPromise: Promise<DrawerStaticCache> | null = null;
 
 function loadDrawerStaticLookups(
-  hasKnownUserId: boolean
+  hasKnownUserId: boolean,
+  needsLeadProjects: boolean
 ): Promise<DrawerStaticCache> {
   const now = Date.now();
   if (
     drawerStaticCache &&
     now - drawerStaticCache.fetchedAt < DRAWER_CACHE_TTL_MS &&
-    (hasKnownUserId || Boolean(drawerStaticCache.meId))
+    (hasKnownUserId || Boolean(drawerStaticCache.meId)) &&
+    (!needsLeadProjects || Array.isArray(drawerStaticCache.meLeadProjectIds))
   ) {
     return Promise.resolve(drawerStaticCache);
   }
   if (drawerStaticPromise) return drawerStaticPromise;
+  const shouldFetchMe =
+    !hasKnownUserId ||
+    (needsLeadProjects && !Array.isArray(drawerStaticCache?.meLeadProjectIds));
   const inflight: Promise<DrawerStaticCache> = Promise.all([
     fetch("/api/users")
       .then((r) => (r.ok ? r.json() : { users: [] }))
@@ -114,11 +120,11 @@ function loadDrawerStaticLookups(
     fetch("/api/outputs/ai-settings")
       .then((r) => (r.ok ? r.json() : undefined))
       .catch(() => undefined),
-    hasKnownUserId
-      ? Promise.resolve(null)
-      : fetch("/api/auth/me")
+    shouldFetchMe
+      ? fetch("/api/auth/me")
           .then((r) => (r.ok ? r.json() : null))
-          .catch(() => null),
+          .catch(() => null)
+      : Promise.resolve(null),
   ])
     .then(([usersData, projectsData, loadedAi, meData]): DrawerStaticCache => {
       const next: DrawerStaticCache = {
@@ -127,6 +133,9 @@ function loadDrawerStaticLookups(
         projects: (projectsData?.projects || []) as SimpleProject[],
         aiConfig: loadedAi as GeminiConfigInfo | undefined,
         meId: meData?.user?.id ? String(meData.user.id) : drawerStaticCache?.meId,
+        meLeadProjectIds: Array.isArray(meData?.user?.leadProjectIds)
+          ? (meData.user.leadProjectIds as string[])
+          : drawerStaticCache?.meLeadProjectIds,
       };
       drawerStaticCache = next;
       return next;
@@ -210,6 +219,7 @@ function TaskDrawerInner({
   const [resolvedUserId, setResolvedUserId] = useState<string>(
     currentUserId || ""
   );
+  const [leadProjectIds, setLeadProjectIds] = useState<string[]>([]);
   const [users, setUsers] = useState<SimpleUser[]>([]);
   const [projects, setProjects] = useState<SimpleProject[]>([]);
   const [aiConfig, setAiConfig] = useState<GeminiConfigInfo | undefined>(
@@ -278,7 +288,10 @@ function TaskDrawerInner({
         if (!r.ok) throw new Error(data.error || "Không tải được chi tiết");
         return data.task as TaskItem;
       }),
-      loadDrawerStaticLookups(Boolean(currentUserId)),
+      loadDrawerStaticLookups(
+        Boolean(currentUserId),
+        currentUserRole !== "LEADER"
+      ),
     ])
       .then(([loadedTask, staticData]) => {
         if (!active) return;
@@ -289,6 +302,9 @@ function TaskDrawerInner({
         if (staticData.aiConfig) setAiConfig(staticData.aiConfig);
         if (!currentUserId && staticData.meId) {
           setResolvedUserId(staticData.meId);
+        }
+        if (Array.isArray(staticData.meLeadProjectIds)) {
+          setLeadProjectIds(staticData.meLeadProjectIds);
         }
       })
       .catch((err) => {
@@ -301,7 +317,7 @@ function TaskDrawerInner({
     return () => {
       active = false;
     };
-  }, [taskId, currentUserId]);
+  }, [taskId, currentUserId, currentUserRole]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -336,8 +352,8 @@ function TaskDrawerInner({
   async function runPatch(
     payload: Record<string, unknown>,
     successToast?: string
-  ) {
-    if (!task) return;
+  ): Promise<boolean> {
+    if (!task) return false;
     setSaving(true);
     setError(null);
     try {
@@ -351,6 +367,7 @@ function TaskDrawerInner({
         const msg = data.error || "Cập nhật thất bại.";
         setError(msg);
         showToast(msg, "error");
+        return false;
       } else {
         setTask(data.task);
         syncDrafts(data.task);
@@ -363,9 +380,11 @@ function TaskDrawerInner({
           router.refresh();
         }
         if (successToast) showToast(successToast);
+        return true;
       }
     } catch {
       setError("Lỗi kết nối máy chủ.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -426,7 +445,6 @@ function TaskDrawerInner({
       if (res.ok) {
         showToast(`Đã nhân bản thành ${data.task.code}.`);
         onDuplicated?.(data.task);
-        router.refresh();
       } else {
         showToast(data.error || "Không nhân bản được.", "error");
       }
@@ -448,7 +466,6 @@ function TaskDrawerInner({
       );
       onDeleted?.(task.id);
       window.dispatchEvent(new CustomEvent("reviews-count-updated"));
-      router.refresh();
       onClose();
     } else {
       showToast("Không thể xóa công việc này.", "error");
@@ -795,8 +812,8 @@ function TaskDrawerInner({
 
           {task && !loading && (
             <>
-              {/* Quick Workflow Action Strip (Luôn hiện trên đầu Overview & Output QC) */}
-              {activeTab !== "SUBTASKS_LOG" && (
+              {/* Quick Workflow Action Strip (Chỉ hiện trên Overview & Output QC để tab Chat rộng rãi, không rối mắt) */}
+              {(activeTab === "OVERVIEW" || activeTab === "OUTPUT_QC") && (
                 <div className="bg-slate-900 text-white rounded-2xl p-3.5 space-y-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-300">
@@ -977,7 +994,8 @@ function TaskDrawerInner({
                       task.taskType !== "MEDIA_IMAGE" &&
                       task.taskType !== "MEDIA_VIDEO" &&
                       task.status !== "DONE" &&
-                      task.status !== "PUBLISHED" && (
+                      task.status !== "PUBLISHED" &&
+                      (task.childTasks?.length ?? 0) === 0 && (
                         <button
                           type="button"
                           data-testid="drawer-order-media-btn"
@@ -987,7 +1005,7 @@ function TaskDrawerInner({
                           className="rounded-xl bg-violet-500 hover:bg-violet-400 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
                         >
                           <Camera className="w-3.5 h-3.5" />
-                          Order Media (Des / Edit)
+                          Order (Des / Edit)
                         </button>
                       )}
 
@@ -1010,17 +1028,6 @@ function TaskDrawerInner({
                           Làm hôm nay
                         </button>
                       )}
-
-                    {activeTab !== "CHAT" && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab("CHAT")}
-                        className="rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ml-auto"
-                      >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        Chat feedback ({commentCount})
-                      </button>
-                    )}
                   </div>
 
                   {canRound1Check && (
@@ -1108,7 +1115,8 @@ function TaskDrawerInner({
                 </div>
               )}
 
-              {showQcReference && activeTab !== "SUBTASKS_LOG" && (
+              {showQcReference &&
+                (activeTab === "OVERVIEW" || activeTab === "OUTPUT_QC") && (
                 <div className="rounded-2xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
                   <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700">
                     Tiêu chuẩn kiểm duyệt Output ({qcCriteria.length} mục)
@@ -1136,14 +1144,38 @@ function TaskDrawerInner({
               {activeTab === "OVERVIEW" && (
                 <div className="space-y-4">
                   {editMode ? (
-                    <TaskDrawerEditForm
-                      task={task}
-                      users={users}
-                      projects={projects}
-                      saving={saving}
-                      onCancel={() => setEditMode(false)}
-                      onSave={runPatch}
-                    />
+                    (() => {
+                      const canManageCurrent =
+                        currentUserRole === "LEADER" ||
+                        (!isNoProjectSlug(task.project.slug) &&
+                          leadProjectIds.includes(task.project.id));
+                      const canReassignTask =
+                        canManageCurrent ||
+                        ((task.isMediaOrder ||
+                          task.taskType === "MEDIA_IMAGE" ||
+                          task.taskType === "MEDIA_VIDEO") &&
+                          task.requester.id === effectiveUserId);
+                      const selectableProjects =
+                        currentUserRole === "LEADER"
+                          ? projects
+                          : projects.filter(
+                              (p) =>
+                                p.id === task.project.id ||
+                                leadProjectIds.includes(p.id)
+                            );
+                      return (
+                        <TaskDrawerEditForm
+                          task={task}
+                          users={users}
+                          projects={selectableProjects}
+                          canChangeProject={canManageCurrent}
+                          canReassign={canReassignTask}
+                          saving={saving}
+                          onCancel={() => setEditMode(false)}
+                          onSave={runPatch}
+                        />
+                      );
+                    })()
                   ) : (
                     <div>
                       {task.requesterCheckedAt && (
@@ -1317,7 +1349,7 @@ function TaskDrawerInner({
                         <div className="flex items-center gap-2 text-xs font-extrabold text-violet-950">
                           <Camera className="w-4 h-4 text-violet-600 shrink-0" />
                           <span>
-                            Đơn Order Media liên kết ({task.childTasks.length})
+                            Đơn Order liên kết ({task.childTasks.length})
                           </span>
                           <span className="text-[11px] font-medium text-violet-700/80 hidden sm:inline">
                             • Media nộp → bạn check vòng 1 → gửi Leader duyệt cuối
@@ -1678,6 +1710,7 @@ function TaskDrawerInner({
                   initialComments={task.comments ?? []}
                   hasInitialSnapshot
                   users={users}
+                  currentUserId={effectiveUserId}
                   currentUserRole={currentUserRole}
                   maxHeightClass={useCenteredPopup ? "max-h-[54vh]" : "max-h-[420px]"}
                   onCommentsChanged={(nextComments) => {
@@ -1793,9 +1826,8 @@ function TaskDrawerInner({
               return updatedTask;
             });
             showToast(
-              `Đã gửi Order Media ${createdOrder.code}! Khi Media nộp bài sẽ tự về cho bạn check vòng 1 trước khi gửi Leader duyệt cuối.`
+              `Đã gửi Order ${createdOrder.code}! Khi Media nộp bài sẽ tự về cho bạn check vòng 1 trước khi gửi Leader duyệt cuối.`
             );
-            router.refresh();
           }}
         />
       )}

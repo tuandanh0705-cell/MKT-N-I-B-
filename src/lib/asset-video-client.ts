@@ -1,6 +1,5 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
 import {
   formatLimitLabel,
   getClientBlobConfig,
@@ -102,6 +101,7 @@ export async function uploadDemoVideoFile(
       "video-demo.mp4"
     );
     const pathname = `demo-videos/${blobCfg.userId}/${safeName}`;
+    const { upload } = await import("@vercel/blob/client");
     const blobResult = await upload(pathname, file, {
       access: blobCfg.access,
       handleUploadUrl: "/api/blob/upload",

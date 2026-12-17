@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { recordActivity } from "@/lib/activity";
+import { purgeTasksWithBlobCleanup } from "@/lib/workflow-server";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -103,12 +104,12 @@ export async function POST(request: Request) {
           { status: 403 }
         );
       }
-      const purged = await prisma.task.deleteMany({
-        where: { deletedAt: { not: null } },
+      const deletedCount = await purgeTasksWithBlobCleanup({
+        deletedAt: { not: null },
       });
       return NextResponse.json({
         ok: true,
-        deletedCount: purged.count,
+        deletedCount,
       });
     }
 
@@ -126,6 +127,7 @@ export async function POST(request: Request) {
         requesterId: true,
         assigneeId: true,
         assignees: { select: { userId: true } },
+        deletedAt: true,
         deletedById: true,
       },
     });
@@ -144,7 +146,19 @@ export async function POST(request: Request) {
           { status: 403 }
         );
       }
-      await prisma.task.delete({ where: { id: taskId } });
+      if (!existing.deletedAt) {
+        return NextResponse.json(
+          {
+            error:
+              "Công việc này đang hoạt động — vui lòng đưa vào Thùng rác trước khi xóa vĩnh viễn.",
+          },
+          { status: 400 }
+        );
+      }
+      await purgeTasksWithBlobCleanup({
+        id: taskId,
+        deletedAt: { not: null },
+      });
       return NextResponse.json({ ok: true, deleted: true });
     }
 

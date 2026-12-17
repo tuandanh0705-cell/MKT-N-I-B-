@@ -1,9 +1,7 @@
 import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
-import { safeDeleteBlobUrls } from "@/lib/blob-storage";
 import {
-  canAccessProject,
   canAccessTask,
   canManageProject,
 } from "@/lib/permissions";
@@ -40,10 +38,13 @@ import {
   VALID_TASK_PRIORITIES,
   VALID_TASK_STATUSES,
   VALID_TASK_TYPES,
+  cleanupUnreferencedBlobUrls,
   normalizeSafeExternalHttpUrl,
   parseOptionalDate,
   parseSafeInt,
+  purgeTasksWithBlobCleanup,
   sanitizeInternalPath,
+  syncMediaDeliverablesToParentTask,
 } from "@/lib/workflow-server";
 import type {
   ActivityAction,
@@ -218,20 +219,38 @@ export async function PATCH(
     }
 
     if (body.projectId !== undefined) {
+      const canManageCurrentProject =
+        user.role === "LEADER" ||
+        isNoProjectSlug(existing.project.slug) ||
+        (await canManageProject(user, existing.projectId));
+
       if (isNoProjectInput(body.projectId)) {
         const noProj = await ensureNoProjectBucket();
         if (noProj.id !== existing.projectId) {
+          if (!canManageCurrentProject) {
+            return NextResponse.json(
+              {
+                error:
+                  "Chỉ Leader / Admin hoặc Người phụ trách dự án mới có quyền chuyển dự án của đầu việc này.",
+              },
+              { status: 403 }
+            );
+          }
           updateData.projectId = noProj.id;
         }
       } else if (String(body.projectId) !== existing.projectId) {
-        const nextProjAllowed = await canAccessProject(user, String(body.projectId));
-        if (!nextProjAllowed) {
+        const nextProjectId = String(body.projectId);
+        const canManageTarget = await canManageProject(user, nextProjectId);
+        if (!canManageCurrentProject || !canManageTarget) {
           return NextResponse.json(
-            { error: "Bạn không có quyền chuyển việc sang dự án này." },
+            {
+              error:
+                "Chỉ Leader / Admin hoặc Người phụ trách cả dự án nguồn & đích mới có quyền chuyển đầu việc sang dự án khác.",
+            },
             { status: 403 }
           );
         }
-        updateData.projectId = String(body.projectId);
+        updateData.projectId = nextProjectId;
       }
     }
 
@@ -595,12 +614,7 @@ export async function PATCH(
         const blobUrlToDelete = linkedVideo.blobUrl;
         after(async () => {
           try {
-            const stillReferenced = await prisma.uploadedVideoAsset.count({
-              where: { blobUrl: blobUrlToDelete },
-            });
-            if (stillReferenced === 0) {
-              await safeDeleteBlobUrls([blobUrlToDelete]);
-            }
+            await cleanupUnreferencedBlobUrls([blobUrlToDelete]);
           } catch {
             // Bỏ qua lỗi dọn nền
           }
@@ -955,16 +969,9 @@ export async function PATCH(
       }
     }
 
-    const existingAssigneeIds = new Set<string>(
-      [
-        existing.assigneeId,
-        ...existing.assignees.map((a) => a.userId),
-      ].filter((uid): uid is string => Boolean(uid))
-    );
-
-    const incomingAssigneeIds = isRound1NonLeaderAction
-      ? undefined
-      : parseAssigneeIdsFromBody(body);
+    const existingAssigneeIds = existingAssigneeIdsPreCheck;
+    const incomingAssigneeIds = incomingAssigneeIdsPreCheck;
+    const sideEffectJobs: Array<Promise<unknown>> = [];
     let assigneesChanged = false;
     let nextAssigneeSyncIds: string[] | undefined;
 
@@ -988,25 +995,27 @@ export async function PATCH(
                 .filter(Boolean)
                 .join(" — ")
             : "";
-          await createNotification({
-            userId: uid,
-            type: "TASK_ASSIGNED",
-            title: existing.isOutsideDepartment
-              ? `📦 Leader giao Đơn Ngoài Team: ${existing.code}`
-              : `📋 Được giao việc ${existing.code}`,
-            message: `${user.name} đã giao "${existing.title}"${
-              extLabel
-                ? ` (Phòng ban: ${extLabel})`
-                : ` (${existing.project.name})`
-            } cho bạn${
-              incomingAssigneeIds.length > 1
-                ? ` (cùng ${incomingAssigneeIds.length} người thực hiện)`
-                : ""
-            }.`,
-            linkUrl: `/my-work?taskId=${id}`,
-            sendEmailNow: true,
-            actionLabel: "Mở đơn & bắt đầu làm",
-          });
+          sideEffectJobs.push(
+            createNotification({
+              userId: uid,
+              type: "TASK_ASSIGNED",
+              title: existing.isOutsideDepartment
+                ? `📦 Leader giao Đơn Ngoài Team: ${existing.code}`
+                : `📋 Được giao việc ${existing.code}`,
+              message: `${user.name} đã giao "${existing.title}"${
+                extLabel
+                  ? ` (Phòng ban: ${extLabel})`
+                  : ` (${existing.project.name})`
+              } cho bạn${
+                incomingAssigneeIds.length > 1
+                  ? ` (cùng ${incomingAssigneeIds.length} người thực hiện)`
+                  : ""
+              }.`,
+              linkUrl: `/my-work?taskId=${id}`,
+              sendEmailNow: true,
+              actionLabel: "Mở đơn & bắt đầu làm",
+            })
+          );
         }
       }
     }
@@ -1022,13 +1031,15 @@ export async function PATCH(
       });
       for (const leader of leaders) {
         if (leader.id === user.id) continue;
-        await createNotification({
-          userId: leader.id,
-          type: "TIMELINE_UPDATE",
-          title: `Đề xuất Timeline bài đăng: ${existing.code}`,
-          message: `${user.name} vừa cập nhật timeline chi tiết cho "${existing.title}" (${existing.project.name}) và gửi Leader duyệt.`,
-          linkUrl: buildTaskAppUrl(id, existing.project.slug),
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: leader.id,
+            type: "TIMELINE_UPDATE",
+            title: `Đề xuất Timeline bài đăng: ${existing.code}`,
+            message: `${user.name} vừa cập nhật timeline chi tiết cho "${existing.title}" (${existing.project.name}) và gửi Leader duyệt.`,
+            linkUrl: buildTaskAppUrl(id, existing.project.slug),
+          })
+        );
       }
     } else if (action === "APPROVE_TIMELINE") {
       const nextDue = existing.proposedBriefDueAt ?? existing.dueAt;
@@ -1039,27 +1050,31 @@ export async function PATCH(
 
       const notifyUserId = existing.timelineSubmittedById || existing.assigneeId || existing.requesterId;
       if (notifyUserId && notifyUserId !== user.id) {
-        await createNotification({
-          userId: notifyUserId,
-          type: "TIMELINE_UPDATE",
-          title: `Leader đã duyệt Timeline: ${existing.code}`,
-          message: `Lịch chi tiết bài "${existing.title}" đã được đồng bộ sang Timeline chính thức trên App.`,
-          linkUrl: buildTaskAppUrl(id, existing.project.slug),
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: notifyUserId,
+            type: "TIMELINE_UPDATE",
+            title: `Leader đã duyệt Timeline: ${existing.code}`,
+            message: `Lịch chi tiết bài "${existing.title}" đã được đồng bộ sang Timeline chính thức trên App.`,
+            linkUrl: buildTaskAppUrl(id, existing.project.slug),
+          })
+        );
       }
     } else if (action === "REJECT_TIMELINE") {
       updateData.timelineStatus = "REJECTED";
       const notifyUserId = existing.timelineSubmittedById || existing.assigneeId || existing.requesterId;
       if (notifyUserId && notifyUserId !== user.id) {
-        await createNotification({
-          userId: notifyUserId,
-          type: "TIMELINE_UPDATE",
-          title: `Giữ nguyên lịch App cho ${existing.code}`,
-          message: `Leader giữ nguyên Timeline gốc cho "${existing.title}"${
-            body.timelineNote ? `: ${String(body.timelineNote)}` : ""
-          }.`,
-          linkUrl: buildTaskAppUrl(id, existing.project.slug),
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: notifyUserId,
+            type: "TIMELINE_UPDATE",
+            title: `Giữ nguyên lịch App cho ${existing.code}`,
+            message: `Leader giữ nguyên Timeline gốc cho "${existing.title}"${
+              body.timelineNote ? `: ${String(body.timelineNote)}` : ""
+            }.`,
+            linkUrl: buildTaskAppUrl(id, existing.project.slug),
+          })
+        );
       }
     } else if (action === "APPROVE_BRIEF") {
       updateData.status = "IN_PROGRESS";
@@ -1069,18 +1084,20 @@ export async function PATCH(
         (uid) => uid !== user.id
       );
       for (const uid of notifyExistingOnly) {
-        await createNotification({
-          userId: uid,
-          type: "APPROVED",
-          title: `Brief đã duyệt — Bắt đầu làm ${existing.code}`,
-          message: `Leader đã duyệt Brief "${existing.title}"${
-            isNoProjectSlug(existing.project.slug)
-              ? ""
-              : ` (${existing.project.name})`
-          }. Bạn có thể tiến hành sản xuất.`,
-          linkUrl: buildTaskAppUrl(id, existing.project.slug),
-          sendEmailNow: true,
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: uid,
+            type: "APPROVED",
+            title: `Brief đã duyệt — Bắt đầu làm ${existing.code}`,
+            message: `Leader đã duyệt Brief "${existing.title}"${
+              isNoProjectSlug(existing.project.slug)
+                ? ""
+                : ` (${existing.project.name})`
+            }. Bạn có thể tiến hành sản xuất.`,
+            linkUrl: buildTaskAppUrl(id, existing.project.slug),
+            sendEmailNow: true,
+          })
+        );
       }
     } else if (action === "REQUEST_EXTERNAL_INFO") {
       const note =
@@ -1115,18 +1132,20 @@ export async function PATCH(
           (uid) => uid !== user.id
         );
         for (const rid of round1ReviewerIds) {
-          await createNotification({
-            userId: rid,
-            type: "REVIEW_REQUESTED",
-            title: `👀 Media nộp bài chờ bạn check: ${existing.code}`,
-            message: `${user.name} vừa hoàn thành "${existing.title}"${
-              isNoProjectSlug(existing.project.slug)
-                ? ""
-                : ` (${existing.project.name})`
-            }. Hãy kiểm tra vòng 1 để trả Media sửa hoặc đẩy lên Leader duyệt cuối!`,
-            linkUrl: `/outputs?readiness=NEEDS_REVIEW&taskId=${id}`,
-            actionLabel: "Kiểm tra vòng 1 ngay",
-          });
+          sideEffectJobs.push(
+            createNotification({
+              userId: rid,
+              type: "REVIEW_REQUESTED",
+              title: `👀 Media nộp bài chờ bạn check: ${existing.code}`,
+              message: `${user.name} vừa hoàn thành "${existing.title}"${
+                isNoProjectSlug(existing.project.slug)
+                  ? ""
+                  : ` (${existing.project.name})`
+              }. Hãy kiểm tra vòng 1 để trả Media sửa hoặc đẩy lên Leader duyệt cuối!`,
+              linkUrl: `/outputs?readiness=NEEDS_REVIEW&taskId=${id}`,
+              actionLabel: "Kiểm tra vòng 1 ngay",
+            })
+          );
         }
       } else {
         updateData.status = "WAITING_APPROVAL";
@@ -1145,19 +1164,21 @@ export async function PATCH(
         });
         for (const leader of leaders) {
           if (leader.id === user.id) continue;
-          await createNotification({
-            userId: leader.id,
-            type: "REVIEW_REQUESTED",
-            title: `Chờ Leader duyệt: ${existing.code}`,
-            message: `${user.name} đã gửi "${existing.title}" (${existing.project.name}) lên hàng đợi duyệt.`,
-            linkUrl: safeNotifyUrl,
-            actionLabel: hasCustomNotifyUrl
-              ? "Mở bài viết duyệt ngay"
-              : "Mở Hàng đợi Duyệt",
-          });
+          sideEffectJobs.push(
+            createNotification({
+              userId: leader.id,
+              type: "REVIEW_REQUESTED",
+              title: `Chờ Leader duyệt: ${existing.code}`,
+              message: `${user.name} đã gửi "${existing.title}" (${existing.project.name}) lên hàng đợi duyệt.`,
+              linkUrl: safeNotifyUrl,
+              actionLabel: hasCustomNotifyUrl
+                ? "Mở bài viết duyệt ngay"
+                : "Mở Hàng đợi Duyệt",
+            })
+          );
         }
 
-        // Nếu là Order Media gắn với 1 bài Content gốc -> báo luôn cho toàn bộ PIC của bài Content biết Media đã nộp sản phẩm!
+        // Nếu là Order gắn với 1 bài Content gốc -> báo luôn cho toàn bộ PIC của bài Content biết Media đã nộp sản phẩm!
         if (existing.parentTask) {
           const parentPics = new Set<string>(
             [
@@ -1170,17 +1191,19 @@ export async function PATCH(
           }
           for (const picId of parentPics) {
             if (picId === user.id) continue;
-            await createNotification({
-              userId: picId,
-              type: "SYSTEM",
-              title: `🎨 Media vừa nộp ấn phẩm cho bài ${existing.parentTask.code}`,
-              message: `${user.name} vừa gửi duyệt "${existing.title}" (liên kết với "${existing.parentTask.title}").`,
-              linkUrl: buildTaskAppUrl(
-                existing.parentTask.id,
-                existing.parentTask.project.slug,
-                { tab: "CONTENT_CALENDAR" }
-              ),
-            });
+            sideEffectJobs.push(
+              createNotification({
+                userId: picId,
+                type: "SYSTEM",
+                title: `🎨 Media vừa nộp ấn phẩm cho bài ${existing.parentTask.code}`,
+                message: `${user.name} vừa gửi duyệt "${existing.title}" (liên kết với "${existing.parentTask.title}").`,
+                linkUrl: buildTaskAppUrl(
+                  existing.parentTask.id,
+                  existing.parentTask.project.slug,
+                  { tab: "CONTENT_CALENDAR" }
+                ),
+              })
+            );
           }
         }
       }
@@ -1195,95 +1218,16 @@ export async function PATCH(
       updateData.requesterCheckedByName = user.name;
       updateData.requesterCheckNote = checkNote;
 
-      // Nếu đơn Media gắn với bài viết / task gốc -> tự động đồng bộ thành phẩm Media sang task gốc để Leader xem & duyệt trọn bộ
+      // Nếu đơn Media gắn với bài viết / task gốc -> tự động đồng bộ thành phẩm Media (kể cả video upload độc lập) sang task gốc để Leader xem & duyệt trọn bộ
       if (existing.parentTaskId) {
-        const [childAssets, parentAssets] = await Promise.all([
-          prisma.assetLink.findMany({
-            where: { taskId: id },
-            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
-            select: {
-              id: true,
-              kind: true,
-              label: true,
-              url: true,
-              inlineData: true,
-              createdById: true,
-              createdAt: true,
-            },
-          }),
-          prisma.assetLink.findMany({
-            where: { taskId: existing.parentTaskId },
-            select: { url: true, inlineData: true, sortOrder: true, version: true, kind: true },
-          }),
-        ]);
-
-        const requesterIsAssignee = existingAssigneeIds.has(existing.requesterId);
-        const taskCreatedMs = existing.createdAt.getTime();
-        const deliverables = childAssets.filter((a) => {
-          if (a.kind === "BRIEF_REF") return false;
-          if (a.kind === "FINAL" || a.kind === "PUBLISHED_LINK") return true;
-          const attachedAtCreation =
-            Math.abs(a.createdAt.getTime() - taskCreatedMs) <= 15_000;
-          const isRequesterDemoRef =
-            a.kind === "DEMO" &&
-            ((a.createdById === existing.requesterId && !requesterIsAssignee) ||
-              attachedAtCreation);
-          return !isRequesterDemoRef;
+        await syncMediaDeliverablesToParentTask({
+          childTaskId: id,
+          childCode: existing.code,
+          childRequesterId: existing.requesterId,
+          childCreatedAt: existing.createdAt,
+          childAssigneeIds: existingAssigneeIds,
+          parentTaskId: existing.parentTaskId,
         });
-
-        const existingParentUrls = new Set(
-          parentAssets.map((a) => a.url.trim())
-        );
-        const existingParentInline = new Set(
-          parentAssets
-            .map((a) => a.inlineData)
-            .filter((d): d is string => Boolean(d))
-        );
-        let nextParentSort =
-          parentAssets.reduce(
-            (max, a) => (typeof a.sortOrder === "number" ? Math.max(max, a.sortOrder) : max),
-            -1
-          ) + 1;
-        let nextFinalVer =
-          parentAssets.filter((a) => a.kind === "FINAL").length;
-
-        const assetsToSync: Prisma.AssetLinkCreateManyInput[] = [];
-        for (const asset of deliverables) {
-          if (asset.inlineData) {
-            if (existingParentInline.has(asset.inlineData)) continue;
-            existingParentInline.add(asset.inlineData);
-            const newInlineId = generateInlineMediaId("ast");
-            nextFinalVer += 1;
-            assetsToSync.push({
-              id: newInlineId,
-              taskId: existing.parentTaskId,
-              kind: "FINAL",
-              label: asset.label || `Thành phẩm Media (${existing.code})`,
-              url: buildAssetImagePath(newInlineId),
-              inlineData: asset.inlineData,
-              version: nextFinalVer,
-              sortOrder: nextParentSort++,
-              createdById: asset.createdById,
-            });
-          } else {
-            const cleanUrl = asset.url.trim();
-            if (!cleanUrl || existingParentUrls.has(cleanUrl)) continue;
-            existingParentUrls.add(cleanUrl);
-            nextFinalVer += 1;
-            assetsToSync.push({
-              taskId: existing.parentTaskId,
-              kind: asset.kind === "PUBLISHED_LINK" ? "PUBLISHED_LINK" : "FINAL",
-              label: asset.label || `Thành phẩm Media (${existing.code})`,
-              url: cleanUrl,
-              version: nextFinalVer,
-              sortOrder: nextParentSort++,
-              createdById: asset.createdById,
-            });
-          }
-        }
-        if (assetsToSync.length > 0) {
-          await prisma.assetLink.createMany({ data: assetsToSync });
-        }
       }
 
       if (checkNote) {
@@ -1302,169 +1246,51 @@ export async function PATCH(
       });
       for (const leader of leaders) {
         if (leader.id === user.id) continue;
-        await createNotification({
-          userId: leader.id,
-          type: "REVIEW_REQUESTED",
-          title: `✅ Đã check vòng 1 — Chờ Leader duyệt cuối: ${existing.code}`,
-          message: `${user.name} đã kiểm tra đạt "${existing.title}"${
-            isNoProjectSlug(existing.project.slug)
-              ? ""
-              : ` (${existing.project.name})`
-          }${checkNote ? ` — Ghi chú: ${checkNote}` : ""} và gửi Leader duyệt cuối.`,
-          linkUrl: `/outputs?readiness=NEEDS_REVIEW&taskId=${id}`,
-          actionLabel: "Mở duyệt cuối ngay",
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: leader.id,
+            type: "REVIEW_REQUESTED",
+            title: `✅ Đã check vòng 1 — Chờ Leader duyệt cuối: ${existing.code}`,
+            message: `${user.name} đã kiểm tra đạt "${existing.title}"${
+              isNoProjectSlug(existing.project.slug)
+                ? ""
+                : ` (${existing.project.name})`
+            }${checkNote ? ` — Ghi chú: ${checkNote}` : ""} và gửi Leader duyệt cuối.`,
+            linkUrl: `/outputs?readiness=NEEDS_REVIEW&taskId=${id}`,
+            actionLabel: "Mở duyệt cuối ngay",
+          })
+        );
       }
 
       for (const mediaUid of existingAssigneeIds) {
         if (mediaUid === user.id) continue;
-        await createNotification({
-          userId: mediaUid,
-          type: "SYSTEM",
-          title: `🚀 ${user.name} đã duyệt vòng 1 & gửi Leader duyệt cuối: ${existing.code}`,
-          message: `Sản phẩm "${existing.title}" đã qua vòng kiểm tra của ${user.name} và được chuyển lên Leader chốt cuối.`,
-          linkUrl: `/my-work?taskId=${id}`,
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: mediaUid,
+            type: "SYSTEM",
+            title: `🚀 ${user.name} đã duyệt vòng 1 & gửi Leader duyệt cuối: ${existing.code}`,
+            message: `Sản phẩm "${existing.title}" đã qua vòng kiểm tra của ${user.name} và được chuyển lên Leader chốt cuối.`,
+            linkUrl: `/my-work?taskId=${id}`,
+          })
+        );
       }
-    } else if (action === "REQUESTER_APPROVE_FINAL") {
-      const checkNote =
-        String(body.note ?? body.feedback ?? "").trim().slice(0, 500) || null;
+    } else if (action === "APPROVE" || action === "REQUESTER_APPROVE_FINAL") {
       const now = new Date();
       updateData.status = "APPROVED_FINAL";
       updateData.approvedAt = now;
       updateData.reviewerId = user.id;
-      updateData.requesterCheckedAt = now;
-      updateData.requesterCheckedById = user.id;
-      updateData.requesterCheckedByName = user.name;
-      updateData.requesterCheckNote =
-        checkNote ||
-        (existing.parentTask
-          ? `Đã chốt nhận Media ghép vào bài ${existing.parentTask.code} để trình Leader duyệt trọn bộ.`
-          : "Người Order đã kiểm tra đạt và chốt nhận hoàn tất.");
 
-      // Nếu đơn Media gắn với bài Content gốc -> tự động đồng bộ thành phẩm Media sang bài viết gốc để Leader duyệt trọn bộ 1 lần
+      // Đồng bộ thành phẩm từ đơn con (Media Order) sang bài viết gốc khi Leader duyệt Final trực tiếp (chống trùng)
       if (existing.parentTaskId) {
-        const [childAssets, parentAssets] = await Promise.all([
-          prisma.assetLink.findMany({
-            where: { taskId: id },
-            orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
-            select: {
-              id: true,
-              kind: true,
-              label: true,
-              url: true,
-              inlineData: true,
-              createdById: true,
-              createdAt: true,
-            },
-          }),
-          prisma.assetLink.findMany({
-            where: { taskId: existing.parentTaskId },
-            select: { url: true, inlineData: true, sortOrder: true, version: true, kind: true },
-          }),
-        ]);
-
-        const requesterIsAssignee = existingAssigneeIds.has(existing.requesterId);
-        const taskCreatedMs = existing.createdAt.getTime();
-        const deliverables = childAssets.filter((a) => {
-          if (a.kind === "BRIEF_REF") return false;
-          if (a.kind === "FINAL" || a.kind === "PUBLISHED_LINK") return true;
-          const attachedAtCreation =
-            Math.abs(a.createdAt.getTime() - taskCreatedMs) <= 15_000;
-          const isRequesterDemoRef =
-            a.kind === "DEMO" &&
-            ((a.createdById === existing.requesterId && !requesterIsAssignee) ||
-              attachedAtCreation);
-          return !isRequesterDemoRef;
-        });
-
-        const existingParentUrls = new Set(
-          parentAssets.map((a) => a.url.trim())
-        );
-        const existingParentInline = new Set(
-          parentAssets
-            .map((a) => a.inlineData)
-            .filter((d): d is string => Boolean(d))
-        );
-        let nextParentSort =
-          parentAssets.reduce(
-            (max, a) => (typeof a.sortOrder === "number" ? Math.max(max, a.sortOrder) : max),
-            -1
-          ) + 1;
-        let nextFinalVer =
-          parentAssets.filter((a) => a.kind === "FINAL").length;
-
-        const assetsToSync: Prisma.AssetLinkCreateManyInput[] = [];
-        for (const asset of deliverables) {
-          if (asset.inlineData) {
-            if (existingParentInline.has(asset.inlineData)) continue;
-            existingParentInline.add(asset.inlineData);
-            const newInlineId = generateInlineMediaId("ast");
-            nextFinalVer += 1;
-            assetsToSync.push({
-              id: newInlineId,
-              taskId: existing.parentTaskId,
-              kind: "FINAL",
-              label: asset.label || `Thành phẩm Media (${existing.code})`,
-              url: buildAssetImagePath(newInlineId),
-              inlineData: asset.inlineData,
-              version: nextFinalVer,
-              sortOrder: nextParentSort++,
-              createdById: asset.createdById,
-            });
-          } else {
-            const cleanUrl = asset.url.trim();
-            if (!cleanUrl || existingParentUrls.has(cleanUrl)) continue;
-            existingParentUrls.add(cleanUrl);
-            nextFinalVer += 1;
-            assetsToSync.push({
-              taskId: existing.parentTaskId,
-              kind: asset.kind === "PUBLISHED_LINK" ? "PUBLISHED_LINK" : "FINAL",
-              label: asset.label || `Thành phẩm Media (${existing.code})`,
-              url: cleanUrl,
-              version: nextFinalVer,
-              sortOrder: nextParentSort++,
-              createdById: asset.createdById,
-            });
-          }
-        }
-        if (assetsToSync.length > 0) {
-          await prisma.assetLink.createMany({ data: assetsToSync });
-        }
-      }
-
-      if (checkNote) {
-        await prisma.taskComment.create({
-          data: {
-            taskId: id,
-            authorId: user.id,
-            content: existing.parentTask
-              ? `[✅ Chốt nhận Media vào bài ${existing.parentTask.code}] ${checkNote}`
-              : `[✅ Người Order chốt nhận hoàn tất] ${checkNote}`,
-          },
+        await syncMediaDeliverablesToParentTask({
+          childTaskId: id,
+          childCode: existing.code,
+          childRequesterId: existing.requesterId,
+          childCreatedAt: existing.createdAt,
+          childAssigneeIds: existingAssigneeIds,
+          parentTaskId: existing.parentTaskId,
         });
       }
-
-      for (const mediaUid of existingAssigneeIds) {
-        if (mediaUid === user.id) continue;
-        await createNotification({
-          userId: mediaUid,
-          type: "APPROVED",
-          title: existing.parentTask
-            ? `⭐ ${user.name} đã chốt nhận vào bài ${existing.parentTask.code}: ${existing.code}`
-            : `⭐ ${user.name} đã chốt nhận hoàn tất: ${existing.code}`,
-          message: existing.parentTask
-            ? `Sản phẩm "${existing.title}" đã đạt yêu cầu và được ghép vào bài "${existing.parentTask.title}".`
-            : `Người Order (${user.name}) đã kiểm tra đạt & chốt nhận hoàn tất "${existing.title}".`,
-          linkUrl: `/my-work?taskId=${id}`,
-          sendEmailNow: true,
-          actionLabel: "Mở đơn đã duyệt",
-        });
-      }
-    } else if (action === "APPROVE") {
-      updateData.status = "APPROVED_FINAL";
-      updateData.approvedAt = new Date();
-      updateData.reviewerId = user.id;
 
       const recipients = new Set(
         [...existingAssigneeIds, existing.requesterId].filter(
@@ -1472,17 +1298,19 @@ export async function PATCH(
         )
       );
       for (const rid of recipients) {
-        await createNotification({
-          userId: rid,
-          type: "APPROVED",
-          title: `⭐ Đã duyệt Final: ${existing.code}`,
-          message: `Leader đã duyệt Final "${existing.title}" (${existing.project.name}). Sẵn sàng lên lịch đăng / hoàn tất!`,
-          linkUrl: existingAssigneeIds.has(rid)
-            ? `/my-work?taskId=${id}`
-            : buildTaskAppUrl(id, existing.project.slug),
-          sendEmailNow: true,
-          actionLabel: "Mở đầu việc đã duyệt",
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: rid,
+            type: "APPROVED",
+            title: `⭐ Đã duyệt Final: ${existing.code}`,
+            message: `Leader đã duyệt Final "${existing.title}" (${existing.project.name}). Sẵn sàng lên lịch đăng / hoàn tất!`,
+            linkUrl: existingAssigneeIds.has(rid)
+              ? `/my-work?taskId=${id}`
+              : buildTaskAppUrl(id, existing.project.slug),
+            sendEmailNow: true,
+            actionLabel: "Mở đầu việc đã duyệt",
+          })
+        );
       }
 
       // Liên kết 2 chiều: Media Order được duyệt Final -> báo ngay cho toàn bộ PIC bài Content gốc lấy link đăng bài!
@@ -1498,17 +1326,19 @@ export async function PATCH(
         }
         for (const picId of parentPics) {
           if (picId === user.id || recipients.has(picId)) continue;
-          await createNotification({
-            userId: picId,
-            type: "APPROVED",
-            title: `🎬 Media Final đã sẵn sàng cho bài ${existing.parentTask.code}!`,
-            message: `Ấn phẩm "${existing.title}" đã được Leader duyệt Final — mở bài viết để lấy link đăng ngay.`,
-            linkUrl: buildTaskAppUrl(
-              existing.parentTask.id,
-              existing.parentTask.project.slug,
-              { tab: "CONTENT_CALENDAR" }
-            ),
-          });
+          sideEffectJobs.push(
+            createNotification({
+              userId: picId,
+              type: "APPROVED",
+              title: `🎬 Media Final đã sẵn sàng cho bài ${existing.parentTask.code}!`,
+              message: `Ấn phẩm "${existing.title}" đã được Leader duyệt Final — mở bài viết để lấy link đăng ngay.`,
+              linkUrl: buildTaskAppUrl(
+                existing.parentTask.id,
+                existing.parentTask.project.slug,
+                { tab: "CONTENT_CALENDAR" }
+              ),
+            })
+          );
         }
       }
     } else if (action === "REQUEST_REVISION") {
@@ -1545,17 +1375,19 @@ export async function PATCH(
         ).filter((uid): uid is string => Boolean(uid) && uid !== user.id)
       );
       for (const rid of recipients) {
-        await createNotification({
-          userId: rid,
-          type: "REVISION_REQUESTED",
-          title: `🔧 Cần sửa (${nextRevCount}/${existing.maxRevisions}): ${existing.code}`,
-          message: `${isLeaderAction ? "Leader" : user.name} phản hồi "${existing.title}": ${feedbackNote}`,
-          linkUrl: existingAssigneeIds.has(rid)
-            ? `/my-work?taskId=${id}&openChat=1`
-            : buildTaskAppUrl(id, existing.project.slug, { openChat: true }),
-          sendEmailNow: true,
-          actionLabel: "Xem feedback & sửa ngay",
-        });
+        sideEffectJobs.push(
+          createNotification({
+            userId: rid,
+            type: "REVISION_REQUESTED",
+            title: `🔧 Cần sửa (${nextRevCount}/${existing.maxRevisions}): ${existing.code}`,
+            message: `${isLeaderAction ? "Leader" : user.name} phản hồi "${existing.title}": ${feedbackNote}`,
+            linkUrl: existingAssigneeIds.has(rid)
+              ? `/my-work?taskId=${id}&openChat=1`
+              : buildTaskAppUrl(id, existing.project.slug, { openChat: true }),
+            sendEmailNow: true,
+            actionLabel: "Xem feedback & sửa ngay",
+          })
+        );
       }
     } else if (action === "MARK_PUBLISHED" || action === "MARK_DONE") {
       const now = new Date();
@@ -1635,15 +1467,17 @@ export async function PATCH(
                     ? `${user.name} chỉnh sửa ${diffs.map((d) => d.label).join(", ")}.`
                     : `${user.name} cập nhật danh sách Người thực hiện.`;
 
-      await recordActivity({
-        entityType: "TASK",
-        entityId: id,
-        taskId: id,
-        actorId: user.id,
-        action: activityAction,
-        summary,
-        changes: diffs,
-      });
+      sideEffectJobs.push(
+        recordActivity({
+          entityType: "TASK",
+          entityId: id,
+          taskId: id,
+          actorId: user.id,
+          action: activityAction,
+          summary,
+          changes: diffs,
+        })
+      );
     }
 
     if (nextAssigneeSyncIds !== undefined) {
@@ -1657,11 +1491,16 @@ export async function PATCH(
       };
     }
 
-    const updated = await prisma.task.update({
-      where: { id },
-      data: updateData,
-      include: TASK_DETAIL_INCLUDE,
-    });
+    const [updated] = await Promise.all([
+      prisma.task.update({
+        where: { id },
+        data: updateData,
+        include: TASK_DETAIL_INCLUDE,
+      }),
+      sideEffectJobs.length > 0
+        ? Promise.allSettled(sideEffectJobs)
+        : Promise.resolve(),
+    ]);
 
     return NextResponse.json({ task: sanitizeTaskAssets(updated) });
   } catch (err) {
@@ -1704,7 +1543,7 @@ export async function DELETE(
           { status: 403 }
         );
       }
-      await prisma.task.delete({ where: { id } });
+      await purgeTasksWithBlobCleanup({ id });
       return NextResponse.json({ ok: true, permanent: true });
     }
 

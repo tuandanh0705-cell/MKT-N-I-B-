@@ -32,7 +32,7 @@ interface TaskDrawerExternalCardProps {
   onPatch: (
     payload: Record<string, unknown>,
     successToast: string
-  ) => Promise<void>;
+  ) => Promise<boolean | void>;
 }
 
 export function TaskDrawerExternalCard({

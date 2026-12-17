@@ -27,7 +27,15 @@ import { useToast } from "@/components/toast-provider";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
 import { formatTaskAssigneesLabel, getTaskAssignees } from "@/lib/task-assignees";
-import { isInlineUploadedMedia } from "@/lib/inline-media";
+import {
+  buildGoogleDriveViewUrl,
+  buildUploadedVideoAssetDownloadPath,
+  extractGoogleDriveFileId,
+  extractUploadedVideoAssetId,
+  isGoogleDriveVideoUrl,
+  isInlineUploadedMedia,
+  isUploadedVideoAssetPath,
+} from "@/lib/inline-media";
 import {
   OUTPUT_CATEGORY_META,
   analyzeTaskOutputs,
@@ -190,7 +198,7 @@ function OutputInspectorInner({
     analyzed.category === "CONTENT" &&
     (analyzed.hasCaption || previewMediaUrls.length > 0)
       ? "FB_PREVIEW"
-      : analyzed.imagePreviews.length > 0 ||
+      : analyzed.mediaPreviews.length > 0 ||
           analyzed.category === "IMAGE" ||
           analyzed.category === "VIDEO"
         ? "MEDIA"
@@ -239,10 +247,10 @@ function OutputInspectorInner({
   }
 
   const safePreviewIdx =
-    analyzed.imagePreviews.length > 0
-      ? Math.min(selectedPreviewIdx, analyzed.imagePreviews.length - 1)
+    analyzed.mediaPreviews.length > 0
+      ? Math.min(selectedPreviewIdx, analyzed.mediaPreviews.length - 1)
       : 0;
-  const activePreview = analyzed.imagePreviews[safePreviewIdx] ?? null;
+  const activePreview = analyzed.mediaPreviews[safePreviewIdx] ?? null;
 
   async function handleSyncPreviewLayout(nextLayout: string) {
     try {
@@ -514,7 +522,7 @@ function OutputInspectorInner({
                   ) : (
                     <ImageIcon className="w-3.5 h-3.5 text-amber-600" />
                   )}
-                  Ấn phẩm &amp; Brief ({analyzed.imagePreviews.length || analyzed.mediaBriefItems.length || analyzed.deliverableAssets.length})
+                  Ấn phẩm &amp; Brief ({analyzed.mediaPreviews.length || analyzed.mediaBriefItems.length || analyzed.deliverableAssets.length})
                 </button>
                 <button
                   type="button"
@@ -782,31 +790,61 @@ function OutputInspectorInner({
               <div className="space-y-4">
                 {activePreview ? (
                   <div className="space-y-2.5">
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => setMediaLightboxIdx(safePreviewIdx)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setMediaLightboxIdx(safePreviewIdx);
-                        }
-                      }}
-                      title="Bấm để phóng to xem ảnh giữa màn hình"
-                      className="group relative h-72 sm:h-80 w-full rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden cursor-zoom-in"
-                    >
-                      <SafeAssetImage
-                        src={activePreview.previewUrl}
-                        alt={activePreview.asset.label}
-                        href={activePreview.asset.url}
-                      />
-                      <span className="pointer-events-none absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-xs text-white px-2.5 py-1 text-[11px] font-bold opacity-85 group-hover:opacity-100 transition">
-                        <ZoomIn className="w-3.5 h-3.5" />
-                        Phóng to
-                      </span>
-                    </div>
+                    {activePreview.mediaType === "VIDEO" ? (
+                      <div
+                        data-testid="inspector-video-stage"
+                        className="relative w-full rounded-2xl border border-slate-200 bg-slate-950 overflow-hidden"
+                      >
+                        {isGoogleDriveVideoUrl(activePreview.asset.url) ? (
+                          <iframe
+                            key={activePreview.previewUrl}
+                            src={activePreview.previewUrl}
+                            title={activePreview.asset.label || "Video Google Drive"}
+                            allow="autoplay; fullscreen"
+                            allowFullScreen
+                            referrerPolicy="no-referrer-when-downgrade"
+                            className="w-full aspect-video max-h-80 bg-black border-0 block"
+                          />
+                        ) : (
+                          <video
+                            key={activePreview.previewUrl}
+                            src={activePreview.previewUrl}
+                            controls
+                            playsInline
+                            preload="metadata"
+                            className="w-full max-h-80 bg-black block"
+                          />
+                        )}
+                      </div>
+                    ) : (
+                      <div
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setMediaLightboxIdx(safePreviewIdx)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setMediaLightboxIdx(safePreviewIdx);
+                          }
+                        }}
+                        title="Bấm để phóng to xem ảnh giữa màn hình"
+                        className="group relative h-72 sm:h-80 w-full rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden cursor-zoom-in"
+                      >
+                        <SafeAssetImage
+                          src={activePreview.previewUrl}
+                          alt={activePreview.asset.label}
+                          href={activePreview.asset.url}
+                        />
+                        <span className="pointer-events-none absolute bottom-2.5 right-2.5 z-10 inline-flex items-center gap-1 rounded-full bg-black/65 backdrop-blur-xs text-white px-2.5 py-1 text-[11px] font-bold opacity-85 group-hover:opacity-100 transition">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          Phóng to
+                        </span>
+                      </div>
+                    )}
                     <DemoImageLightbox
-                      images={analyzed.imagePreviews.map((p) => p.previewUrl)}
+                      images={analyzed.mediaPreviews.map((p) =>
+                        p.mediaType === "VIDEO" ? p.asset.url : p.previewUrl
+                      )}
                       activeIndex={mediaLightboxIdx}
                       title={task.title}
                       onClose={() => setMediaLightboxIdx(null)}
@@ -820,31 +858,53 @@ function OutputInspectorInner({
                         {ASSET_KIND_LABEL[activePreview.asset.kind] || activePreview.asset.kind}:{" "}
                         {activePreview.asset.label} (v{activePreview.asset.version})
                       </div>
-                      {isInlineUploadedMedia(activePreview.asset.url) ? (
+                      <div className="flex items-center gap-3">
                         <button
                           type="button"
                           onClick={() => setMediaLightboxIdx(safePreviewIdx)}
                           className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline cursor-pointer"
                         >
                           <ZoomIn className="w-3.5 h-3.5" />
-                          Phóng to ảnh gốc
+                          {activePreview.mediaType === "VIDEO"
+                            ? "Mở lớn"
+                            : "Phóng to"}
                         </button>
-                      ) : (
-                        <a
-                          href={activePreview.asset.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          Mở file gốc ({getAssetDomainLabel(activePreview.asset.url)})
-                        </a>
-                      )}
+                        {isUploadedVideoAssetPath(activePreview.asset.url) ? (
+                          <a
+                            href={buildUploadedVideoAssetDownloadPath(
+                              extractUploadedVideoAssetId(activePreview.asset.url) || ""
+                            )}
+                            download
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-violet-700 hover:underline"
+                          >
+                            <Film className="w-3.5 h-3.5" />
+                            Tải video gốc
+                          </a>
+                        ) : !isInlineUploadedMedia(activePreview.asset.url) ? (
+                          <a
+                            href={
+                              extractGoogleDriveFileId(activePreview.asset.url)
+                                ? buildGoogleDriveViewUrl(
+                                    extractGoogleDriveFileId(activePreview.asset.url)!
+                                  )
+                                : activePreview.asset.url
+                            }
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:underline"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            Mở file gốc ({getAssetDomainLabel(activePreview.asset.url)})
+                          </a>
+                        ) : null}
+                      </div>
                     </div>
 
-                    {analyzed.imagePreviews.length > 1 && (
+                    {analyzed.mediaPreviews.length > 1 && (
                       <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                        {analyzed.imagePreviews.map((item, idx) => (
+                        {analyzed.mediaPreviews.map((item, idx) => (
                           <button
                             key={item.asset.id}
                             type="button"
@@ -855,13 +915,22 @@ function OutputInspectorInner({
                                 : "border-slate-200 opacity-80 hover:opacity-100"
                             }`}
                           >
-                            <Image
-                              src={item.previewUrl}
-                              alt={item.asset.label}
-                              fill
-                              unoptimized
-                              className="object-cover"
-                            />
+                            {item.mediaType === "VIDEO" ? (
+                              <div className="w-full h-full bg-slate-900 text-amber-300 flex flex-col items-center justify-center gap-0.5 px-1">
+                                <Film className="w-5 h-5" />
+                                <span className="text-[9px] font-extrabold text-white/90 truncate max-w-full">
+                                  Video
+                                </span>
+                              </div>
+                            ) : (
+                              <Image
+                                src={item.previewUrl}
+                                alt={item.asset.label}
+                                fill
+                                unoptimized
+                                className="object-cover"
+                              />
+                            )}
                           </button>
                         ))}
                       </div>
@@ -872,8 +941,8 @@ function OutputInspectorInner({
                     <ImageIcon className="w-8 h-8 text-slate-400 mx-auto" />
                     <p className="text-xs font-semibold text-slate-600">
                       {analyzed.deliverableAssets.length > 0
-                        ? "Link sản phẩm thuộc nền tảng ngoài (Canva / Video / Folder Drive). Hãy mở các link ở cột bên phải để kiểm tra trực tiếp."
-                        : "Chưa có file ảnh hoặc link sản phẩm nào được nộp cho đầu việc này."}
+                        ? "Link sản phẩm thuộc nền tảng ngoài (Canva / Folder Drive). Hãy mở các link ở cột bên phải để kiểm tra trực tiếp."
+                        : "Chưa có file ảnh, video hoặc link sản phẩm nào được nộp cho đầu việc này."}
                     </p>
                   </div>
                 )}

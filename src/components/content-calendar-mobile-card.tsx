@@ -478,7 +478,7 @@ export function ContentCalendarMobileCard({
             className="rounded-lg border border-amber-300 bg-amber-50 text-amber-900 px-2 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <Camera className="w-3 h-3" />
-            Order Media
+            Order
           </button>
         </div>
 

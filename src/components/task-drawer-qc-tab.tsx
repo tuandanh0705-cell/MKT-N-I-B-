@@ -15,7 +15,11 @@ import { FacebookPostPreview } from "@/components/facebook-post-preview";
 import { GeminiQcPanel } from "@/components/gemini-qc-panel";
 import { useToast } from "@/components/toast-provider";
 import { uploadDemoVideoFile } from "@/lib/asset-video-client";
-import { isVideoMediaUrl } from "@/lib/inline-media";
+import {
+  extractGoogleDriveFileId,
+  isVideoMediaUrl,
+  markGoogleDriveVideoUrl,
+} from "@/lib/inline-media";
 import {
   getTaskPreviewAssets,
   getTaskPreviewMediaUrls,
@@ -38,7 +42,10 @@ interface TaskDrawerQcTabProps {
   aiLoading: boolean;
   aiError: string | null;
   onRunAiCheck: (customFocus?: string) => void;
-  onRunPatch: (payload: Record<string, unknown>, successToast?: string) => Promise<void>;
+  onRunPatch: (
+    payload: Record<string, unknown>,
+    successToast?: string
+  ) => Promise<boolean | void>;
 }
 
 export function TaskDrawerQcTab({
@@ -68,6 +75,9 @@ export function TaskDrawerQcTab({
   const [assetKind, setAssetKind] = useState<AssetKind>("DEMO");
   const [assetLabel, setAssetLabel] = useState("");
   const [assetUrl, setAssetUrl] = useState("");
+  const [markDriveAsVideo, setMarkDriveAsVideo] = useState(
+    task.taskType === "MEDIA_VIDEO"
+  );
   const [uploadingDemoImg, setUploadingDemoImg] = useState(false);
   const [uploadingDemoVid, setUploadingDemoVid] = useState(false);
   const [demoVidProgress, setDemoVidProgress] = useState<number | null>(null);
@@ -166,7 +176,7 @@ export function TaskDrawerQcTab({
       showToast(
         err instanceof Error
           ? err.message
-          : "Không tải được video Demo lên. Vui lòng thử video khác (tối đa 25 MB).",
+          : "Không tải được video Demo lên. Vui lòng thử video khác hoặc dán link Google Drive.",
         "error"
       );
     } finally {
@@ -177,19 +187,29 @@ export function TaskDrawerQcTab({
 
   async function handleAddAsset(e: React.FormEvent) {
     e.preventDefault();
-    if (!assetUrl.trim()) return;
-    await onRunPatch(
+    const rawUrl = assetUrl.trim();
+    if (!rawUrl) return;
+    const isDriveLink = Boolean(extractGoogleDriveFileId(rawUrl));
+    const finalUrl =
+      isDriveLink && markDriveAsVideo ? markGoogleDriveVideoUrl(rawUrl) : rawUrl;
+    const ok = await onRunPatch(
       {
         newAsset: {
           kind: assetKind,
-          label: assetLabel.trim() || undefined,
-          url: assetUrl.trim(),
+          label:
+            assetLabel.trim() ||
+            (isDriveLink && markDriveAsVideo ? "Video Google Drive" : undefined),
+          url: finalUrl,
         },
       },
-      "Đã gắn link Drive / Canva mới."
+      isDriveLink && markDriveAsVideo
+        ? "Đã gắn Video Google Drive phát trực tiếp!"
+        : "Đã gắn link Drive / Canva mới."
     );
-    setAssetUrl("");
-    setAssetLabel("");
+    if (ok !== false) {
+      setAssetUrl("");
+      setAssetLabel("");
+    }
   }
 
   return (
@@ -601,6 +621,17 @@ export function TaskDrawerQcTab({
           >
             Gắn link
           </button>
+          {Boolean(extractGoogleDriveFileId(assetUrl)) && (
+            <label className="sm:col-span-12 inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={markDriveAsVideo}
+                onChange={(e) => setMarkDriveAsVideo(e.target.checked)}
+                className="w-3.5 h-3.5 rounded border-violet-300 text-violet-600 focus:ring-violet-500"
+              />
+              🎬 Phát trực tiếp dạng Video Google Drive (nhúng player xem không giới hạn dung lượng)
+            </label>
+          )}
         </form>
       </div>
     </div>

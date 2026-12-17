@@ -5,13 +5,23 @@ import {
   buildTaskVisibilityWhere,
   canAccessProject,
   canAccessTask,
+  canManageProject,
   getAccessibleProjectIds,
 } from "@/lib/permissions";
-import { getProjectCodePrefix } from "@/lib/constants";
+import {
+  NO_PROJECT_SLUG,
+  getProjectCodePrefix,
+  isNoProjectSlug,
+} from "@/lib/constants";
 import { recordActivity } from "@/lib/activity";
 import { TASK_CARD_INCLUDE, sanitizeTasksAssets } from "@/lib/task-queries";
-import { buildAssetImagePath, isDataImageUri } from "@/lib/inline-media";
+import {
+  buildAssetImagePath,
+  extractUploadedVideoAssetId,
+  isDataImageUri,
+} from "@/lib/inline-media";
 import { generateInlineMediaId } from "@/lib/inline-media-server";
+import { cloneUploadedVideoAssetForLink } from "@/lib/workflow-server";
 import {
   PROJECT_CHANNEL_META,
   getProjectEnabledChannels,
@@ -277,13 +287,17 @@ export async function POST(request: Request) {
       );
     }
 
-    // Kiểm tra quyền truy cập hàng loạt cho tất cả dự án đích & bài viết nguồn (tránh N+1 query)
-    const accessibleProjectIds = await getAccessibleProjectIds(user);
-    if (accessibleProjectIds !== null) {
-      const allowedSet = new Set(accessibleProjectIds);
-      if (targetProjectIds.some((pid) => !allowedSet.has(pid))) {
+    // Kiểm tra quyền quản trị (Cấp 1 Leader hoặc Cấp 2 Người phụ trách dự án) cho toàn bộ dự án đích
+    if (user.role !== "LEADER") {
+      const manageChecks = await Promise.all(
+        targetProjectIds.map((pid) => canManageProject(user, pid))
+      );
+      if (manageChecks.some((ok) => !ok)) {
         return NextResponse.json(
-          { error: "Bạn không có quyền chuyển bài vào dự án đích đã chọn." },
+          {
+            error:
+              "Chỉ Leader / Admin hoặc Người phụ trách dự án đích mới có quyền chuyển tiếp bài viết sang Group & Seeding.",
+          },
           { status: 403 }
         );
       }
@@ -367,6 +381,19 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Không tìm thấy dự án đích hợp lệ." },
         { status: 404 }
+      );
+    }
+
+    const blockedVirtualTarget = targetProjects.find(
+      (p) => p.slug === "don-ngoai-team" || isNoProjectSlug(p.slug) || p.slug === NO_PROJECT_SLUG
+    );
+    if (blockedVirtualTarget) {
+      return NextResponse.json(
+        {
+          error:
+            "Không thể chuyển tiếp bài viết sang danh mục ảo (Đơn Ngoài Team / Không thuộc dự án).",
+        },
+        { status: 400 }
       );
     }
 
@@ -461,7 +488,7 @@ export async function POST(request: Request) {
               ? "DRAFT"
               : "IN_PROGRESS";
 
-        // Gom 100% ảnh/ấn phẩm từ bài gốc + Media Order con (chống trùng URL/inlineData)
+        // Gom 100% ảnh/ấn phẩm/video từ bài gốc + Media Order con (chống trùng URL/inlineData)
         const clonedAssets: Array<{
           id?: string;
           kind: AssetKind;
@@ -472,6 +499,14 @@ export async function POST(request: Request) {
           sortOrder: number;
           createdById: string;
         }> = [];
+        const videoAssetsToClone: Array<{
+          sourceVideoId: string;
+          kind: AssetKind;
+          label: string;
+          version: number;
+          sortOrder: number;
+        }> = [];
+        let nextClonedSortOrder = 0;
         const seenAssetSig = new Set<string>();
         const pushClonedAsset = (
           a: {
@@ -485,10 +520,11 @@ export async function POST(request: Request) {
         ) => {
           const rawInline =
             a.inlineData || (isDataImageUri(a.url) ? a.url : null);
+          const cleanUrl = a.url.trim();
           const sig = rawInline
             ? `inline:${rawInline.slice(0, 64)}:${rawInline.length}`
-            : `url:${a.url.trim()}`;
-          if (!a.url.trim() && !rawInline) return;
+            : `url:${cleanUrl}`;
+          if (!cleanUrl && !rawInline) return;
           if (seenAssetSig.has(sig)) return;
           seenAssetSig.add(sig);
 
@@ -501,19 +537,32 @@ export async function POST(request: Request) {
               url: buildAssetImagePath(newId),
               inlineData: rawInline,
               version: a.version || 1,
-              sortOrder: clonedAssets.length,
+              sortOrder: nextClonedSortOrder++,
               createdById: user.id,
             });
-          } else {
-            clonedAssets.push({
-              kind: a.kind,
-              label: a.label || fallbackLabel || "Link ấn phẩm",
-              url: a.url.trim(),
-              version: a.version || 1,
-              sortOrder: clonedAssets.length,
-              createdById: user.id,
-            });
+            return;
           }
+
+          const uploadedVideoId = extractUploadedVideoAssetId(cleanUrl);
+          if (uploadedVideoId) {
+            videoAssetsToClone.push({
+              sourceVideoId: uploadedVideoId,
+              kind: a.kind,
+              label: a.label || fallbackLabel || "Video bài viết",
+              version: a.version || 1,
+              sortOrder: nextClonedSortOrder++,
+            });
+            return;
+          }
+
+          clonedAssets.push({
+            kind: a.kind,
+            label: a.label || fallbackLabel || "Link ấn phẩm",
+            url: cleanUrl,
+            version: a.version || 1,
+            sortOrder: nextClonedSortOrder++,
+            createdById: user.id,
+          });
         };
 
         for (const a of src.assets) {
@@ -572,16 +621,40 @@ export async function POST(request: Request) {
           include: TASK_CARD_INCLUDE,
         });
 
+        let finalCreated = created;
+        if (videoAssetsToClone.length > 0) {
+          const clonedVideoSigs = new Set<string>();
+          for (const vidItem of videoAssetsToClone) {
+            await cloneUploadedVideoAssetForLink({
+              sourceVideoId: vidItem.sourceVideoId,
+              targetTaskId: created.id,
+              kind: vidItem.kind,
+              label: vidItem.label,
+              version: vidItem.version,
+              sortOrder: vidItem.sortOrder,
+              createdById: user.id,
+              existingVideoSigs: clonedVideoSigs,
+            });
+          }
+          const reloaded = await prisma.task.findUnique({
+            where: { id: created.id },
+            include: TASK_CARD_INCLUDE,
+          });
+          if (reloaded) {
+            finalCreated = reloaded;
+          }
+        }
+
         await recordActivity({
           entityType: "TASK",
-          entityId: created.id,
-          taskId: created.id,
+          entityId: finalCreated.id,
+          taskId: finalCreated.id,
           actorId: user.id,
           action: "CREATE",
           summary: `${user.name} đã chuyển tiếp bài "${src.title}" (${src.project.name} · ${src.code}) sang Group & Seeding của ${targetProject.name}.`,
         });
 
-        createdTasks.push(created as unknown as Record<string, unknown>);
+        createdTasks.push(finalCreated as unknown as Record<string, unknown>);
         createdByProjectId[targetProject.id] =
           (createdByProjectId[targetProject.id] ?? 0) + 1;
         existingSet.add(src.id);

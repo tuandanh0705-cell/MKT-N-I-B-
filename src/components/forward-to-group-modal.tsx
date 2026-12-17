@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { PlatformLogo } from "@/components/platform-logo";
 import { useToast } from "@/components/toast-provider";
+import { isNoProjectSlug } from "@/lib/constants";
 import { getContentStatusDisplay } from "@/lib/content-plan";
 import type { TaskStatus } from "@/generated/prisma/client";
 import type { SimpleProject, TaskItem } from "@/types/crm";
@@ -79,7 +80,7 @@ function PushPostToGroupModalInner({
   const targetOptions = useMemo(() => {
     return projects
       .filter((p) => {
-        if (p.slug === "don-ngoai-team") return false;
+        if (p.slug === "don-ngoai-team" || isNoProjectSlug(p.slug)) return false;
         // Nếu bài gốc đã nằm trong Group & Seeding của chính dự án đó -> không cần đẩy lại vào chính nó
         if (sourceIsAlreadyGroup && p.id === sourceTask.project.id) {
           return false;

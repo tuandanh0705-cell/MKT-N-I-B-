@@ -877,21 +877,3 @@ export function ChatMediaLightbox({
     </div>
   );
 }
-
-export function ChatImageLightbox({
-  imageUrl,
-  onClose,
-}: {
-  imageUrl: string | null;
-  onClose: () => void;
-}) {
-  if (!imageUrl) return null;
-  return (
-    <ChatMediaLightbox
-      items={[{ kind: "IMAGE", url: imageUrl }]}
-      index={0}
-      onChangeIndex={() => {}}
-      onClose={onClose}
-    />
-  );
-}

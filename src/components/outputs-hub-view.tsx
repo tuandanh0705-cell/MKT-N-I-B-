@@ -814,15 +814,49 @@ export function OutputsHubView({
         onOpenAiAndStandards={() => setAiModalTab("STANDARDS")}
       />
 
-      {/* Results Header */}
+      {/* Results Header + Quick Batch Selectors */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600 px-1">
-        <span>
-          Đang hiển thị{" "}
-          <span className="text-slate-900 font-extrabold">
-            {filteredTasks.length}
-          </span>{" "}
-          {isMediaProduction ? "task đã hoàn thành" : "đầu việc Output"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span>
+            Đang hiển thị{" "}
+            <span className="text-slate-900 font-extrabold">
+              {filteredTasks.length}
+            </span>{" "}
+            {isMediaProduction ? "task đã hoàn thành" : "đầu việc Output"}
+          </span>
+
+          {isLeader &&
+            !isMediaProduction &&
+            filteredTasks.length > 0 &&
+            viewMode === "CARDS" &&
+            visibleSelectedIds.length === 0 && (
+              <div className="inline-flex flex-wrap items-center gap-1.5">
+                {approvableVisibleTasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedTaskIds(approvableVisibleTasks.map((t) => t.id))
+                    }
+                    className="rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-800 px-2 py-0.5 text-[11px] font-bold cursor-pointer"
+                  >
+                    Chọn chờ duyệt ({approvableVisibleTasks.length})
+                  </button>
+                )}
+                {publishableVisibleTasks.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedTaskIds(publishableVisibleTasks.map((t) => t.id))
+                    }
+                    className="rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 px-2 py-0.5 text-[11px] font-bold cursor-pointer"
+                  >
+                    Chọn đã duyệt ({publishableVisibleTasks.length})
+                  </button>
+                )}
+              </div>
+            )}
+        </div>
+
         {!isMediaProduction &&
           (categoryFilter !== "ALL" ||
             readinessFilter !== "ALL" ||
@@ -849,55 +883,49 @@ export function OutputsHubView({
           )}
       </div>
 
-      {/* Thanh thao tác hàng loạt cho Leader (Duyệt nhiều bài / Đánh dấu Đã đăng nhiều bài) */}
-      {isLeader && !isMediaProduction && filteredTasks.length > 0 && viewMode === "CARDS" && (
-        <div
-          className={`rounded-2xl border px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs transition ${
-            visibleSelectedIds.length > 0
-              ? "border-blue-300 bg-blue-50/70 shadow-xs"
-              : "border-slate-200 bg-slate-50/70"
-          }`}
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1 font-extrabold text-slate-700 mr-1">
-              <CheckCheck className="w-4 h-4 text-blue-600" />
-              Thao tác hàng loạt:
-            </span>
-            {approvableVisibleTasks.length > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedTaskIds(approvableVisibleTasks.map((t) => t.id))
-                }
-                className="rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-              >
-                Chọn bài chờ duyệt ({approvableVisibleTasks.length})
-              </button>
-            )}
-            {publishableVisibleTasks.length > 0 && (
-              <button
-                type="button"
-                onClick={() =>
-                  setSelectedTaskIds(publishableVisibleTasks.map((t) => t.id))
-                }
-                className="rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-              >
-                Chọn bài đã duyệt ({publishableVisibleTasks.length})
-              </button>
-            )}
-            {visibleSelectedIds.length > 0 && (
+      {/* Thanh thao tác hàng loạt cho Leader — chỉ bung khi đã chọn >= 1 thẻ để giao diện gọn thoáng */}
+      {isLeader &&
+        !isMediaProduction &&
+        visibleSelectedIds.length > 0 &&
+        viewMode === "CARDS" && (
+          <div className="rounded-2xl border border-blue-300 bg-blue-50/70 shadow-xs px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs transition">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 font-extrabold text-slate-700 mr-1">
+                <CheckCheck className="w-4 h-4 text-blue-600" />
+                Đã chọn {visibleSelectedIds.length} mục:
+              </span>
+              {approvableVisibleTasks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedTaskIds(approvableVisibleTasks.map((t) => t.id))
+                  }
+                  className="rounded-lg border border-emerald-200 bg-white hover:bg-emerald-50 text-emerald-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                >
+                  Tất cả chờ duyệt ({approvableVisibleTasks.length})
+                </button>
+              )}
+              {publishableVisibleTasks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedTaskIds(publishableVisibleTasks.map((t) => t.id))
+                  }
+                  className="rounded-lg border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                >
+                  Tất cả đã duyệt ({publishableVisibleTasks.length})
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedTaskIds([])}
                 className="rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
               >
                 <X className="w-3 h-3" />
-                Bỏ chọn ({visibleSelectedIds.length})
+                Bỏ chọn
               </button>
-            )}
-          </div>
+            </div>
 
-          {visibleSelectedIds.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
               {selectedApprovableTasks.length > 0 && (
                 <button
@@ -926,9 +954,8 @@ export function OutputsHubView({
                 </button>
               )}
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
 
       {/* Empty State */}
       {filteredTasks.length === 0 ? (

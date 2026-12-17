@@ -1,6 +1,5 @@
 "use client";
 
-import { upload } from "@vercel/blob/client";
 import {
   formatLimitLabel,
   getClientBlobConfig,
@@ -344,6 +343,7 @@ export async function uploadChatMediaItem(
       "tep-dinh-kem"
     );
     const pathname = `chat-media/${roomId}/${blobCfg.userId}/${safeName}`;
+    const { upload } = await import("@vercel/blob/client");
     const blobResult = await upload(pathname, item.file, {
       access: blobCfg.access,
       handleUploadUrl: "/api/blob/upload",

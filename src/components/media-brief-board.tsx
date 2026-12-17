@@ -362,9 +362,9 @@ export function MediaBriefBoard({
       setSelectedDeleteIds((prev) => prev.filter((id) => !removed.has(id)));
       if (deletedIds.length > 0) {
         window.dispatchEvent(new Event("reviews-count-updated"));
-        showToast(`Đã chuyển ${deletedIds.length} Order Media vào Thùng rác.`);
+        showToast(`Đã chuyển ${deletedIds.length} đơn Order vào Thùng rác.`);
       } else {
-        showToast("Không xóa được Order Media đã chọn.", "error");
+        showToast("Không xóa được đơn Order đã chọn.", "error");
       }
     } finally {
       setDeleting(false);
@@ -386,7 +386,7 @@ export function MediaBriefBoard({
       });
       const data = await res.json();
       if (!res.ok) {
-        showToast(data.error || "Không cập nhật được Order Media.", "error");
+        showToast(data.error || "Không cập nhật được đơn Order.", "error");
         return;
       }
       onTaskUpdated(data.task);
@@ -1181,11 +1181,11 @@ export function MediaBriefBoard({
         loading={deleting}
         itemName={
           deleteConfirmIds && deleteConfirmIds.length > 1
-            ? `${deleteConfirmIds.length} Order Media đã chọn`
+            ? `${deleteConfirmIds.length} đơn Order đã chọn`
             : rows.find((r) => r.id === deleteConfirmIds?.[0])?.title ||
-              "Order Media này"
+              "đơn Order này"
         }
-        description="Order Media sẽ được chuyển vào Thùng rác (có thể khôi phục lại)."
+        description="Đơn Order sẽ được chuyển vào Thùng rác (có thể khôi phục lại)."
         onCancel={() => setDeleteConfirmIds(null)}
         onConfirm={() => {
           if (deleteConfirmIds) executeDelete(deleteConfirmIds);

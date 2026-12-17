@@ -13,6 +13,7 @@ import {
   safeDeleteBlobUrls,
   verifyStoredBlob,
 } from "@/lib/blob-storage";
+import { cleanupUnreferencedBlobUrls } from "@/lib/workflow-server";
 import { hasValidMediaMagicBytes } from "@/lib/chat-media-server";
 import { buildUploadedVideoAssetPath } from "@/lib/inline-media";
 
@@ -45,10 +46,15 @@ async function cleanupOrphanVideoAssets() {
     take: 100,
   });
   if (stale.length === 0) return;
-  await prisma.uploadedVideoAsset.deleteMany({
-    where: { id: { in: stale.map((s) => s.id) } },
+  const deleted = await prisma.uploadedVideoAsset.deleteMany({
+    where: {
+      id: { in: stale.map((s) => s.id) },
+      assetLinkId: null,
+    },
   });
-  await safeDeleteBlobUrls(stale.map((s) => s.blobUrl));
+  if (deleted.count > 0) {
+    await cleanupUnreferencedBlobUrls(stale.map((s) => s.blobUrl));
+  }
 }
 
 /**

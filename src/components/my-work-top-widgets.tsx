@@ -117,7 +117,7 @@ export function MyWorkTopWidgets({
                     className="clay-btn-primary rounded-2xl px-4 py-2 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
-                    Tạo Task / Order Media
+                    Tạo Task / Order
                   </button>
                 )}
 

@@ -75,9 +75,12 @@ export default async function ProjectDetailPage({
     );
   }
 
-  const hasGroupSeedingChannel = getProjectEnabledChannels(
-    project.overviewJson
-  ).includes("GROUP_SEEDING");
+  const enabledChannels = getProjectEnabledChannels(project.overviewJson);
+  const shouldEagerLoadGroupSeeding =
+    enabledChannels.includes("GROUP_SEEDING") &&
+    (tab === "GROUP_DIRECTORY" ||
+      tab === "GROUP_DISPATCH" ||
+      enabledChannels[0] === "GROUP_SEEDING");
 
   const [
     rawTasks,
@@ -147,7 +150,7 @@ export default async function ProjectDetailPage({
         take: 40,
       }),
       getGeminiConfigStatus(),
-      hasGroupSeedingChannel
+      shouldEagerLoadGroupSeeding
         ? loadProjectGroupSeedingBundle(project.id)
         : Promise.resolve(null),
     ]);
@@ -176,6 +179,7 @@ export default async function ProjectDetailPage({
       baseChannelSuggestions={baseChannelSuggestions}
       currentUserId={user.id}
       currentUserRole={user.role}
+      currentUserLeadProjectIds={user.leadProjectIds}
       initialAiConfig={aiConfig}
       initialGroupSeedingBundle={initialGroupSeedingBundle}
       initialTab={tab}

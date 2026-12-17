@@ -1,9 +1,11 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { canManageProject } from "@/lib/permissions";
 import { getProjectCodePrefix } from "@/lib/constants";
 import { TASK_CARD_INCLUDE } from "@/lib/task-queries";
+import type { Prisma } from "@/generated/prisma/client";
 
 interface ImportRowInput {
   publishDateIso?: string | null;
@@ -56,59 +58,83 @@ export async function POST(request: Request) {
     }
 
     const prefix = getProjectCodePrefix(project.slug);
-    let countInProject = await prisma.task.count({ where: { projectId } });
     const rows = rawRows.slice(0, 60).filter((r) => String(r.title ?? "").trim());
-    const minSortAgg = await prisma.task.aggregate({
-      where: { projectId, deletedAt: null },
-      _min: { sortOrder: true },
-    });
-    const baseSortOrder = (minSortAgg._min.sortOrder ?? 0) - rows.length;
+    if (rows.length === 0) {
+      return NextResponse.json(
+        { error: "Không có dòng bài viết nào có tiêu đề hợp lệ." },
+        { status: 400 }
+      );
+    }
 
-    const createdTasks = [];
+    const [initialCount, minSortAgg] = await Promise.all([
+      prisma.task.count({ where: { projectId } }),
+      prisma.task.aggregate({
+        where: { projectId, deletedAt: null },
+        _min: { sortOrder: true },
+      }),
+    ]);
+
+    const baseSortOrder = (minSortAgg._min.sortOrder ?? 0) - rows.length;
+    const taskInputs: Prisma.TaskCreateManyInput[] = [];
+    const assigneeInputs: Prisma.TaskAssigneeCreateManyInput[] = [];
+    const createdIds: string[] = [];
+
     for (let idx = 0; idx < rows.length; idx += 1) {
       const row = rows[idx];
       const title = String(row.title ?? "").trim();
       if (!title) continue;
-      countInProject += 1;
-      const code = `${prefix}-${String(countInProject).padStart(2, "0")}-${Math.floor(
+      const seq = initialCount + idx + 1;
+      const code = `${prefix}-${String(seq).padStart(2, "0")}-${Math.floor(
         10 + Math.random() * 89
       )}`;
       const publishAt = row.publishDateIso ? new Date(row.publishDateIso) : null;
       const dueAt = row.contentDueIso ? new Date(row.contentDueIso) : null;
       const mediaDueAt = row.mediaDueIso ? new Date(row.mediaDueIso) : null;
+      const taskId = `imp_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+      createdIds.push(taskId);
 
-      const created = await prisma.task.create({
-        data: {
-          code,
-          title,
-          sortOrder: baseSortOrder + idx,
-          caption: row.caption ? String(row.caption) : null,
-          platform: row.platform ? String(row.platform) : "Facebook",
-          publishChannel: row.publishChannel
-            ? String(row.publishChannel).trim()
-            : null,
-          taskType: "CONTENT_SOCIAL",
-          status: row.caption && String(row.caption).trim() ? "IN_PROGRESS" : "DRAFT",
-          isMediaOrder: false,
-          contentAngle: row.route ? String(row.route).trim() : null,
-          postFormat: row.format ? String(row.format).trim() : "Ảnh",
-          mediaDueAt:
-            mediaDueAt && !Number.isNaN(mediaDueAt.getTime()) ? mediaDueAt : null,
-          dueAt: dueAt && !Number.isNaN(dueAt.getTime()) ? dueAt : null,
-          scheduledPublishAt:
-            publishAt && !Number.isNaN(publishAt.getTime()) ? publishAt : null,
-          productLink: row.productLink ? String(row.productLink).trim() : null,
-          projectId,
-          requesterId: user.id,
-          assigneeId: user.id,
-          assignees: {
-            create: [{ userId: user.id }],
-          },
-        },
-        include: TASK_CARD_INCLUDE,
+      taskInputs.push({
+        id: taskId,
+        code,
+        title,
+        sortOrder: baseSortOrder + idx,
+        caption: row.caption ? String(row.caption) : null,
+        platform: row.platform ? String(row.platform) : "Facebook",
+        publishChannel: row.publishChannel
+          ? String(row.publishChannel).trim()
+          : null,
+        taskType: "CONTENT_SOCIAL",
+        status: row.caption && String(row.caption).trim() ? "IN_PROGRESS" : "DRAFT",
+        isMediaOrder: false,
+        contentAngle: row.route ? String(row.route).trim() : null,
+        postFormat: row.format ? String(row.format).trim() : "Ảnh",
+        mediaDueAt:
+          mediaDueAt && !Number.isNaN(mediaDueAt.getTime()) ? mediaDueAt : null,
+        dueAt: dueAt && !Number.isNaN(dueAt.getTime()) ? dueAt : null,
+        scheduledPublishAt:
+          publishAt && !Number.isNaN(publishAt.getTime()) ? publishAt : null,
+        productLink: row.productLink ? String(row.productLink).trim() : null,
+        projectId,
+        requesterId: user.id,
+        assigneeId: user.id,
       });
-      createdTasks.push(created);
+
+      assigneeInputs.push({
+        taskId,
+        userId: user.id,
+      });
     }
+
+    await prisma.$transaction([
+      prisma.task.createMany({ data: taskInputs }),
+      prisma.taskAssignee.createMany({ data: assigneeInputs }),
+    ]);
+
+    const createdTasks = await prisma.task.findMany({
+      where: { id: { in: createdIds } },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+      include: TASK_CARD_INCLUDE,
+    });
 
     return NextResponse.json({ tasks: createdTasks }, { status: 201 });
   } catch (err) {

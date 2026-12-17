@@ -46,7 +46,9 @@ export function DemoImageLightbox({
   onChangeIndex,
 }: DemoImageLightboxProps) {
   const [zoomed, setZoomed] = useState(false);
-  const [drivePlayerIndices, setDrivePlayerIndices] = useState<Record<number, boolean>>({});
+  const [drivePlayerByFileId, setDrivePlayerByFileId] = useState<
+    Record<string, boolean>
+  >({});
 
   const isOpen =
     activeIndex !== null &&
@@ -85,7 +87,8 @@ export function DemoImageLightbox({
   const driveFileId = extractGoogleDriveFileId(currentSrc);
   const isGDriveEmbedVideo =
     Boolean(driveFileId) &&
-    (isGoogleDriveVideoUrl(currentSrc) || Boolean(drivePlayerIndices[activeIndex]));
+    (isGoogleDriveVideoUrl(currentSrc) ||
+      Boolean(driveFileId && drivePlayerByFileId[driveFileId]));
   const isCurrentVideo = isVideoMediaUrl(currentSrc) || isGDriveEmbedVideo;
   const highResSrc = isCurrentVideo
     ? currentSrc
@@ -163,9 +166,9 @@ export function DemoImageLightbox({
             <button
               type="button"
               onClick={() =>
-                setDrivePlayerIndices((prev) => ({
+                setDrivePlayerByFileId((prev) => ({
                   ...prev,
-                  [activeIndex]: !prev[activeIndex],
+                  [driveFileId]: !prev[driveFileId],
                 }))
               }
               title="Chuyển giữa xem ảnh thumbnail và phát trực tiếp Video Google Drive"
@@ -173,7 +176,9 @@ export function DemoImageLightbox({
             >
               <Play className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">
-                {drivePlayerIndices[activeIndex] ? "Xem dạng ảnh" : "Phát Video Drive"}
+                {drivePlayerByFileId[driveFileId]
+                  ? "Xem dạng ảnh"
+                  : "Phát Video Drive"}
               </span>
             </button>
           )}

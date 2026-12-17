@@ -119,6 +119,12 @@ export function TeamAdminView({
   const [projects, setProjects] = useState<ProjectOption[]>(initialProjects);
   const [cronLogs, setCronLogs] = useState<CronLogRow[]>(initialCronLogs);
 
+  // Active tab on /team (3 gọn gàng: Nhân sự & 3 cấp | Dự án / Hải đồ | Tự động hóa & Cổng đơn)
+  const [activeTab, setActiveTab] = useState<"MEMBERS" | "PROJECTS" | "AUTOMATION">(
+    "MEMBERS"
+  );
+  const [showCreateUserForm, setShowCreateUserForm] = useState(false);
+
   // Create User form
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -221,6 +227,7 @@ export function TeamAdminView({
         setEmail("");
         setPirateCharacter("");
         setBirthDate("");
+        setShowCreateUserForm(false);
         showToast(`Đã tạo tài khoản ${data.user.email}.`);
         router.refresh();
       }
@@ -393,121 +400,173 @@ export function TeamAdminView({
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-black text-slate-900">
-          🐌 Chiêu Mộ Đồng Đội & Ốc Sên Tin
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-600">
-          Chỉ Thuyền trưởng (Leader) mới có quyền quản lý thuyền viên, hải đồ & nhắc lịch Email.
-        </p>
-      </div>
-
-      {/* Trạng thái Gmail SMTP & Test Cron */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 clay-card rounded-[24px] p-4 sm:p-5 space-y-4">
-          <div className="flex items-start justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-                <Mail className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-sm font-extrabold text-slate-900">
-                  Ốc Sên Truyền Tin Gmail Team MKT & Nhắc lịch tự động
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Lịch chuẩn: 09:00 Check-in • 15:00 Nộp duyệt • 16:00 Leader duyệt • 17:30 Bàn giao • T6 12:00 Plan
-                </p>
-              </div>
-            </div>
-
-            {smtpConfigured ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-1 text-xs font-semibold shrink-0">
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                SMTP Sẵn sàng ({smtpUserPreview})
-              </span>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-1 text-xs font-semibold shrink-0">
-                <AlertCircle className="w-3.5 h-3.5" />
-                Chưa cài SMTP (Đang log thử)
-              </span>
-            )}
-          </div>
-
-          {!smtpConfigured && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 leading-relaxed">
-              Để gửi Email thật bằng <strong>1 Gmail của Team MKT</strong>: vào Google Account → Security → 2-Step Verification → <strong>App passwords</strong> tạo mật khẩu 16 ký tự, sau đó điền{" "}
-              <code className="bg-slate-200/70 px-1 rounded">SMTP_USER</code> và{" "}
-              <code className="bg-slate-200/70 px-1 rounded">SMTP_PASS</code> vào file <code className="bg-slate-200/70 px-1 rounded">.env</code> (hoặc Settings của Vercel).
-            </div>
-          )}
-
-          <div>
-            <div className="text-xs font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
-              <BellRing className="w-3.5 h-3.5 text-blue-600" />
-              Chạy thử bộ nhắc lịch ngay:
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {[
-                { slot: "MORNING_CHECKIN", label: "09:00 Check-in" },
-                { slot: "AFTERNOON_SUBMIT", label: "15:00 Nộp duyệt" },
-                { slot: "LEADER_REVIEW", label: "16:00 Leader duyệt" },
-                { slot: "EVENING_HANDOVER", label: "17:30 Bàn giao" },
-                { slot: "WEEKLY_PLAN", label: "T6 12:00 Plan tuần" },
-              ].map((item) => (
-                <button
-                  key={item.slot}
-                  type="button"
-                  disabled={runningSlot !== null}
-                  onClick={() => triggerReminder(item.slot)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
-                >
-                  {runningSlot === item.slot ? "Đang chạy..." : item.label}
-                </button>
-              ))}
-            </div>
-          </div>
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900">
+            🐌 Quản trị Băng &amp; Ốc Sên Tin
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600">
+            Phân quyền 3 cấp bậc, quản lý Hải đồ dự án &amp; cài đặt nhắc lịch Email / Cổng nhận đơn.
+          </p>
         </div>
 
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5">
-          <h2 className="text-sm font-bold text-slate-900 mb-3">
-            Nhật ký Nhắc lịch tự động
-          </h2>
-          <div className="space-y-2 max-h-56 overflow-y-auto">
-            {cronLogs.length === 0 ? (
-              <p className="text-xs text-slate-400 italic">
-                Chưa có lượt chạy nhắc lịch nào.
-              </p>
-            ) : (
-              cronLogs.map((log) => (
-                <div
-                  key={log.id}
-                  className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
-                >
-                  <div className="flex items-center justify-between font-semibold text-slate-800">
-                    <span>{log.slot}</span>
-                    <span className="text-[11px] text-slate-400">
-                      {formatVnDateTime(log.createdAt)}
-                    </span>
+        <div
+          data-testid="team-admin-tabs"
+          className="inline-flex flex-wrap rounded-2xl bg-[#EEF4FC] p-1 gap-1 self-start sm:self-auto"
+        >
+          <button
+            type="button"
+            data-testid="team-tab-members"
+            onClick={() => setActiveTab("MEMBERS")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === "MEMBERS"
+                ? "clay-nav-active"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Shield className="w-3.5 h-3.5" />
+            Nhân sự &amp; 3 cấp ({users.length})
+          </button>
+          <button
+            type="button"
+            data-testid="team-tab-projects"
+            onClick={() => setActiveTab("PROJECTS")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === "PROJECTS"
+                ? "clay-nav-active"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <FolderPlus className="w-3.5 h-3.5" />
+            Dự án / Hải đồ ({projects.length})
+          </button>
+          <button
+            type="button"
+            data-testid="team-tab-automation"
+            onClick={() => setActiveTab("AUTOMATION")}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+              activeTab === "AUTOMATION"
+                ? "clay-nav-active"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            <Mail className="w-3.5 h-3.5" />
+            Tự động hóa &amp; Cổng đơn
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 3: Tự động hóa Gmail SMTP, Cron & Cổng nhận đơn */}
+      {activeTab === "AUTOMATION" && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 clay-card rounded-[24px] p-4 sm:p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                    <Mail className="w-5 h-5" />
                   </div>
-                  <div className="text-slate-600 mt-0.5">
-                    {log.summary} ({log.notificationsCreated} thông báo, {log.emailsSent} email)
+                  <div>
+                    <h2 className="text-sm font-extrabold text-slate-900">
+                      Ốc Sên Truyền Tin Gmail Team MKT &amp; Nhắc lịch tự động
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Lịch chuẩn: 09:00 Check-in • 15:00 Nộp duyệt • 16:00 Leader duyệt • 17:30 Bàn giao • T6 12:00 Plan
+                    </p>
                   </div>
                 </div>
-              ))
-            )}
+
+                {smtpConfigured ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-1 text-xs font-semibold shrink-0">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    SMTP Sẵn sàng ({smtpUserPreview})
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-1 text-xs font-semibold shrink-0">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    Chưa cài SMTP (Đang log thử)
+                  </span>
+                )}
+              </div>
+
+              {!smtpConfigured && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 leading-relaxed">
+                  Để gửi Email thật bằng <strong>1 Gmail của Team MKT</strong>: vào Google Account → Security → 2-Step Verification → <strong>App passwords</strong> tạo mật khẩu 16 ký tự, sau đó điền{" "}
+                  <code className="bg-slate-200/70 px-1 rounded">SMTP_USER</code> và{" "}
+                  <code className="bg-slate-200/70 px-1 rounded">SMTP_PASS</code> vào file <code className="bg-slate-200/70 px-1 rounded">.env</code> (hoặc Settings của Vercel).
+                </div>
+              )}
+
+              <div>
+                <div className="text-xs font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
+                  <BellRing className="w-3.5 h-3.5 text-blue-600" />
+                  Chạy thử bộ nhắc lịch ngay:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { slot: "MORNING_CHECKIN", label: "09:00 Check-in" },
+                    { slot: "AFTERNOON_SUBMIT", label: "15:00 Nộp duyệt" },
+                    { slot: "LEADER_REVIEW", label: "16:00 Leader duyệt" },
+                    { slot: "EVENING_HANDOVER", label: "17:30 Bàn giao" },
+                    { slot: "WEEKLY_PLAN", label: "T6 12:00 Plan tuần" },
+                  ].map((item) => (
+                    <button
+                      key={item.slot}
+                      type="button"
+                      disabled={runningSlot !== null}
+                      onClick={() => triggerReminder(item.slot)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                    >
+                      {runningSlot === item.slot ? "Đang chạy..." : item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 clay-card rounded-[24px] p-4 sm:p-5">
+              <h2 className="text-sm font-bold text-slate-900 mb-3">
+                Nhật ký Nhắc lịch tự động
+              </h2>
+              <div className="space-y-2 max-h-56 overflow-y-auto">
+                {cronLogs.length === 0 ? (
+                  <p className="text-xs text-slate-400 italic">
+                    Chưa có lượt chạy nhắc lịch nào.
+                  </p>
+                ) : (
+                  cronLogs.map((log) => (
+                    <div
+                      key={log.id}
+                      className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs"
+                    >
+                      <div className="flex items-center justify-between font-semibold text-slate-800">
+                        <span>{log.slot}</span>
+                        <span className="text-[11px] text-slate-400">
+                          {formatVnDateTime(log.createdAt)}
+                        </span>
+                      </div>
+                      <div className="text-slate-600 mt-0.5">
+                        {log.summary} ({log.notificationsCreated} thông báo, {log.emailsSent} email)
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           </div>
+
+          {/* Cổng Nhận Việc Ngoài Team qua Google Form (D-7 Rule) */}
+          <GoogleFormIntakeSetupCard onSimulatedCreated={() => router.refresh()} />
         </div>
-      </div>
+      )}
 
-      {/* Cổng Nhận Việc Ngoài Team qua Google Form (D-7 Rule) */}
-      <GoogleFormIntakeSetupCard onSimulatedCreated={() => router.refresh()} />
-
-      {/* Quản lý Hải Đồ / Dự án đang chạy + Mở Popup Tạo Dự án mới */}
-      <div
-        id="create-project"
-        className="scroll-mt-20 clay-card rounded-[26px] p-4 sm:p-5 space-y-4"
-      >
+      {/* TAB 2: Quản lý Hải Đồ / Dự án đang chạy + Mở Popup Tạo Dự án mới */}
+      {activeTab === "PROJECTS" && (
+        <div
+          id="create-project"
+          className="scroll-mt-20 clay-card rounded-[26px] p-4 sm:p-5 space-y-4"
+        >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-11 h-11 rounded-2xl clay-kpi-sky flex items-center justify-center shrink-0">
@@ -641,6 +700,7 @@ export function TeamAdminView({
           </div>
         )}
       </div>
+      )}
 
       <CreateProjectModal
         open={createProjectOpen}
@@ -649,187 +709,212 @@ export function TeamAdminView({
         onCreated={handleProjectCreated}
       />
 
-      {/* Form Tạo tài khoản mới */}
-      <div className="clay-card rounded-[24px] p-4 sm:p-5">
-        <div className="flex items-center gap-2 mb-3">
-          <UserPlus className="w-4 h-4 text-amber-600" />
-          <h2 className="text-sm font-bold text-slate-900">
-            ⚓ Chiêu mộ Nhân sự mới vào Băng Hải Tặc
-          </h2>
-        </div>
-
-        <form onSubmit={handleCreateUser} className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Họ tên *
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Ví dụ: Phương Anh"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Email đăng nhập *
-            </label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="ten@metaecom.vn"
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Mật khẩu
-            </label>
-            <input
-              type="text"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Quyền
-            </label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-              className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm bg-white"
-            >
-              <option value="MEMBER">Cấp 2 / 3 • Thành viên</option>
-              <option value="LEADER">Cấp 1 • Leader / Admin</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-              Chuyên môn & Hình thức
-            </label>
-            <div className="flex gap-1.5">
-              <select
-                value={scope}
-                onChange={(e) => setScope(e.target.value as DepartmentScope)}
-                className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs bg-white"
-              >
-                {Object.entries(DEPARTMENT_SCOPE_LABEL).map(([k, label]) => (
-                  <option key={k} value={k}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-              <select
-                value={employmentType}
-                onChange={(e) =>
-                  setEmploymentType(e.target.value as EmploymentType)
-                }
-                className="rounded-xl border border-slate-200 px-2 py-2 text-xs bg-white"
-              >
-                <option value="FULL_TIME">Full</option>
-                <option value="PART_TIME">Part</option>
-              </select>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={creating}
-            className="rounded-xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2 text-xs sm:text-sm font-bold shadow-sm cursor-pointer"
+      {/* TAB 1 (Mặc định): Nhân sự & Phân quyền 3 cấp bậc */}
+      {activeTab === "MEMBERS" && (
+        <div className="space-y-4">
+          {/* Tổng quan Mô hình 3 Cấp Bậc Phân Quyền */}
+          <div
+            data-testid="team-3tier-guide"
+            className="grid grid-cols-1 md:grid-cols-3 gap-3"
           >
-            {creating ? "Đang tạo..." : "+ Chiêu mộ thành viên"}
-          </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                🎂 Ngày sinh nhật (tùy chọn — để chúc mừng đúng ngày)
-              </label>
-              <input
-                type="date"
-                value={birthDate}
-                onChange={(e) => setBirthDate(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
-              />
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-amber-100">
-            <label className="block text-xs font-bold text-slate-700 mb-2">
-              Chọn nhân vật One Piece 3D cho nhân sự mới (15 nhân vật: Jinbe, Brook, Ace, Sabo, Law, Shanks...)
-            </label>
-            <PirateCharacterPicker
-              value={pirateCharacter}
-              onChange={setPirateCharacter}
-              users={users}
-            />
-          </div>
-        </form>
-      </div>
-
-      {/* Tổng quan Mô hình 3 Cấp Bậc Phân Quyền */}
-      <div
-        data-testid="team-3tier-guide"
-        className="grid grid-cols-1 md:grid-cols-3 gap-3"
-      >
-        {(
-          [
-            "TIER_1_LEADER",
-            "TIER_2_PROJECT_LEAD",
-            "TIER_3_TASK_ASSIGNEE",
-          ] as const
-        ).map((tierKey) => {
-          const meta = ACCESS_TIER_META[tierKey];
-          const count = users.filter((u) => {
-            if (!u.isActive) return false;
-            const leads = u.projectMemberships
-              .filter((m) => m.scope === "PROJECT_WIDE")
-              .map((m) => m.project.id);
-            return getUserAccessTier({ role: u.role, leadProjectIds: leads }) === tierKey;
-          }).length;
-          return (
-            <div
-              key={tierKey}
-              className="clay-card rounded-[22px] p-4 space-y-1.5 border border-slate-200/80"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${meta.badgeClass}`}
+            {(
+              [
+                "TIER_1_LEADER",
+                "TIER_2_PROJECT_LEAD",
+                "TIER_3_TASK_ASSIGNEE",
+              ] as const
+            ).map((tierKey) => {
+              const meta = ACCESS_TIER_META[tierKey];
+              const count = users.filter((u) => {
+                if (!u.isActive) return false;
+                const leads = u.projectMemberships
+                  .filter((m) => m.scope === "PROJECT_WIDE")
+                  .map((m) => m.project.id);
+                return getUserAccessTier({ role: u.role, leadProjectIds: leads }) === tierKey;
+              }).length;
+              return (
+                <div
+                  key={tierKey}
+                  className="clay-card rounded-[22px] p-3.5 space-y-1.5 border border-slate-200/80"
                 >
-                  {meta.emoji} {meta.label}
-                </span>
-                <span className="text-xs font-black text-slate-700">
-                  {count} người
-                </span>
-              </div>
-              <p className="text-[11.5px] text-slate-600 leading-relaxed">
-                {meta.description}
-              </p>
-            </div>
-          );
-        })}
-      </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${meta.badgeClass}`}
+                    >
+                      {meta.emoji} {meta.label}
+                    </span>
+                    <span className="text-xs font-black text-slate-700">
+                      {count} người
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] text-slate-600 leading-relaxed">
+                    {meta.description}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
 
-      {/* Bảng Danh sách Nhân sự & Gán Dự án */}
-      <div className="clay-card rounded-[24px] overflow-x-auto">
-        <div className="px-5 py-4 border-b border-amber-100 flex items-center gap-2">
-          <Shield className="w-4 h-4 text-amber-700" />
-          <h2 className="text-sm font-extrabold text-slate-900">
-            ⚓ Danh sách Băng Hải Tặc &amp; Phân Quyền 3 Cấp Bậc ({users.length})
-          </h2>
-        </div>
+          {/* Form Tạo tài khoản mới (thu gọn mặc định, mở 1 chạm) */}
+          {showCreateUserForm && (
+            <div className="clay-card rounded-[24px] p-4 sm:p-5 border-2 border-amber-200/80">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-amber-600" />
+                  <h2 className="text-sm font-bold text-slate-900">
+                    ⚓ Chiêu mộ Nhân sự mới vào Băng Hải Tặc
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateUserForm(false)}
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+
+              <form onSubmit={handleCreateUser} className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Họ tên *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Ví dụ: Phương Anh"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Email đăng nhập *
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="ten@metaecom.vn"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Mật khẩu
+                  </label>
+                  <input
+                    type="text"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Quyền
+                  </label>
+                  <select
+                    value={role}
+                    onChange={(e) => setRole(e.target.value as UserRole)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs sm:text-sm bg-white"
+                  >
+                    <option value="MEMBER">Cấp 2 / 3 • Thành viên</option>
+                    <option value="LEADER">Cấp 1 • Leader / Admin</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Chuyên môn &amp; Hình thức
+                  </label>
+                  <div className="flex gap-1.5">
+                    <select
+                      value={scope}
+                      onChange={(e) => setScope(e.target.value as DepartmentScope)}
+                      className="w-full rounded-xl border border-slate-200 px-2 py-2 text-xs bg-white"
+                    >
+                      {Object.entries(DEPARTMENT_SCOPE_LABEL).map(([k, label]) => (
+                        <option key={k} value={k}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      value={employmentType}
+                      onChange={(e) =>
+                        setEmploymentType(e.target.value as EmploymentType)
+                      }
+                      className="rounded-xl border border-slate-200 px-2 py-2 text-xs bg-white"
+                    >
+                      <option value="FULL_TIME">Full</option>
+                      <option value="PART_TIME">Part</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="rounded-xl bg-gradient-to-r from-red-500 to-amber-500 hover:from-red-600 hover:to-amber-600 text-white px-4 py-2 text-xs sm:text-sm font-bold shadow-sm cursor-pointer"
+                >
+                  {creating ? "Đang tạo..." : "+ Chiêu mộ"}
+                </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      🎂 Ngày sinh nhật (tùy chọn — để chúc mừng đúng ngày)
+                    </label>
+                    <input
+                      type="date"
+                      value={birthDate}
+                      onChange={(e) => setBirthDate(e.target.value)}
+                      className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-amber-100">
+                  <label className="block text-xs font-bold text-slate-700 mb-2">
+                    Chọn nhân vật One Piece 3D cho nhân sự mới (15 nhân vật: Jinbe, Brook, Ace, Sabo, Law, Shanks...)
+                  </label>
+                  <PirateCharacterPicker
+                    value={pirateCharacter}
+                    onChange={setPirateCharacter}
+                    users={users}
+                  />
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Bảng Danh sách Nhân sự & Gán Dự án */}
+          <div className="clay-card rounded-[24px] overflow-x-auto">
+            <div className="px-5 py-3.5 border-b border-amber-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-amber-700" />
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  ⚓ Danh sách Băng Hải Tặc &amp; Phân Quyền 3 Cấp Bậc ({users.length})
+                </h2>
+              </div>
+              <button
+                type="button"
+                data-testid="team-toggle-create-user-btn"
+                onClick={() => setShowCreateUserForm((v) => !v)}
+                className="clay-btn-primary rounded-xl px-3.5 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                {showCreateUserForm ? "Ẩn form tạo mới" : "+ Chiêu mộ nhân sự"}
+              </button>
+            </div>
 
         <table className="w-full text-left border-collapse text-xs sm:text-sm">
           <thead>
@@ -930,7 +1015,7 @@ export function TeamAdminView({
                       <div className="flex flex-wrap gap-1">
                         {leadMemberships.length === 0 ? (
                           <span className="text-xs text-slate-400 italic">
-                            Cấp 3 • Chỉ làm task được giao &amp; Order Media
+                            Cấp 3 • Chỉ làm task được giao &amp; Order
                           </span>
                         ) : (
                           leadMemberships.map((m) => (
@@ -1008,6 +1093,8 @@ export function TeamAdminView({
           </tbody>
         </table>
       </div>
+        </div>
+      )}
 
       <TeamEditUserModal
         user={editingUser as TeamEditUserTarget | null}

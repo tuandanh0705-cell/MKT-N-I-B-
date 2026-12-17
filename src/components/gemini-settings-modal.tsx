@@ -2,13 +2,11 @@
 
 import { useState } from "react";
 import {
-  Bot,
   CheckCircle2,
   ExternalLink,
   KeyRound,
   ShieldCheck,
   Trash2,
-  X,
 } from "lucide-react";
 import { useToast } from "@/components/toast-provider";
 import {
@@ -17,58 +15,11 @@ import {
   type GeminiConfigInfo,
 } from "@/lib/gemini-shared";
 
-interface GeminiSettingsModalProps {
-  open: boolean;
+interface GeminiSettingsPanelProps {
   initialConfig: GeminiConfigInfo;
   onClose: () => void;
   onSaved: (nextConfig: GeminiConfigInfo) => void;
-}
-
-export function GeminiSettingsModal({
-  open,
-  initialConfig,
-  onClose,
-  onSaved,
-}: GeminiSettingsModalProps) {
-  if (!open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-4"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-lg rounded-2xl border-2 border-sky-200 bg-white shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="px-5 py-4 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Bot className="w-5 h-5 text-amber-300" />
-            <div>
-              <h3 className="text-base font-extrabold">
-                Cấu hình Google Gemini AI (Check QC Output)
-              </h3>
-              <p className="text-[11px] text-slate-300">
-                Dùng chung cho toàn đội ngũ kiểm tra Content, Ảnh &amp; Brief
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg bg-white/10 hover:bg-white/20 p-1.5 text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-        <GeminiSettingsPanel
-          key={`${initialConfig.model}-${initialConfig.source}-${initialConfig.maskedKey || ""}`}
-          initialConfig={initialConfig}
-          onClose={onClose}
-          onSaved={onSaved}
-        />
-      </div>
-    </div>
-  );
+  closeOnSave?: boolean;
 }
 
 const PRESET_MODEL_IDS = new Set<string>(
@@ -80,7 +31,7 @@ export function GeminiSettingsPanel({
   onClose,
   onSaved,
   closeOnSave = true,
-}: Omit<GeminiSettingsModalProps, "open"> & { closeOnSave?: boolean }) {
+}: GeminiSettingsPanelProps) {
   const { showToast } = useToast();
   const resolvedInitialModel = initialConfig.model || DEFAULT_GEMINI_MODEL;
   const [apiKeyInput, setApiKeyInput] = useState("");

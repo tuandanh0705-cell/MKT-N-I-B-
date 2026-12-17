@@ -378,58 +378,6 @@ export function parseMemberCountText(raw?: string | null): number {
   return digits ? Math.min(99_999_999, Number(digits)) : 0;
 }
 
-export function getGroupFreshness(group: {
-  lastPostedAt: string | null;
-  targetCadence: string | null;
-  healthStatus: CommunityGroupHealthValue;
-  postingRule: CommunityGroupRuleValue;
-}): {
-  tone: "fresh" | "warn" | "stale" | "neutral";
-  label: string;
-  daysAgo: number | null;
-} {
-  if (group.healthStatus === "PAUSED" || group.healthStatus === "RESTRICTED") {
-    return { tone: "neutral", label: "Ngừng theo dõi", daysAgo: null };
-  }
-  if (group.postingRule === "COMMENT_ONLY") {
-    return { tone: "neutral", label: "Đi cmt seeding", daysAgo: null };
-  }
-  if (!group.lastPostedAt) {
-    return { tone: "warn", label: "Chưa có bài nào", daysAgo: null };
-  }
-  const lastMs = new Date(group.lastPostedAt).getTime();
-  if (Number.isNaN(lastMs)) {
-    return { tone: "neutral", label: "—", daysAgo: null };
-  }
-  const diffDays = Math.max(0, Math.floor((Date.now() - lastMs) / 86_400_000));
-  const cadence = (group.targetCadence || "").toLowerCase();
-  let maxDays = 7;
-  if (cadence.includes("hằng ngày") || cadence.includes("mỗi ngày")) {
-    maxDays = 2;
-  } else if (cadence.includes("3 bài")) {
-    maxDays = 3;
-  } else if (cadence.includes("2 bài")) {
-    maxDays = 4;
-  } else if (cadence.includes("chiến dịch")) {
-    maxDays = 14;
-  }
-
-  const label =
-    diffDays === 0
-      ? "Hôm nay"
-      : diffDays === 1
-        ? "Hôm qua"
-        : `${diffDays} ngày trước`;
-
-  if (diffDays > maxDays) {
-    return { tone: "stale", label: `Quá hạn (${label})`, daysAgo: diffDays };
-  }
-  if (diffDays === maxDays) {
-    return { tone: "warn", label: `Sắp đến hạn (${label})`, daysAgo: diffDays };
-  }
-  return { tone: "fresh", label, daysAgo: diffDays };
-}
-
 export interface ParsedBulkGroupRow {
   name: string;
   url: string | null;

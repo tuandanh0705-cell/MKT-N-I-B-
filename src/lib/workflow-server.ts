@@ -1,7 +1,17 @@
+import crypto from "node:crypto";
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { buildTaskVisibilityWhere } from "@/lib/permissions";
+import { safeDeleteBlobUrls } from "@/lib/blob-storage";
+import {
+  buildAssetImagePath,
+  buildUploadedVideoAssetPath,
+  extractUploadedVideoAssetId,
+} from "@/lib/inline-media";
+import { generateInlineMediaId } from "@/lib/inline-media-server";
 import type { AuthUser } from "@/lib/auth";
 import type {
+  AssetKind,
   Prisma,
   TaskPriority,
   TaskStatus,
@@ -190,13 +200,6 @@ export function sanitizeInternalPath(
 }
 
 /**
- * Chặn URI độc hại (`javascript:`, `vbscript:`, `data:text/html`...) trên các đường dẫn ngoài `AssetLink`.
- */
-export function isSafeExternalHttpUrl(raw: string): boolean {
-  return normalizeSafeExternalHttpUrl(raw) !== null;
-}
-
-/**
  * Chuẩn hóa URL tài nguyên bên ngoài an toàn (`http:` / `https:`), tự thêm `https://` nếu user dán domain trần (vd: `drive.google.com/...`).
  * Trả `null` với mọi scheme nguy hiểm (`javascript:`, `data:`, `vbscript:`, `file:`...).
  */
@@ -279,4 +282,332 @@ export function isSafePublicOutboundUrl(
   } catch {
     return false;
   }
+}
+
+/**
+ * Chỉ xóa các URL Vercel Blob thực sự không còn bản ghi `UploadedVideoAsset` nào tham chiếu,
+ * tránh xóa nhầm tệp Blob đang được bài viết cha hoặc bài viết chuyển tiếp dùng chung.
+ */
+export async function cleanupUnreferencedBlobUrls(
+  urls: Array<string | null | undefined>
+): Promise<void> {
+  const uniqueUrls = Array.from(
+    new Set(
+      urls
+        .filter((u): u is string => typeof u === "string" && u.trim().length > 0)
+        .map((u) => u.trim())
+    )
+  );
+  if (uniqueUrls.length === 0) return;
+
+  const stillReferenced = await prisma.uploadedVideoAsset.findMany({
+    where: { blobUrl: { in: uniqueUrls } },
+    select: { blobUrl: true },
+  });
+  const referencedSet = new Set(
+    stillReferenced
+      .map((r) => r.blobUrl?.trim())
+      .filter((u): u is string => Boolean(u))
+  );
+  const unreferenced = uniqueUrls.filter((u) => !referencedSet.has(u));
+  if (unreferenced.length > 0) {
+    await safeDeleteBlobUrls(unreferenced);
+  }
+}
+
+/**
+ * Xóa vĩnh viễn danh sách `Task` khớp điều kiện `where` kèm dọn nền các tệp Vercel Blob
+ * thuộc `UploadedVideoAsset` của các task đó nếu không còn tham chiếu nào khác.
+ */
+export async function purgeTasksWithBlobCleanup(
+  where: Prisma.TaskWhereInput
+): Promise<number> {
+  const linkedVideos = await prisma.uploadedVideoAsset.findMany({
+    where: {
+      task: where,
+      blobUrl: { not: null },
+    },
+    select: { blobUrl: true },
+  });
+  const candidateBlobUrls = linkedVideos
+    .map((v) => v.blobUrl)
+    .filter((u): u is string => Boolean(u));
+
+  const deleted = await prisma.task.deleteMany({ where });
+
+  if (candidateBlobUrls.length > 0) {
+    const runCleanup = async () => {
+      try {
+        await cleanupUnreferencedBlobUrls(candidateBlobUrls);
+      } catch {
+        // Bỏ qua lỗi dọn nền
+      }
+    };
+    try {
+      after(runCleanup);
+    } catch {
+      await runCleanup();
+    }
+  }
+
+  return deleted.count;
+}
+
+function buildVideoDedupSignature(v: {
+  blobUrl: string | null;
+  fileName: string | null;
+  sizeBytes: number;
+  mimeType: string;
+  durationSec: number | null;
+}): string {
+  if (v.blobUrl) return `blob:${v.blobUrl.trim()}`;
+  return `meta:${v.fileName || ""}:${v.sizeBytes}:${v.mimeType}:${v.durationSec ?? ""}`;
+}
+
+/**
+ * Nhân bản an toàn một `UploadedVideoAsset` sang `AssetLink` mới gắn với `targetTaskId`:
+ * - Nếu video lưu trên Vercel Blob: chia sẻ cùng `blobUrl` (0 tốn dung lượng nhân đôi) + khóa an toàn bằng ref-count khi xóa.
+ * - Nếu video lưu theo mảnh DB: sao chép các mảnh `UploadedVideoChunk` độc lập để xóa task gốc KHÔNG làm hỏng (404) bài đích.
+ */
+export async function cloneUploadedVideoAssetForLink(params: {
+  sourceVideoId: string;
+  targetTaskId: string;
+  kind: AssetKind;
+  label: string;
+  version: number;
+  sortOrder: number;
+  createdById: string;
+  existingVideoSigs?: Set<string>;
+}): Promise<{ assetLinkId: string; videoId: string; url: string } | null> {
+  const source = await prisma.uploadedVideoAsset.findUnique({
+    where: { id: params.sourceVideoId },
+    select: {
+      id: true,
+      uploaderId: true,
+      mimeType: true,
+      fileName: true,
+      sizeBytes: true,
+      chunkCount: true,
+      blobUrl: true,
+      width: true,
+      height: true,
+      durationSec: true,
+      chunks: {
+        orderBy: { chunkIndex: "asc" },
+        select: { chunkIndex: true, sizeBytes: true, data: true },
+      },
+    },
+  });
+  if (!source) return null;
+
+  const sig = buildVideoDedupSignature(source);
+  if (params.existingVideoSigs?.has(sig)) {
+    return null;
+  }
+
+  const newAssetLinkId = generateInlineMediaId("ast");
+  const newVideoId = `vid_${crypto.randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  const newUrl = buildUploadedVideoAssetPath(newVideoId);
+
+  const hasBlob = Boolean(source.blobUrl);
+  await prisma.$transaction([
+    prisma.assetLink.create({
+      data: {
+        id: newAssetLinkId,
+        taskId: params.targetTaskId,
+        kind: params.kind,
+        label: params.label || source.fileName || "Video Demo",
+        url: newUrl,
+        version: params.version,
+        sortOrder: params.sortOrder,
+        createdById: params.createdById,
+      },
+      select: { id: true },
+    }),
+    prisma.uploadedVideoAsset.create({
+      data: {
+        id: newVideoId,
+        taskId: params.targetTaskId,
+        assetLinkId: newAssetLinkId,
+        uploaderId: source.uploaderId,
+        mimeType: source.mimeType,
+        fileName: source.fileName,
+        sizeBytes: source.sizeBytes,
+        chunkCount: hasBlob ? 0 : source.chunks.length,
+        blobUrl: source.blobUrl,
+        width: source.width,
+        height: source.height,
+        durationSec: source.durationSec,
+        chunks:
+          !hasBlob && source.chunks.length > 0
+            ? {
+                create: source.chunks.map((c) => ({
+                  chunkIndex: c.chunkIndex,
+                  sizeBytes: c.sizeBytes,
+                  data: c.data,
+                })),
+              }
+            : undefined,
+      },
+      select: { id: true },
+    }),
+  ]);
+
+  params.existingVideoSigs?.add(sig);
+  return { assetLinkId: newAssetLinkId, videoId: newVideoId, url: newUrl };
+}
+
+/**
+ * Đồng bộ thành phẩm từ đơn con (Media Order) sang bài viết / task cha (`parentTaskId`)
+ * khi kiểm tra vòng 1 đạt hoặc Leader duyệt Final, chống trùng cả ảnh inline, link ngoài và video upload.
+ */
+export async function syncMediaDeliverablesToParentTask(params: {
+  childTaskId: string;
+  childCode: string;
+  childRequesterId: string;
+  childCreatedAt: Date;
+  childAssigneeIds: Set<string>;
+  parentTaskId: string;
+}): Promise<number> {
+  const [childAssets, parentAssets] = await Promise.all([
+    prisma.assetLink.findMany({
+      where: { taskId: params.childTaskId },
+      orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
+      select: {
+        id: true,
+        kind: true,
+        label: true,
+        url: true,
+        inlineData: true,
+        createdById: true,
+        createdAt: true,
+      },
+    }),
+    prisma.assetLink.findMany({
+      where: { taskId: params.parentTaskId },
+      select: {
+        url: true,
+        inlineData: true,
+        sortOrder: true,
+        version: true,
+        kind: true,
+        uploadedVideo: {
+          select: {
+            blobUrl: true,
+            fileName: true,
+            sizeBytes: true,
+            mimeType: true,
+            durationSec: true,
+          },
+        },
+      },
+    }),
+  ]);
+
+  const requesterIsAssignee = params.childAssigneeIds.has(params.childRequesterId);
+  const taskCreatedMs = params.childCreatedAt.getTime();
+  const deliverables = childAssets.filter((a) => {
+    if (a.kind === "BRIEF_REF") return false;
+    if (a.kind === "FINAL" || a.kind === "PUBLISHED_LINK") return true;
+    const attachedAtCreation =
+      Math.abs(a.createdAt.getTime() - taskCreatedMs) <= 15_000;
+    const isRequesterDemoRef =
+      a.kind === "DEMO" &&
+      ((a.createdById === params.childRequesterId && !requesterIsAssignee) ||
+        attachedAtCreation);
+    return !isRequesterDemoRef;
+  });
+
+  if (deliverables.length === 0) return 0;
+
+  const existingParentUrls = new Set(parentAssets.map((a) => a.url.trim()));
+  const existingParentInline = new Set(
+    parentAssets
+      .map((a) => a.inlineData)
+      .filter((d): d is string => Boolean(d))
+  );
+  const existingParentVideoSigs = new Set(
+    parentAssets
+      .map((a) => (a.uploadedVideo ? buildVideoDedupSignature(a.uploadedVideo) : null))
+      .filter((s): s is string => Boolean(s))
+  );
+
+  let nextParentSort =
+    parentAssets.reduce(
+      (max, a) =>
+        typeof a.sortOrder === "number" ? Math.max(max, a.sortOrder) : max,
+      -1
+    ) + 1;
+  let nextFinalVer = parentAssets.filter((a) => a.kind === "FINAL").length;
+
+  const assetsToSync: Prisma.AssetLinkCreateManyInput[] = [];
+  let syncedCount = 0;
+
+  for (const asset of deliverables) {
+    const label = asset.label || `Thành phẩm Media (${params.childCode})`;
+    const targetKind: AssetKind =
+      asset.kind === "PUBLISHED_LINK" ? "PUBLISHED_LINK" : "FINAL";
+
+    if (asset.inlineData) {
+      if (existingParentInline.has(asset.inlineData)) continue;
+      existingParentInline.add(asset.inlineData);
+      const newInlineId = generateInlineMediaId("ast");
+      nextFinalVer += 1;
+      assetsToSync.push({
+        id: newInlineId,
+        taskId: params.parentTaskId,
+        kind: "FINAL",
+        label,
+        url: buildAssetImagePath(newInlineId),
+        inlineData: asset.inlineData,
+        version: nextFinalVer,
+        sortOrder: nextParentSort++,
+        createdById: asset.createdById,
+      });
+      continue;
+    }
+
+    const cleanUrl = asset.url.trim();
+    if (!cleanUrl || existingParentUrls.has(cleanUrl)) continue;
+
+    const uploadedVideoId = extractUploadedVideoAssetId(cleanUrl);
+    if (uploadedVideoId) {
+      const cloned = await cloneUploadedVideoAssetForLink({
+        sourceVideoId: uploadedVideoId,
+        targetTaskId: params.parentTaskId,
+        kind: targetKind,
+        label,
+        version: nextFinalVer + 1,
+        sortOrder: nextParentSort,
+        createdById: asset.createdById,
+        existingVideoSigs: existingParentVideoSigs,
+      });
+      if (cloned) {
+        nextFinalVer += 1;
+        nextParentSort += 1;
+        existingParentUrls.add(cloned.url);
+        syncedCount += 1;
+      }
+      continue;
+    }
+
+    existingParentUrls.add(cleanUrl);
+    nextFinalVer += 1;
+    assetsToSync.push({
+      taskId: params.parentTaskId,
+      kind: targetKind,
+      label,
+      url: cleanUrl,
+      version: nextFinalVer,
+      sortOrder: nextParentSort++,
+      createdById: asset.createdById,
+    });
+  }
+
+  if (assetsToSync.length > 0) {
+    await prisma.assetLink.createMany({ data: assetsToSync });
+    syncedCount += assetsToSync.length;
+  }
+
+  return syncedCount;
 }

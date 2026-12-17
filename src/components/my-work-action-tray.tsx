@@ -507,7 +507,7 @@ export function MyWorkDelegatedTracker({
                     </span>
                     {t.isMediaOrder && (
                       <span className="rounded-md bg-violet-50 border border-violet-200 px-1.5 py-0.5 text-[10px] font-extrabold text-violet-800">
-                        📦 Order Media
+                        📦 Order
                       </span>
                     )}
                     <button

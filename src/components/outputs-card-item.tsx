@@ -22,7 +22,10 @@ import { TaskAssigneesBadges } from "@/components/task-assignees-badges";
 import { TaskStatusBadge } from "@/components/status-badge";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
-import { isInlineUploadedMedia } from "@/lib/inline-media";
+import {
+  isInlineUploadedMedia,
+  isUploadedVideoAssetPath,
+} from "@/lib/inline-media";
 import {
   VIDEO_ORDER_KIND_META,
   countFilledScriptRows,
@@ -303,7 +306,7 @@ export function OutputsCardItem({
         )}
 
         {/* Visual Previews & Deliverables */}
-        {(a.imagePreviews.length > 0 ||
+        {(a.mediaPreviews.length > 0 ||
           a.deliverableAssets.length > 0 ||
           a.mediaBriefItems.length > 0 ||
           Boolean(t.productLink)) && (
@@ -325,24 +328,42 @@ export function OutputsCardItem({
               )}
             </div>
 
-            {a.imagePreviews.length > 0 && (
+            {a.mediaPreviews.length > 0 && (
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                {a.imagePreviews.slice(0, 4).map((p) => (
-                  <CardThumbnail
-                    key={p.asset.id}
-                    src={p.previewUrl}
-                    alt={p.asset.label}
-                    label={p.asset.label}
-                    onClick={onInspect}
-                  />
-                ))}
-                {a.imagePreviews.length > 4 && (
+                {a.mediaPreviews.slice(0, 4).map((p) =>
+                  p.mediaType === "VIDEO" ? (
+                    <button
+                      key={p.asset.id}
+                      type="button"
+                      onClick={onInspect}
+                      className="group relative h-24 w-28 sm:w-32 rounded-xl border border-violet-300 bg-slate-900 overflow-hidden shrink-0 cursor-pointer hover:border-amber-400 transition flex flex-col items-center justify-center gap-1 p-2"
+                      title={`Xem video: ${p.asset.label}`}
+                    >
+                      <Film className="w-6 h-6 text-amber-300 group-hover:scale-110 transition-transform" />
+                      <span className="rounded-full bg-violet-500/80 text-white px-2 py-0.5 text-[9.5px] font-extrabold">
+                        Phát Video
+                      </span>
+                      <span className="absolute bottom-1 left-1 right-1 rounded bg-slate-950/75 px-1.5 py-0.5 text-[10px] font-bold text-white truncate">
+                        {p.asset.label}
+                      </span>
+                    </button>
+                  ) : (
+                    <CardThumbnail
+                      key={p.asset.id}
+                      src={p.previewUrl}
+                      alt={p.asset.label}
+                      label={p.asset.label}
+                      onClick={onInspect}
+                    />
+                  )
+                )}
+                {a.mediaPreviews.length > 4 && (
                   <button
                     type="button"
                     onClick={onInspect}
                     className="h-24 w-20 rounded-xl border border-amber-300 bg-amber-100/70 text-amber-900 text-xs font-extrabold shrink-0 cursor-pointer"
                   >
-                    +{a.imagePreviews.length - 4} ảnh
+                    +{a.mediaPreviews.length - 4} tệp
                   </button>
                 )}
               </div>
@@ -350,22 +371,28 @@ export function OutputsCardItem({
 
             {a.deliverableAssets.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {a.deliverableAssets.map((asset) =>
-                  isInlineUploadedMedia(asset.url) ? (
+                {a.deliverableAssets.map((asset) => {
+                  const isInlineImg = isInlineUploadedMedia(asset.url);
+                  const isUploadedVid = isUploadedVideoAssetPath(asset.url);
+                  return isInlineImg || isUploadedVid ? (
                     <button
                       key={asset.id}
                       type="button"
                       onClick={onInspect}
                       className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white hover:border-amber-300 px-2.5 py-1 text-[11px] font-bold text-slate-700 cursor-pointer"
                     >
-                      <span className="text-amber-700">
+                      <span
+                        className={
+                          isUploadedVid ? "text-violet-700" : "text-amber-700"
+                        }
+                      >
                         {ASSET_KIND_LABEL[asset.kind] || asset.kind}
                       </span>
                       <span className="truncate max-w-[140px]">
                         {asset.label}
                       </span>
                       <span className="text-[10px] text-slate-400">
-                        (Ảnh tải lên)
+                        ({isUploadedVid ? "Video tải lên" : "Ảnh tải lên"})
                       </span>
                     </button>
                   ) : (
@@ -387,8 +414,8 @@ export function OutputsCardItem({
                       </span>
                       <ExternalLink className="w-3 h-3 text-slate-400" />
                     </a>
-                  )
-                )}
+                  );
+                })}
               </div>
             )}
 
@@ -485,7 +512,7 @@ export function OutputsCardItem({
             className="rounded-xl clay-btn-ocean px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            Check &amp; Preview Output
+            Check Output
           </button>
           <button
             type="button"

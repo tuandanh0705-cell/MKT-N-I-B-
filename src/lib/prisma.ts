@@ -35,19 +35,22 @@ function createPrismaClient() {
   }
 
   // `prisma dev` (PGlite local TCP proxy) chỉ ổn định với 1 kết nối tuần tự (max=1) và idleTimeoutMillis=1
-  // để tránh mở >=2 socket song song gây P1017 ConnectionClosed; còn PostgreSQL thật (Neon/VPS) dùng max=10.
+  // để tránh mở >=2 socket song song gây P1017 ConnectionClosed; trên Vercel serverless giữ pool nhỏ (max=3)
+  // và cho phép giải phóng socket rảnh nhanh để tránh cạn kết nối Neon khi mở rộng nhiều lambda.
   const isLocalPrismaDev =
     connectionString.includes("localhost:51214") ||
     connectionString.includes("127.0.0.1:51214");
+  const isVercelRuntime = Boolean(process.env.VERCEL);
 
   const pool =
     globalForPrisma.pgPool ??
     new Pool({
       connectionString,
-      max: isLocalPrismaDev ? 1 : 10,
-      idleTimeoutMillis: isLocalPrismaDev ? 1 : 10_000,
+      max: isLocalPrismaDev ? 1 : isVercelRuntime ? 3 : 10,
+      idleTimeoutMillis: isLocalPrismaDev ? 1 : isVercelRuntime ? 5_000 : 10_000,
       connectionTimeoutMillis: isLocalPrismaDev ? 0 : 10_000,
       keepAlive: !isLocalPrismaDev,
+      allowExitOnIdle: true,
     });
 
   pool.on("error", (err) => {

@@ -106,6 +106,7 @@ interface ProjectWorkspaceProps {
   baseChannelSuggestions?: ProjectChannelSuggestions;
   currentUserId: string;
   currentUserRole: UserRole;
+  currentUserLeadProjectIds?: string[];
   initialAiConfig?: GeminiConfigInfo;
   initialGroupSeedingBundle?: GroupSeedingBundle | null;
   initialTab?: string;
@@ -144,6 +145,7 @@ export function ProjectWorkspace({
   baseChannelSuggestions,
   currentUserId,
   currentUserRole,
+  currentUserLeadProjectIds,
   initialAiConfig = {
     configured: false,
     source: "NONE",
@@ -999,7 +1001,7 @@ export function ProjectWorkspace({
                 data-testid="project-more-menu-btn"
                 onClick={() => setMoreMenuOpen((v) => !v)}
                 aria-label="Tiện ích dự án"
-                title="Tiện ích dự án (Order Media, Link tổng, Tài nguyên, Sửa KPI)"
+                title="Tiện ích dự án (Order, Link tổng, Tài nguyên, Sửa KPI)"
                 className="clay-pill rounded-2xl hover:bg-blue-50/60 text-slate-700 px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition"
               >
                 <MoreHorizontal className="w-4 h-4 text-blue-600" />
@@ -1049,8 +1051,8 @@ export function ProjectWorkspace({
                   >
                     <Plus className="w-3.5 h-3.5 text-blue-600" />
                     {canManageProject
-                      ? "Order Media / Giao việc mới"
-                      : "Order Media (Des / Edit)"}
+                      ? "Order / Giao việc mới"
+                      : "Order (Des / Edit)"}
                   </button>
 
                   {project.masterResourceUrl && (
@@ -1733,6 +1735,8 @@ export function ProjectWorkspace({
         initialCapacity={capacity}
         channelSuggestions={mergedChannelSuggestions}
         currentUserId={currentUserId}
+        currentUserRole={currentUserRole}
+        leadProjectIds={currentUserLeadProjectIds}
         defaultAssigneeId={
           matrixDefaults.orderMode === "MEDIA" ? undefined : currentUserId
         }

@@ -106,18 +106,6 @@ export function deriveInitials(name: string): string {
   return name.trim().slice(0, 2).toUpperCase() || "ME";
 }
 
-export function resolvePreviewImages(rawUrls: Array<string | null | undefined>): string[] {
-  const out: string[] = [];
-  for (const raw of rawUrls) {
-    if (!raw) continue;
-    const preview = extractAssetPreviewMedia(raw)?.url ?? null;
-    if (preview && !out.includes(preview)) {
-      out.push(preview);
-    }
-  }
-  return out;
-}
-
 /** Sinh số tương tác giả lập ổn định theo seed (chỉ để xem trước trực quan). */
 function stableHash(seed: string): number {
   let h = 2166136261;

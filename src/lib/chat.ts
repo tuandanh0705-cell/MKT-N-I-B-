@@ -102,22 +102,6 @@ export const CHAT_MESSAGE_SELECT = {
   },
 } satisfies Prisma.ChatMessageSelect;
 
-export const CHAT_MESSAGE_INCLUDE = {
-  sender: { select: CHAT_USER_SELECT },
-  replyTo: {
-    select: {
-      id: true,
-      senderId: true,
-      content: true,
-      isAnonymous: true,
-      anonymousAlias: true,
-      attachmentUrl: true,
-      isDeleted: true,
-      sender: { select: { name: true } },
-    },
-  },
-} as const;
-
 export interface RawChatReplyTo {
   id: string;
   senderId: string;

@@ -4,7 +4,9 @@ import { useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   ExternalLink,
+  Film,
   Link2,
   Plus,
   RotateCcw,
@@ -17,7 +19,14 @@ import { TaskFeedbackChat } from "@/components/task-feedback-chat";
 import { useToast } from "@/components/toast-provider";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
-import { isInlineUploadedMedia } from "@/lib/inline-media";
+import {
+  buildUploadedVideoAssetDownloadPath,
+  extractGoogleDriveFileId,
+  extractUploadedVideoAssetId,
+  isInlineUploadedMedia,
+  isUploadedVideoAssetPath,
+  markGoogleDriveVideoUrl,
+} from "@/lib/inline-media";
 import { getAssetDomainLabel } from "@/lib/output-helpers";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
 import { formatTaskAssigneesLabel } from "@/lib/task-assignees";
@@ -70,6 +79,9 @@ export function OutputInspectorQcPanel({
   const [assetKind, setAssetKind] = useState<AssetKind>("FINAL");
   const [assetLabel, setAssetLabel] = useState("");
   const [assetUrl, setAssetUrl] = useState("");
+  const [markDriveAsVideo, setMarkDriveAsVideo] = useState(
+    task.taskType === "MEDIA_VIDEO"
+  );
 
   const [customAiFocus, setCustomAiFocus] = useState("");
   const [savingAiComment, setSavingAiComment] = useState(false);
@@ -119,16 +131,24 @@ export function OutputInspectorQcPanel({
 
   async function handleQuickAddAsset(e: React.FormEvent) {
     e.preventDefault();
-    if (!assetUrl.trim()) return;
+    const rawUrl = assetUrl.trim();
+    if (!rawUrl) return;
+    const isDriveLink = Boolean(extractGoogleDriveFileId(rawUrl));
+    const finalUrl =
+      isDriveLink && markDriveAsVideo ? markGoogleDriveVideoUrl(rawUrl) : rawUrl;
     const ok = await patchTask(
       {
         newAsset: {
           kind: assetKind,
-          label: assetLabel.trim() || undefined,
-          url: assetUrl.trim(),
+          label:
+            assetLabel.trim() ||
+            (isDriveLink && markDriveAsVideo ? "Video Google Drive" : undefined),
+          url: finalUrl,
         },
       },
-      "Đã gắn link sản phẩm Output."
+      isDriveLink && markDriveAsVideo
+        ? "Đã gắn Video Google Drive phát trực tiếp!"
+        : "Đã gắn link sản phẩm Output."
     );
     if (ok) {
       setAssetUrl("");
@@ -256,6 +276,8 @@ export function OutputInspectorQcPanel({
                       ? "bg-sky-50 text-sky-700 border-sky-200"
                       : "bg-slate-100 text-slate-700 border-slate-200";
               const isDataImage = isInlineUploadedMedia(asset.url);
+              const uploadedVideoId = extractUploadedVideoAssetId(asset.url);
+              const isUploadedVideo = Boolean(uploadedVideoId) || isUploadedVideoAssetPath(asset.url);
               return (
                 <div
                   key={asset.id}
@@ -269,6 +291,11 @@ export function OutputInspectorQcPanel({
                         alt={asset.label}
                         className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
                       />
+                    )}
+                    {isUploadedVideo && (
+                      <div className="w-9 h-9 rounded-lg bg-slate-900 text-amber-300 border border-violet-300 flex items-center justify-center shrink-0">
+                        <Film className="w-4 h-4" />
+                      </div>
                     )}
                     <div className="min-w-0 flex-1 space-y-0.5">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -287,7 +314,18 @@ export function OutputInspectorQcPanel({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
-                    {!isDataImage && (
+                    {isUploadedVideo && uploadedVideoId ? (
+                      <a
+                        href={buildUploadedVideoAssetDownloadPath(uploadedVideoId)}
+                        download
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-lg border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-700 px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1"
+                      >
+                        <Download className="w-3 h-3" />
+                        Tải
+                      </a>
+                    ) : !isDataImage ? (
                       <a
                         href={asset.url}
                         target="_blank"
@@ -297,7 +335,7 @@ export function OutputInspectorQcPanel({
                         <ExternalLink className="w-3 h-3" />
                         Mở
                       </a>
-                    )}
+                    ) : null}
                     <button
                       type="button"
                       disabled={acting}
@@ -364,6 +402,17 @@ export function OutputInspectorQcPanel({
               Gắn
             </button>
           </div>
+          {Boolean(extractGoogleDriveFileId(assetUrl)) && (
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-violet-800 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={markDriveAsVideo}
+                onChange={(e) => setMarkDriveAsVideo(e.target.checked)}
+                className="w-3.5 h-3.5 rounded border-violet-300 text-violet-600 focus:ring-violet-500"
+              />
+              🎬 Phát trực tiếp dạng Video Google Drive
+            </label>
+          )}
         </form>
       </div>
 
@@ -431,8 +480,8 @@ export function OutputInspectorQcPanel({
             </div>
             <p className="text-[11px] text-cyan-900/80 leading-relaxed">
               {task.parentTask
-                ? `Đơn này gắn với bài [${task.parentTask.code}]. Đạt thì chốt nhận vào bài rồi gửi trọn bộ lên Leader duyệt 1 lần.`
-                : "Kiểm tra sản phẩm đạt để đẩy lên Leader duyệt cuối hoặc chốt nhận xong luôn đối với đơn nhỏ."}
+                ? `Đơn này gắn với bài [${task.parentTask.code}]. Đạt thì đồng bộ thành phẩm vào bài rồi gửi Leader duyệt cuối.`
+                : "Kiểm tra sản phẩm đạt để đẩy lên Leader duyệt cuối, hoặc trả Media sửa lại nếu chưa khớp brief."}
             </p>
           </div>
 

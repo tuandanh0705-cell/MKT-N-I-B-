@@ -620,7 +620,7 @@ export function MyWorkMediaOrdersBoard({
         >
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-wide text-violet-800">
-              Chờ Leader duyệt
+              Chờ check / duyệt
             </span>
           </div>
           <div className="mt-1 flex items-baseline gap-2">

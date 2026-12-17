@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { sendMktEmail } from "@/lib/mailer";
 import { sendWebPushToUser } from "@/lib/webpush";
@@ -15,8 +16,8 @@ interface NotifyOptions {
 }
 
 /**
- * Tạo thông báo trong Web App, tự động bắn Web Push PWA ra điện thoại,
- * và tùy chọn gửi Gmail ngay lập tức cho các sự kiện quan trọng.
+ * Tạo thông báo trong Web App (ghi DB ngay để chuông & badge đồng bộ tức thì),
+ * đồng thời đẩy Web Push PWA + Gmail song song trong nền qua `after()` để không chặn thời gian phản hồi API.
  */
 export async function createNotification({
   userId,
@@ -35,9 +36,6 @@ export async function createNotification({
 
   if (!user || !user.isActive) return null;
 
-  let emailSent = false;
-  let emailError: string | null = null;
-
   const created = await prisma.notification.create({
     data: {
       userId: user.id,
@@ -49,32 +47,54 @@ export async function createNotification({
     },
   });
 
-  if (sendPushNow) {
-    await sendWebPushToUser(user.id, {
-      title: `[MKT Hub] ${title}`,
-      body: message,
-      url: linkUrl || "/",
-      tag: `mkt-notif-${created.id}`,
-    });
+  if (!sendPushNow && !sendEmailNow) {
+    return created;
   }
 
-  if (sendEmailNow) {
-    const mailRes = await sendMktEmail({
-      to: user.email,
-      subject: `[MKT Hub] ${title}`,
-      title,
-      bodyLines: [`Xin chào ${user.name},`, message],
-      actionLabel,
-      actionUrl: linkUrl || "/",
-    });
-    emailSent = mailRes.sent;
-    emailError = mailRes.error ?? null;
-    if (emailSent || emailError) {
-      return prisma.notification.update({
-        where: { id: created.id },
-        data: { emailSent, emailError },
-      });
+  const deliverExternal = async () => {
+    const jobs: Array<Promise<unknown>> = [];
+
+    if (sendPushNow) {
+      jobs.push(
+        sendWebPushToUser(user.id, {
+          title: `[MKT Hub] ${title}`,
+          body: message,
+          url: linkUrl || "/",
+          tag: `mkt-notif-${created.id}`,
+        })
+      );
     }
+
+    if (sendEmailNow) {
+      jobs.push(
+        (async () => {
+          const mailRes = await sendMktEmail({
+            to: user.email,
+            subject: `[MKT Hub] ${title}`,
+            title,
+            bodyLines: [`Xin chào ${user.name},`, message],
+            actionLabel,
+            actionUrl: linkUrl || "/",
+          });
+          const emailSent = mailRes.sent;
+          const emailError = mailRes.error ?? null;
+          if (emailSent || emailError) {
+            await prisma.notification.update({
+              where: { id: created.id },
+              data: { emailSent, emailError },
+            });
+          }
+        })()
+      );
+    }
+
+    await Promise.allSettled(jobs);
+  };
+
+  try {
+    after(deliverExternal);
+  } catch {
+    await deliverExternal();
   }
 
   return created;

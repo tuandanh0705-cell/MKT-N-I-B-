@@ -1,7 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, Plus, RotateCcw, Settings2, Target, X } from "lucide-react";
+import {
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Plus,
+  RotateCcw,
+  Settings2,
+  Target,
+  X,
+} from "lucide-react";
 import { DailyKpiTargetEditor } from "@/components/daily-kpi-editor";
 import { useToast } from "@/components/toast-provider";
 import type {
@@ -45,6 +54,7 @@ export function MyWorkDailyKpiPanel({
 }: MyWorkDailyKpiPanelProps) {
   const { showToast } = useToast();
   const [editing, setEditing] = useState(false);
+  const [showBreakdown, setShowBreakdown] = useState(false);
   const [draftItems, setDraftItems] = useState<DailyKpiItem[]>(targets);
   const [savingConfig, setSavingConfig] = useState(false);
 
@@ -133,6 +143,24 @@ export function MyWorkDailyKpiPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          {kpiSummary.breakdown.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowBreakdown((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 transition cursor-pointer"
+            >
+              {showBreakdown ? (
+                <>
+                  Thu gọn <ChevronUp className="w-3 h-3" />
+                </>
+              ) : (
+                <>
+                  Chi tiết ({kpiSummary.breakdown.length}){" "}
+                  <ChevronDown className="w-3 h-3" />
+                </>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => (editing ? setEditing(false) : openEditor())}
@@ -158,7 +186,7 @@ export function MyWorkDailyKpiPanel({
       {editing && (
         <div className="rounded-xl border border-amber-300 bg-white p-3 space-y-2.5 shadow-xs">
           <div className="text-xs font-bold text-slate-800">
-            Cài chỉ tiêu KPI mỗi ngày (hệ thống tự cộng sản lượng từ Task thật &amp; Order Media của bạn, không tự đẻ task giả):
+            Cài chỉ tiêu KPI mỗi ngày (hệ thống tự cộng sản lượng từ Task thật &amp; Order của bạn, không tự đẻ task giả):
           </div>
           <DailyKpiTargetEditor
             items={draftItems}
@@ -187,7 +215,7 @@ export function MyWorkDailyKpiPanel({
         </div>
       )}
 
-      {kpiSummary.breakdown.length > 0 && (
+      {showBreakdown && kpiSummary.breakdown.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
           {kpiSummary.breakdown.map((row: DailyKpiProgressRow) => {
             const donePct = Math.min(

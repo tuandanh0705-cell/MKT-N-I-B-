@@ -14,7 +14,6 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  X,
 } from "lucide-react";
 import { useToast } from "@/components/toast-provider";
 import type {
@@ -24,8 +23,7 @@ import type {
 } from "@/lib/gemini-shared";
 import type { SimpleProject } from "@/types/crm";
 
-interface QcStandardsManagerModalProps {
-  open: boolean;
+interface QcStandardsManagerPanelProps {
   projects: SimpleProject[];
   onClose: () => void;
   onStandardsChanged?: (activeCount: number, includeDefaultQc: boolean) => void;
@@ -51,54 +49,11 @@ const SAMPLE_STANDARD_TEMPLATE = `1. GIỌNG VĂN & THÔNG ĐIỆP (CONTENT):
 3. YÊU CẦU KIỂM DUYỆT CHUNG:
 - Kiểm tra kỹ số liệu, giá bán, chương trình ưu đãi trước khi gửi Leader duyệt.`;
 
-export function QcStandardsManagerModal(props: QcStandardsManagerModalProps) {
-  if (!props.open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-50 clay-backdrop flex items-center justify-center p-3 sm:p-5 overflow-y-auto"
-      onClick={props.onClose}
-    >
-      <div
-        className="w-full max-w-5xl clay-modal rounded-[28px] overflow-hidden my-auto max-h-[92vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="px-5 py-4 clay-sidebar !rounded-none !border-0 text-white flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BookOpenCheck className="w-6 h-6 text-amber-300 shrink-0" />
-            <div>
-              <h3 className="text-base sm:text-lg font-extrabold">
-                Tài Liệu Tiêu Chí &amp; Tiêu Chuẩn QC (Chỉ Leader Quản Lý)
-              </h3>
-              <p className="text-[11px] sm:text-xs text-slate-300">
-                Google Gemini sẽ căn cứ trực tiếp vào các tài liệu bạn đưa lên tại đây để chấm bài Content, Ấn phẩm Ảnh &amp; Video của cả team.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={props.onClose}
-            className="rounded-xl bg-white/10 hover:bg-white/20 p-1.5 text-white cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <QcStandardsManagerPanel
-          projects={props.projects}
-          onClose={props.onClose}
-          onStandardsChanged={props.onStandardsChanged}
-        />
-      </div>
-    </div>
-  );
-}
-
 export function QcStandardsManagerPanel({
   projects,
   onClose,
   onStandardsChanged,
-}: Omit<QcStandardsManagerModalProps, "open">) {
+}: QcStandardsManagerPanelProps) {
   const { showToast } = useToast();
 
   const [docs, setDocs] = useState<QcStandardDocItem[]>([]);

@@ -255,14 +255,14 @@ export async function runScheduledReminder(
         data: {
           userId: reviewerId,
           type: "REMINDER",
-          title: `👀 Còn ${rTasks.length} đơn Media chờ bạn check vòng 1`,
-          message: `Media đã nộp ${rTasks.length} sản phẩm đang chờ bạn kiểm tra để chốt nhận hoặc đẩy Leader duyệt trước 16:00.`,
+          title: `👀 Còn ${rTasks.length} đơn Order chờ bạn check vòng 1`,
+          message: `Media đã nộp ${rTasks.length} sản phẩm đang chờ bạn kiểm tra vòng 1 trước khi đẩy Leader duyệt cuối trước 16:00.`,
           linkUrl: "/outputs?readiness=NEEDS_REVIEW",
         },
       });
       await sendWebPushToUser(reviewerId, {
-        title: `👀 ${rTasks.length} đơn Media chờ bạn check vòng 1`,
-        body: "Kiểm tra nhanh để chốt nhận vào bài hoặc trình Leader duyệt trước 16:00.",
+        title: `👀 ${rTasks.length} đơn Order chờ bạn check vòng 1`,
+        body: "Kiểm tra nhanh vòng 1 để trả Media sửa hoặc trình Leader duyệt cuối trước 16:00.",
         url: "/outputs?readiness=NEEDS_REVIEW",
       });
       notificationsCreated++;
@@ -390,7 +390,7 @@ export async function runScheduledReminder(
           userId: user.id,
           type: "REMINDER",
           title: "17:30 — Bàn giao ấn phẩm cuối ngày",
-          message: `Còn ${list.length} order Media đến hạn hôm nay cần gắn link.`,
+          message: `Còn ${list.length} đơn Order đến hạn hôm nay cần gắn link.`,
           linkUrl: "/my-work",
           emailSent: mailRes.sent,
           emailError: mailRes.error,
@@ -398,7 +398,7 @@ export async function runScheduledReminder(
       });
       await sendWebPushToUser(user.id, {
         title: "17:30 — Bàn giao ấn phẩm cuối ngày",
-        body: `Còn ${list.length} order Media đến hạn hôm nay cần gắn link.`,
+        body: `Còn ${list.length} đơn Order đến hạn hôm nay cần gắn link.`,
         url: "/my-work",
       });
       notificationsCreated++;
@@ -433,7 +433,7 @@ export async function runScheduledReminder(
       if (!member.departmentScope.startsWith("CONTENT")) continue;
       const mailRes = await sendMktEmail({
         to: member.email,
-        subject: "[Thứ 6 - 12:00] Nhắc chốt Plan Content tuần tới & Brief Order Media",
+        subject: "[Thứ 6 - 12:00] Nhắc chốt Plan Content tuần tới & Brief Order",
         title: "Chốt kế hoạch tuần mới (Thứ 6)",
         bodyLines: [
           `Chào ${member.name}, hôm nay là Thứ 6 — vui lòng cập nhật các task/bài đăng tuần tới vào dự án để Leader duyệt trước 16:00 và đặt Brief cho Media (trước ít nhất 2 ngày, tránh T7/CN).`,

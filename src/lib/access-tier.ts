@@ -46,7 +46,7 @@ export const ACCESS_TIER_META: Record<
     badgeLabel: "Cấp 2 • Phụ trách dự án",
     emoji: "🧭",
     description:
-      "Quản trị toàn bộ không gian dự án được giao phụ trách, điều phối việc trong dự án, Order Media và check vòng 1 trước khi gửi Leader.",
+      "Quản trị toàn bộ không gian dự án được giao phụ trách, điều phối việc trong dự án, gửi Order và check vòng 1 trước khi gửi Leader.",
     badgeClass:
       "bg-blue-50 text-blue-800 border border-blue-200",
     sidebarPillClass:
@@ -60,7 +60,7 @@ export const ACCESS_TIER_META: Record<
     badgeLabel: "Cấp 3 • Nhận task",
     emoji: "🎯",
     description:
-      "Tập trung thực hiện các task được giao, chủ động Order Media (Des / Edit) cho task mình nhận và check vòng 1 trước khi gửi Leader duyệt cuối.",
+      "Tập trung thực hiện các task được giao, chủ động Order (Des / Edit) cho task mình nhận và check vòng 1 trước khi gửi Leader duyệt cuối.",
     badgeClass:
       "bg-slate-100 text-slate-700 border border-slate-200",
     sidebarPillClass:

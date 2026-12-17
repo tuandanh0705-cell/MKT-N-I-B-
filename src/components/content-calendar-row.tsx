@@ -1009,7 +1009,7 @@ export function ContentCalendarRow({
             className="rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
           >
             <Camera className="w-3 h-3" />
-            Order Media
+            Order
           </button>
 
           {deletable && (

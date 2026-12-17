@@ -1745,7 +1745,7 @@ export function ChatWorkspace({
                 Thả ảnh, video hoặc tệp tài liệu vào đây để gửi
               </div>
               <div className="text-xs text-blue-700/80">
-                Hỗ trợ chọn nhiều tệp (tối đa {MAX_CHAT_ATTACHMENTS_PER_MESSAGE}) • PDF, Word, Excel, ZIP, Video, Ảnh… tối đa 25MB/tệp
+                Hỗ trợ chọn nhiều tệp (tối đa {MAX_CHAT_ATTACHMENTS_PER_MESSAGE}) • Video (tới 2GB), PDF, Word, Excel, ZIP, Ảnh…
               </div>
             </div>
           )}
@@ -1892,7 +1892,7 @@ export function ChatWorkspace({
                   </label>
 
                   <label
-                    title="Gửi video từ máy (MP4, WebM, MOV • tối đa 25MB/video)"
+                    title="Gửi video từ máy (MP4, WebM, MOV • tới 2GB qua Vercel Blob, hoặc dán link Google Drive)"
                     className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-700 hover:bg-amber-50 cursor-pointer shrink-0"
                   >
                     <Film className="w-3.5 h-3.5 text-rose-500" />
@@ -1912,7 +1912,7 @@ export function ChatWorkspace({
                   </label>
 
                   <label
-                    title="Gửi tệp tài liệu các loại (PDF, Word, Excel, PowerPoint, ZIP, âm thanh, PSD/AI… • tối đa 25MB/tệp)"
+                    title="Gửi tệp tài liệu các loại (PDF, Word, Excel, PowerPoint, ZIP, âm thanh, PSD/AI… • tới 500MB qua Vercel Blob)"
                     className="rounded-full px-2 py-1 text-[11px] font-semibold inline-flex items-center gap-1 border bg-white border-amber-200 text-slate-700 hover:bg-amber-50 cursor-pointer shrink-0"
                   >
                     <Paperclip className="w-3.5 h-3.5 text-sky-600" />

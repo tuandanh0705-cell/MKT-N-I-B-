@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Film,
   Link2,
+  Play,
   Trash2,
   X,
   ZoomIn,
@@ -115,6 +116,9 @@ export function AssetPreviewGallery({
   testIdPrefix = "asset-gallery",
 }: AssetPreviewGalleryProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [drivePlayerByFileId, setDrivePlayerByFileId] = useState<
+    Record<string, boolean>
+  >({});
 
   const imageItems: Array<GalleryAssetItem & { previewUrl: string }> = [];
   const videoItems: GalleryAssetItem[] = [];
@@ -476,6 +480,26 @@ export function AssetPreviewGallery({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                {(() => {
+                  const lbDriveId = extractGoogleDriveFileId(activeLightboxItem.url);
+                  if (!lbDriveId) return null;
+                  const playingDrive = Boolean(drivePlayerByFileId[lbDriveId]);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDrivePlayerByFileId((prev) => ({
+                          ...prev,
+                          [lbDriveId]: !prev[lbDriveId],
+                        }))
+                      }
+                      className="rounded-xl bg-violet-500/85 hover:bg-violet-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                    >
+                      <Play className="w-3.5 h-3.5" />
+                      {playingDrive ? "Xem dạng ảnh" : "Phát Video Drive"}
+                    </button>
+                  );
+                })()}
                 <a
                   href={activeLightboxItem.url}
                   target="_blank"
@@ -504,7 +528,7 @@ export function AssetPreviewGallery({
               </div>
             </div>
 
-            {/* Main image container */}
+            {/* Main image or Google Drive Video container */}
             <div className="relative flex-1 w-full max-w-6xl flex items-center justify-center min-h-0">
               {imageItems.length > 1 && (
                 <button
@@ -523,12 +547,30 @@ export function AssetPreviewGallery({
                 </button>
               )}
 
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={activeLightboxItem.previewUrl}
-                alt={activeLightboxItem.label}
-                className="max-h-[80vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl bg-white/5"
-              />
+              {(() => {
+                const lbDriveId = extractGoogleDriveFileId(activeLightboxItem.url);
+                if (lbDriveId && drivePlayerByFileId[lbDriveId]) {
+                  return (
+                    <iframe
+                      key={`gallery-gdrive-${lbDriveId}`}
+                      src={buildGoogleDrivePreviewEmbedUrl(lbDriveId)}
+                      title={activeLightboxItem.label || "Video Google Drive"}
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                      referrerPolicy="no-referrer-when-downgrade"
+                      className="w-[88vw] max-w-4xl aspect-video max-h-[78vh] rounded-2xl shadow-2xl bg-black border-0"
+                    />
+                  );
+                }
+                return (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={activeLightboxItem.previewUrl}
+                    alt={activeLightboxItem.label}
+                    className="max-h-[80vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl bg-white/5"
+                  />
+                );
+              })()}
 
               {imageItems.length > 1 && (
                 <button

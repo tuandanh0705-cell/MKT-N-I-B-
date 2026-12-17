@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -38,14 +39,8 @@ import {
   showDesktopBrowserNotification,
   syncBrowserTitleAndAppBadge,
 } from "@/lib/desktop-notify";
-import {
-  AccountSettingsModal,
-  type AccountSettingsTab,
-} from "@/components/account-settings-modal";
+import type { AccountSettingsTab } from "@/components/account-settings-modal";
 import { PushNotificationButton } from "@/components/push-notification-button";
-import { GlobalSearchModal } from "@/components/global-search-modal";
-import { TrashBinDrawer } from "@/components/trash-bin-drawer";
-import { CreateProjectModal } from "@/components/create-project-modal";
 import {
   DenDenMushiIcon,
   LogPose3DIcon,
@@ -53,6 +48,30 @@ import {
   StrawHatLogo,
   getPirateRankLabel,
 } from "@/components/pirate-art";
+
+const AccountSettingsModal = dynamic(
+  () =>
+    import("@/components/account-settings-modal").then(
+      (m) => m.AccountSettingsModal
+    ),
+  { ssr: false }
+);
+const GlobalSearchModal = dynamic(
+  () =>
+    import("@/components/global-search-modal").then((m) => m.GlobalSearchModal),
+  { ssr: false }
+);
+const TrashBinDrawer = dynamic(
+  () => import("@/components/trash-bin-drawer").then((m) => m.TrashBinDrawer),
+  { ssr: false }
+);
+const CreateProjectModal = dynamic(
+  () =>
+    import("@/components/create-project-modal").then(
+      (m) => m.CreateProjectModal
+    ),
+  { ssr: false }
+);
 
 interface AppShellProps {
   user: AuthUser;
@@ -149,7 +168,6 @@ export function AppShell({
 
   useEffect(() => {
     let active = true;
-    let hiddenSince: number | null = null;
     let backgroundPollCounter = 0;
     let lastInteractionAt = Date.now();
     let lastSyncAt = Date.now();
@@ -157,7 +175,6 @@ export function AppShell({
     const ACTIVE_POLL_MS = 90_000; // 90s khi đang dùng (giảm 3x truy vấn Neon)
     const IDLE_PAUSE_MS = 12 * 60_000; // Tạm ngưng sau 12 phút không thao tác để Neon auto-suspend
     const HIDDEN_IDLE_CUTOFF_MS = 30 * 60_000; // Dừng hẳn poll nền sau 30 phút không dùng máy
-    const VISIBILITY_REFRESH_MS = 180_000; // Chỉ router.refresh() khi rời tab > 3 phút (tránh reload SSR liên tục)
 
     const handleIncomingAlerts = (
       nextNotifications: NotificationItem[] | undefined,
@@ -304,25 +321,11 @@ export function AppShell({
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
-        hiddenSince = Date.now();
         return;
       }
       lastInteractionAt = Date.now();
-      // Khi quay lại tab: đồng bộ nhẹ badge/thông báo (có throttle 15s);
-      // chỉ tự router.refresh() khi rời tab > 3 phút và không đang nhập liệu.
+      // Khi quay lại tab: đồng bộ nhẹ badge/thông báo (có throttle 15s), không tự ép reload SSR
       syncUnread(false, false);
-      if (hiddenSince && Date.now() - hiddenSince > VISIBILITY_REFRESH_MS) {
-        const activeTag = document.activeElement?.tagName?.toLowerCase();
-        const isEditing =
-          activeTag === "input" ||
-          activeTag === "textarea" ||
-          activeTag === "select" ||
-          Boolean(document.querySelector('[role="dialog"]'));
-        if (!isEditing && !window.location.pathname.startsWith("/chat")) {
-          router.refresh();
-        }
-      }
-      hiddenSince = null;
     };
 
     window.addEventListener("chat-unread-updated", onChatSync);
@@ -339,7 +342,7 @@ export function AppShell({
       window.removeEventListener("keydown", onUserActivity);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
@@ -554,8 +557,8 @@ export function AppShell({
         </button>
       </div>
 
-      {/* Huy chương Nhân vật 3D cá nhân ở đỉnh Sidebar (phong cách Clay Dashboard) */}
-      <div className="px-3.5 pb-3">
+      {/* Huy chương Nhân vật 3D cá nhân ở đỉnh Sidebar (gọn 2 dòng để danh sách Dự án luôn dễ thấy) */}
+      <div className="px-3.5 pb-2.5">
         <button
           type="button"
           data-testid="sidebar-account-btn"
@@ -563,23 +566,20 @@ export function AppShell({
             setMobileMenuOpen(false);
             setAccountModalTab("PROFILE");
           }}
-          title="Tài khoản, Tùy biến nhân vật 3D & Đổi mật khẩu"
-          className="w-full rounded-[22px] bg-white/15 hover:bg-white/25 border border-white/25 px-3 py-2.5 flex items-center gap-3 text-left transition cursor-pointer shadow-[inset_0_1px_2px_rgba(255,255,255,0.28)]"
+          title={`${pirateRank.rank} — Nhấn để chỉnh tài khoản, nhân vật 3D & mật khẩu`}
+          className="w-full rounded-[20px] bg-white/15 hover:bg-white/25 border border-white/25 px-2.5 py-2 flex items-center gap-2.5 text-left transition cursor-pointer shadow-[inset_0_1px_2px_rgba(255,255,255,0.28)]"
         >
-          <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FFFDF7] via-[#EBF5FF] to-[#FFEFC7] p-0.5 shrink-0 shadow-[0_6px_14px_-4px_rgba(15,42,118,0.35),inset_0_2px_3px_rgba(255,255,255,1)] flex items-center justify-center overflow-visible">
+          <div className="relative w-10 h-10 rounded-xl bg-gradient-to-br from-[#FFFDF7] via-[#EBF5FF] to-[#FFEFC7] p-0.5 shrink-0 shadow-[0_6px_14px_-4px_rgba(15,42,118,0.35),inset_0_2px_3px_rgba(255,255,255,1)] flex items-center justify-center overflow-visible">
             <Pirate3DCharacterCutout
               name={liveUser.name}
               scope={liveUser.departmentScope}
               pirateCharacter={liveUser.pirateCharacter}
-              className="w-12 h-12 -mt-1 animate-pirate-bob"
+              className="w-10 h-10 -mt-0.5 animate-pirate-bob"
             />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="font-display text-sm font-black text-white truncate leading-snug">
-              Chào {liveUser.name}! {liveUser.preferredIcon || "👋"}
-            </div>
-            <div className="text-[11px] font-semibold text-blue-100/90 truncate">
-              {pirateRank.rank}
+            <div className="font-display text-[13px] font-black text-white truncate leading-snug">
+              {liveUser.name} {liveUser.preferredIcon || "👋"}
             </div>
             {(() => {
               const tier = getUserAccessTier(liveUser);
@@ -589,7 +589,7 @@ export function AppShell({
                   ? `${meta.emoji} Cấp 2 • Phụ trách ${liveUser.leadProjectIds.length} dự án`
                   : `${meta.emoji} ${meta.badgeLabel}`;
               return (
-                <div className="mt-1">
+                <div className="mt-0.5">
                   <span
                     data-testid="sidebar-tier-badge"
                     className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-extrabold leading-none ${meta.sidebarPillClass}`}
@@ -941,36 +941,42 @@ export function AppShell({
         </div>
       )}
 
-      <AccountSettingsModal
-        open={accountModalTab !== null}
-        initialTab={accountModalTab ?? "PROFILE"}
-        user={liveUser}
-        onClose={() => setAccountModalTab(null)}
-        onProfileSaved={(updated) =>
-          setLiveUser((prev) => ({
-            ...prev,
-            ...updated,
-          }))
-        }
-      />
+      {accountModalTab !== null && (
+        <AccountSettingsModal
+          open
+          initialTab={accountModalTab}
+          user={liveUser}
+          onClose={() => setAccountModalTab(null)}
+          onProfileSaved={(updated) =>
+            setLiveUser((prev) => ({
+              ...prev,
+              ...updated,
+            }))
+          }
+        />
+      )}
 
-      <GlobalSearchModal
-        open={searchOpen}
-        userRole={user.role}
-        isMediaProduction={isMediaProduction}
-        onClose={() => setSearchOpen(false)}
-      />
+      {searchOpen && (
+        <GlobalSearchModal
+          open
+          userRole={user.role}
+          isMediaProduction={isMediaProduction}
+          onClose={() => setSearchOpen(false)}
+        />
+      )}
 
-      <TrashBinDrawer
-        open={trashOpen}
-        onClose={() => setTrashOpen(false)}
-        userRole={liveUser.role}
-        toneMode={liveUser.preferredTone}
-      />
+      {trashOpen && (
+        <TrashBinDrawer
+          open
+          onClose={() => setTrashOpen(false)}
+          userRole={liveUser.role}
+          toneMode={liveUser.preferredTone}
+        />
+      )}
 
-      {liveUser.role === "LEADER" && (
+      {liveUser.role === "LEADER" && createProjectOpen && (
         <CreateProjectModal
-          open={createProjectOpen}
+          open
           onClose={() => setCreateProjectOpen(false)}
           onCreated={(created) => {
             setCreatedProjectsBuffer((prev) => [
@@ -1096,7 +1102,7 @@ export function AppShell({
           <span className="truncate max-w-full px-0.5">
             {user.role === "LEADER" ? "Duyệt QC" : "Output"}
           </span>
-          {user.role === "LEADER" && livePendingReviews > 0 && (
+          {livePendingReviews > 0 && (
             <span className="absolute top-0.5 right-1.5 rounded-full bg-rose-500 text-white text-[9px] font-black px-1.5 leading-tight shadow-xs">
               {livePendingReviews}
             </span>

@@ -71,6 +71,7 @@ import type { TaskType, UserRole } from "@/generated/prisma/client";
 interface MyWorkViewProps {
   currentUserId: string;
   currentUserRole: UserRole;
+  currentUserLeadProjectIds?: string[];
   currentUserName: string;
   currentUserAvatarColor?: string;
   currentUserScope?: string;
@@ -130,6 +131,7 @@ function getEffectiveTaskDateStr(t: TaskItem): string | null {
 export function MyWorkView({
   currentUserId,
   currentUserRole,
+  currentUserLeadProjectIds,
   currentUserName,
   currentUserAvatarColor = "#2563eb",
   currentUserScope = "CONTENT",
@@ -1261,6 +1263,8 @@ export function MyWorkView({
           users={users}
           initialCapacity={capacity}
           currentUserId={currentUserId}
+          currentUserRole={currentUserRole}
+          leadProjectIds={currentUserLeadProjectIds}
           defaultAssigneeId={currentUserId}
           defaultOrderMode="TASK"
           onCreated={(newTask) => setTasks((prev) => [newTask, ...prev])}

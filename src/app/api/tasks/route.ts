@@ -248,13 +248,17 @@ export async function POST(request: Request) {
       ? user.role === "LEADER"
       : await canManageProject(user, projectId);
     const assigningToOthers = parsedAssigneeIds.some((uid) => uid !== user.id);
+    const isUnassignedExternalInboxIntake =
+      isOutsideDepartment &&
+      project.slug === "don-ngoai-team" &&
+      parsedAssigneeIds.length === 0;
 
-    if (!isMediaDeliverable && !isOutsideDepartment && !canManageTargetProject) {
+    if (!isMediaDeliverable && !canManageTargetProject && !isUnassignedExternalInboxIntake) {
       if (assigningToOthers) {
         return NextResponse.json(
           {
             error:
-              "Chỉ Leader / Admin hoặc Người phụ trách dự án mới có quyền giao việc cho thành viên khác. Bạn có thể tự tạo việc cá nhân hoặc gửi Order Media (Des / Edit).",
+              "Chỉ Leader / Admin hoặc Người phụ trách dự án mới có quyền giao việc cho thành viên khác. Bạn có thể tự tạo việc cá nhân hoặc gửi Order (Des / Edit).",
           },
           { status: 403 }
         );
@@ -263,7 +267,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             error:
-              "Bạn đang ở Cấp 3 (Người nhận task) tại dự án này — không thể thêm đầu việc mới vào kế hoạch chung dự án. Bạn có thể Order Media (Des / Edit) cho task được giao hoặc tự tạo việc cá nhân không thuộc dự án.",
+              "Bạn đang ở Cấp 3 (Người nhận task) tại dự án này — không thể thêm đầu việc mới vào kế hoạch chung dự án. Bạn có thể Order (Des / Edit) cho task được giao hoặc tự tạo việc cá nhân không thuộc dự án.",
           },
           { status: 403 }
         );
@@ -580,109 +584,121 @@ export async function POST(request: Request) {
     }
 
     const isStandaloneTask = isNoProjectSlug(project.slug);
-    await recordActivity({
-      entityType: "TASK",
-      entityId: created.id,
-      taskId: created.id,
-      actorId: user.id,
-      action: "CREATE",
-      summary: isStandaloneTask
-        ? `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) — Không thuộc dự án.`
-        : `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) trong ${project.name}.`,
-    });
+    const sideEffectJobs: Array<Promise<unknown>> = [
+      recordActivity({
+        entityType: "TASK",
+        entityId: created.id,
+        taskId: created.id,
+        actorId: user.id,
+        action: "CREATE",
+        summary: isStandaloneTask
+          ? `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) — Không thuộc dự án.`
+          : `${user.name} đã tạo đầu việc "${created.title}" (${created.code}) trong ${project.name}.`,
+      }),
+    ];
 
     // Thông báo cho tất cả người được giao việc (mở thẳng tới thẻ việc trong Nhật Ký Hải Trình)
     const assignedSet = new Set(parsedAssigneeIds);
     for (const targetUid of assignedSet) {
       if (targetUid === user.id) continue;
-      await createNotification({
-        userId: targetUid,
-        type: "TASK_ASSIGNED",
-        title: `${isMediaOrder ? "📦 Order Media mới" : "📋 Việc mới được giao"}: ${created.code}`,
-        message: `${user.name} vừa giao "${created.title}" (${
-          isStandaloneTask ? "Không thuộc dự án" : `Dự án: ${project.name}`
-        })${
-          assignedSet.size > 1 ? ` • Cùng thực hiện: ${assignedSet.size} người` : ""
-        }${timing.warningMessage ? ` • Lưu ý: ${timing.warningMessage}` : ""}.`,
-        linkUrl: `/my-work?taskId=${created.id}`,
-        sendEmailNow: created.priority === "URGENT" || isMediaOrder,
-        actionLabel: "Mở việc & xếp lịch làm",
-      });
+      sideEffectJobs.push(
+        createNotification({
+          userId: targetUid,
+          type: "TASK_ASSIGNED",
+          title: `${isMediaOrder ? "📦 Order mới" : "📋 Việc mới được giao"}: ${created.code}`,
+          message: `${user.name} vừa giao "${created.title}" (${
+            isStandaloneTask ? "Không thuộc dự án" : `Dự án: ${project.name}`
+          })${
+            assignedSet.size > 1 ? ` • Cùng thực hiện: ${assignedSet.size} người` : ""
+          }${timing.warningMessage ? ` • Lưu ý: ${timing.warningMessage}` : ""}.`,
+          linkUrl: `/my-work?taskId=${created.id}`,
+          sendEmailNow: created.priority === "URGENT" || isMediaOrder,
+          actionLabel: "Mở việc & xếp lịch làm",
+        })
+      );
     }
 
-    // Nếu là Đơn ngoài team hoặc Order gấp do Member tạo -> thông báo Leader nắm tình hình ngay
-    if (
+    const needLeaderNotifyForUrgentOrExt =
       user.role !== "LEADER" &&
       initialStatus === "IN_PROGRESS" &&
-      (isOutsideDepartment || timing.isRushOrder)
-    ) {
+      (isOutsideDepartment || timing.isRushOrder);
+    const needLeaderNotifyForReview =
+      initialStatus === "BRIEF_REVIEW" || initialStatus === "WAITING_APPROVAL";
+
+    if (needLeaderNotifyForUrgentOrExt || needLeaderNotifyForReview) {
       const leaders = await prisma.user.findMany({
         where: { role: "LEADER", isActive: true },
         select: { id: true },
       });
-      for (const leader of leaders) {
-        if (leader.id === user.id || assignedSet.has(leader.id)) continue;
-        await createNotification({
-          userId: leader.id,
-          type: isOutsideDepartment ? "EXTERNAL_INTAKE" : "TASK_ASSIGNED",
-          title: `${isOutsideDepartment ? "📋 Đơn Ngoài Team mới" : "⚡ Order gấp mới"}: ${created.code}`,
-          message: `${user.name} tạo "${created.title}"${
-            isOutsideDepartment && (externalDepartment || externalSenderName)
-              ? ` (${[externalDepartment, externalSenderName].filter(Boolean).join(" — ")})`
-              : ` (${project.name})`
-          } • Đã chuyển thẳng sang Đang làm.`,
-          linkUrl: isOutsideDepartment
-            ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
-            : buildTaskAppUrl(created.id, project.slug),
-          actionLabel: isOutsideDepartment ? "Mở Đơn Ngoài Team" : "Xem chi tiết",
-        });
+
+      // Nếu là Đơn ngoài team hoặc Order gấp do Member tạo -> thông báo Leader nắm tình hình ngay
+      if (needLeaderNotifyForUrgentOrExt) {
+        for (const leader of leaders) {
+          if (leader.id === user.id || assignedSet.has(leader.id)) continue;
+          sideEffectJobs.push(
+            createNotification({
+              userId: leader.id,
+              type: isOutsideDepartment ? "EXTERNAL_INTAKE" : "TASK_ASSIGNED",
+              title: `${isOutsideDepartment ? "📋 Đơn Ngoài Team mới" : "⚡ Order gấp mới"}: ${created.code}`,
+              message: `${user.name} tạo "${created.title}"${
+                isOutsideDepartment && (externalDepartment || externalSenderName)
+                  ? ` (${[externalDepartment, externalSenderName].filter(Boolean).join(" — ")})`
+                  : ` (${project.name})`
+              } • Đã chuyển thẳng sang Đang làm.`,
+              linkUrl: isOutsideDepartment
+                ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
+                : buildTaskAppUrl(created.id, project.slug),
+              actionLabel: isOutsideDepartment ? "Mở Đơn Ngoài Team" : "Xem chi tiết",
+            })
+          );
+        }
+      }
+
+      // Nếu là Brief hoặc Bài viết gửi thẳng lên chờ Leader duyệt -> báo ngay cho Leader
+      if (needLeaderNotifyForReview) {
+        const isContentSubmit = initialStatus === "WAITING_APPROVAL";
+        const defaultNotifyUrl = isOutsideDepartment
+          ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
+          : isContentSubmit
+            ? buildTaskAppUrl(created.id, project.slug, {
+                tab: "CONTENT_CALENDAR",
+              })
+            : "/outputs?readiness=NEEDS_REVIEW";
+        const notifyUrl = sanitizeInternalPath(body.notifyUrl, defaultNotifyUrl);
+        for (const leader of leaders) {
+          if (leader.id === user.id) continue;
+          sideEffectJobs.push(
+            createNotification({
+              userId: leader.id,
+              type: isOutsideDepartment ? "EXTERNAL_INTAKE" : "REVIEW_REQUESTED",
+              title: isContentSubmit
+                ? `Bài viết mới chờ duyệt: ${created.code}`
+                : isOutsideDepartment
+                  ? `📋 Đơn Ngoài Team chờ tiếp nhận: ${created.code}`
+                  : `Duyệt Brief mới: ${created.code}`,
+              message: isContentSubmit
+                ? `${user.name} vừa viết xong "${created.title}" (${project.name}) và gửi Leader duyệt.`
+                : isOutsideDepartment
+                  ? `${user.name} ghi nhận đơn ngoài team "${created.title}"${
+                      externalDepartment || externalSenderName
+                        ? ` từ ${[externalSenderName, externalDepartment].filter(Boolean).join(" • ")}`
+                        : ""
+                    } chờ Leader duyệt tiếp nhận.`
+                  : `${user.name} đã tạo Brief "${created.title}" (${project.name}) chờ Leader duyệt trước khi sản xuất.`,
+              linkUrl: notifyUrl,
+              sendEmailNow: timing.isRushOrder,
+              actionLabel: isContentSubmit
+                ? "Mở bài viết duyệt ngay"
+                : isOutsideDepartment
+                  ? "Mở Đơn Ngoài Team"
+                  : "Mở Hàng đợi Duyệt",
+            })
+          );
+        }
       }
     }
 
-    // Nếu là Brief hoặc Bài viết gửi thẳng lên chờ Leader duyệt -> báo ngay cho Leader
-    if (initialStatus === "BRIEF_REVIEW" || initialStatus === "WAITING_APPROVAL") {
-      const leaders = await prisma.user.findMany({
-        where: { role: "LEADER", isActive: true },
-        select: { id: true },
-      });
-      const isContentSubmit = initialStatus === "WAITING_APPROVAL";
-      const defaultNotifyUrl = isOutsideDepartment
-        ? `/media-orders?tab=OUTSIDE_TEAM&taskId=${created.id}`
-        : isContentSubmit
-          ? buildTaskAppUrl(created.id, project.slug, {
-              tab: "CONTENT_CALENDAR",
-            })
-          : "/outputs?readiness=NEEDS_REVIEW";
-      const notifyUrl = sanitizeInternalPath(body.notifyUrl, defaultNotifyUrl);
-      for (const leader of leaders) {
-        if (leader.id === user.id) continue;
-        await createNotification({
-          userId: leader.id,
-          type: isOutsideDepartment ? "EXTERNAL_INTAKE" : "REVIEW_REQUESTED",
-          title: isContentSubmit
-            ? `Bài viết mới chờ duyệt: ${created.code}`
-            : isOutsideDepartment
-              ? `📋 Đơn Ngoài Team chờ tiếp nhận: ${created.code}`
-              : `Duyệt Brief mới: ${created.code}`,
-          message: isContentSubmit
-            ? `${user.name} vừa viết xong "${created.title}" (${project.name}) và gửi Leader duyệt.`
-            : isOutsideDepartment
-              ? `${user.name} ghi nhận đơn ngoài team "${created.title}"${
-                  externalDepartment || externalSenderName
-                    ? ` từ ${[externalSenderName, externalDepartment].filter(Boolean).join(" • ")}`
-                    : ""
-                } chờ Leader duyệt tiếp nhận.`
-              : `${user.name} đã tạo Brief "${created.title}" (${project.name}) chờ Leader duyệt trước khi sản xuất.`,
-          linkUrl: notifyUrl,
-          sendEmailNow: timing.isRushOrder,
-          actionLabel: isContentSubmit
-            ? "Mở bài viết duyệt ngay"
-            : isOutsideDepartment
-              ? "Mở Đơn Ngoài Team"
-              : "Mở Hàng đợi Duyệt",
-        });
-      }
-    }
+    await Promise.allSettled(sideEffectJobs);
 
     return NextResponse.json(
       { task: sanitizeTaskAssets(created), warning: timing.warningMessage },

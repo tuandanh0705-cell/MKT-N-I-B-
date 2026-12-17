@@ -123,6 +123,7 @@ export default async function MyWorkPage({
     <MyWorkView
       currentUserId={user.id}
       currentUserRole={user.role}
+      currentUserLeadProjectIds={user.leadProjectIds}
       currentUserName={user.name}
       currentUserAvatarColor={user.avatarColor}
       currentUserScope={user.departmentScope}

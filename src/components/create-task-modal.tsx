@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import {
   X,
   AlertTriangle,
@@ -51,7 +50,7 @@ import type {
   SimpleUser,
   TaskItem,
 } from "@/types/crm";
-import type { TaskPriority, TaskType } from "@/generated/prisma/client";
+import type { TaskPriority, TaskType, UserRole } from "@/generated/prisma/client";
 
 interface CreateTaskModalProps {
   open: boolean;
@@ -61,6 +60,8 @@ interface CreateTaskModalProps {
   initialCapacity: CapacityItem[];
   channelSuggestions?: ProjectChannelSuggestions | null;
   currentUserId?: string;
+  currentUserRole?: UserRole;
+  leadProjectIds?: string[];
   defaultAssigneeId?: string;
   defaultProjectId?: string;
   defaultContentPillar?: string;
@@ -122,6 +123,8 @@ export function CreateTaskModal({
   initialCapacity,
   channelSuggestions,
   currentUserId,
+  currentUserRole,
+  leadProjectIds,
   defaultAssigneeId,
   defaultProjectId,
   defaultContentPillar,
@@ -137,7 +140,6 @@ export function CreateTaskModal({
   defaultMediaBriefItems,
   onCreated,
 }: CreateTaskModalProps) {
-  const router = useRouter();
   const { showToast } = useToast();
 
   const initialMode: "MEDIA" | "TASK" | "ADHOC" =
@@ -164,6 +166,21 @@ export function CreateTaskModal({
   const [projectId, setProjectId] = useState(
     initialIsAdhoc ? "" : (defaultProjectId ?? "")
   );
+  const isTierScopedMember =
+    currentUserRole === "MEMBER" && Array.isArray(leadProjectIds);
+  const managedProjectIdSet = new Set(leadProjectIds ?? []);
+  const taskSelectableProjects = isTierScopedMember
+    ? projects.filter((p) => managedProjectIdSet.has(p.id))
+    : projects;
+  const canAssignOthersInCurrentMode =
+    orderMode === "MEDIA" ||
+    !isTierScopedMember ||
+    (Boolean(projectId) && managedProjectIdSet.has(projectId));
+  const selectableTaskUsers =
+    !canAssignOthersInCurrentMode && currentUserId
+      ? users.filter((u) => u.id === currentUserId)
+      : users;
+
   const [title, setTitle] = useState(defaultTitle || "");
   const [taskType, setTaskType] = useState<TaskType>(
     defaultTaskType ||
@@ -565,7 +582,6 @@ export function CreateTaskModal({
         ),
       ]);
       onClose();
-      router.refresh();
     } catch {
       setError("Lỗi kết nối máy chủ.");
     } finally {
@@ -589,8 +605,8 @@ export function CreateTaskModal({
             <h2 className="font-display text-base sm:text-lg font-black text-slate-900">
               {isMediaOrder
                 ? isVideoBrief
-                  ? "Tạo Brief Video (Order Media)"
-                  : "Tạo Brief Ảnh (Order Media)"
+                  ? "Tạo Brief Video (Order)"
+                  : "Tạo Brief Ảnh (Order)"
                 : isAdhocMode
                   ? "Giao việc ngoài dự án / Sự kiện"
                   : "Giao việc / Tạo Task mới"}
@@ -672,7 +688,7 @@ export function CreateTaskModal({
               }`}
             >
               <Camera className="w-3.5 h-3.5 shrink-0" />
-              <span>Order Media</span>
+              <span>Order (Ảnh / Video)</span>
             </button>
           </div>
 
@@ -733,12 +749,17 @@ export function CreateTaskModal({
                   className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
                 >
                   <option value="">— Không thuộc dự án nào —</option>
-                  {projects.map((p) => (
+                  {taskSelectableProjects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
                     </option>
                   ))}
                 </select>
+                {isTierScopedMember && taskSelectableProjects.length === 0 && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Cấp 3 tự tạo việc cá nhân không thuộc dự án. Cần đặt Des/Edit cho dự án hãy chọn tab <strong>Order</strong>.
+                  </p>
+                )}
               </div>
 
               <div>
@@ -827,8 +848,13 @@ export function CreateTaskModal({
                     Giao cho * (chọn 1 hoặc nhiều người)
                   </label>
                   <MultiAssigneePicker
-                    users={users}
-                    value={assigneeIds}
+                    users={selectableTaskUsers}
+                    value={
+                      !canAssignOthersInCurrentMode && currentUserId
+                        ? [currentUserId]
+                        : assigneeIds
+                    }
+                    disabled={!canAssignOthersInCurrentMode}
                     onChange={setAssigneeIds}
                     placeholder="-- Chọn người tham gia / thực hiện --"
                   />
@@ -883,7 +909,7 @@ export function CreateTaskModal({
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
                   >
                     <option value="">— Không thuộc dự án nào —</option>
-                    {projects.map((p) => (
+                    {taskSelectableProjects.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
                       </option>
@@ -902,8 +928,13 @@ export function CreateTaskModal({
                       : "Giao cho * (chọn 1 hoặc nhiều người)"}
                   </label>
                   <MultiAssigneePicker
-                    users={users}
-                    value={assigneeIds}
+                    users={selectableTaskUsers}
+                    value={
+                      !canAssignOthersInCurrentMode && currentUserId
+                        ? [currentUserId]
+                        : assigneeIds
+                    }
+                    disabled={!canAssignOthersInCurrentMode}
                     onChange={setAssigneeIds}
                     placeholder="-- Chọn người thực hiện --"
                   />

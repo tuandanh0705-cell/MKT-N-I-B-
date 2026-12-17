@@ -632,28 +632,6 @@ export const FB_POST_LAYOUTS: Record<string, FbPostLayoutSpec> = {
   },
 };
 
-export const TIMELINE_STATUS_META: Record<
-  string,
-  { label: string; colorClass: string }
-> = {
-  SYNCED: {
-    label: "Đã đồng bộ App",
-    colorClass: "bg-slate-100 text-slate-700 border-slate-200",
-  },
-  PENDING_LEADER: {
-    label: "Chờ Leader duyệt lịch Vy",
-    colorClass: "bg-amber-50 text-amber-800 border-amber-300",
-  },
-  APPROVED: {
-    label: "Leader đã chốt lịch mới",
-    colorClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  },
-  REJECTED: {
-    label: "Giữ nguyên lịch App",
-    colorClass: "bg-rose-50 text-rose-700 border-rose-200",
-  },
-};
-
 export const LEAVE_TYPE_META: Record<
   string,
   { label: string; badgeClass: string }
