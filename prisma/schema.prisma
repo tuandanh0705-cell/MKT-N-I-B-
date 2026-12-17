@@ -364,6 +364,7 @@ model Task {
   status               TaskStatus   @default(DRAFT)
   priority             TaskPriority @default(NORMAL)
   isMediaOrder         Boolean      @default(false)
+  isTrackingOnly       Boolean      @default(false)
   quantity             Int          @default(1)
   isRushOrder          Boolean      @default(false)
   isOutsideDepartment  Boolean      @default(false)

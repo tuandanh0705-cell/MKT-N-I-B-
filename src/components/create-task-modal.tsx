@@ -453,6 +453,8 @@ export function CreateTaskModal({
     try {
       const effectiveTaskType: TaskType = isAdhocMode ? "OTHER" : taskType;
       const effectiveIsMediaOrder = isAdhocMode ? false : isMediaOrder;
+      const effectiveIsTrackingOnly =
+        !effectiveIsMediaOrder && !effectiveIsOutsideDepartment;
       const effectivePlatform = isAdhocMode
         ? adhocCategory.trim() || "Việc ngoài / Sự kiện"
         : effectiveIsMediaOrder
@@ -508,6 +510,7 @@ export function CreateTaskModal({
           priority,
           quantity: effectiveQuantity,
           isMediaOrder: effectiveIsMediaOrder,
+          isTrackingOnly: effectiveIsTrackingOnly,
           isOutsideDepartment: effectiveIsOutsideDepartment,
           externalSenderName: effectiveIsOutsideDepartment
             ? externalSenderName.trim() || null
@@ -737,68 +740,79 @@ export function CreateTaskModal({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Dự án <span className="text-slate-400 font-normal">(tùy chọn)</span>
-                </label>
-                <select
-                  data-testid="create-task-project-select"
-                  value={activeProjectId}
-                  onChange={(e) => setProjectId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
+            <div className="space-y-3">
+              {!isOutsideDepartment && (
+                <div
+                  data-testid="create-tracking-only-notice"
+                  className="rounded-xl border border-sky-200/90 bg-sky-50/75 px-3 py-2 text-[11.5px] text-sky-950 leading-relaxed"
                 >
-                  <option value="">— Không thuộc dự án nào —</option>
-                  {taskSelectableProjects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                {isTierScopedMember && taskSelectableProjects.length === 0 && (
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Cấp 3 tự tạo việc cá nhân không thuộc dự án. Cần đặt Des/Edit cho dự án hãy chọn tab <strong>Order</strong>.
-                  </p>
-                )}
-              </div>
+                  <strong className="font-extrabold">📋 Phiếu giao việc / Theo dõi tiến độ:</strong>{" "}
+                  Chỉ thông báo đầu việc &amp; hạn hoàn thành (<strong>không đẩy vào Duyệt Output</strong> và không chèn dòng trắng vào Nội dung chi tiết). Thành viên sẽ viết từng bài &amp; gửi duyệt trong <strong>Nội dung chi tiết</strong> của dự án.
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Dự án <span className="text-slate-400 font-normal">(tùy chọn)</span>
+                  </label>
+                  <select
+                    data-testid="create-task-project-select"
+                    value={activeProjectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
+                  >
+                    <option value="">— Không thuộc dự án nào —</option>
+                    {taskSelectableProjects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  {isTierScopedMember && taskSelectableProjects.length === 0 && (
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Cấp 3 tự tạo việc cá nhân không thuộc dự án. Cần đặt Des/Edit cho dự án hãy chọn tab <strong>Order</strong>.
+                    </p>
+                  )}
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Loại công việc
-                </label>
-                <select
-                  value={taskType}
-                  onChange={(e) => {
-                    const nextType = e.target.value as TaskType;
-                    setTaskType(nextType);
-                    if (nextType === "OTHER") {
-                      if (platform === "Fanpage") {
-                        setPlatform("Việc ngoài / Sự kiện");
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Loại công việc
+                  </label>
+                  <select
+                    value={taskType}
+                    onChange={(e) => {
+                      const nextType = e.target.value as TaskType;
+                      setTaskType(nextType);
+                      if (nextType === "OTHER") {
+                        if (platform === "Fanpage") {
+                          setPlatform("Việc ngoài / Sự kiện");
+                        }
+                        setTimingWarning(
+                          computeTimingWarning(
+                            dueAt,
+                            isOutsideDepartment,
+                            !isOutsideDepartment
+                          )
+                        );
+                      } else {
+                        if (platform === "Việc ngoài / Sự kiện") {
+                          setPlatform("Fanpage");
+                        }
+                        setTimingWarning(
+                          computeTimingWarning(dueAt, isOutsideDepartment, false)
+                        );
                       }
-                      setTimingWarning(
-                        computeTimingWarning(
-                          dueAt,
-                          isOutsideDepartment,
-                          !isOutsideDepartment
-                        )
-                      );
-                    } else {
-                      if (platform === "Việc ngoài / Sự kiện") {
-                        setPlatform("Fanpage");
-                      }
-                      setTimingWarning(
-                        computeTimingWarning(dueAt, isOutsideDepartment, false)
-                      );
-                    }
-                  }}
-                  className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
-                >
-                  {NON_MEDIA_TASK_TYPES.map((key) => (
-                    <option key={key} value={key}>
-                      {TASK_TYPE_META[key]?.label ?? key}
-                    </option>
-                  ))}
-                </select>
+                    }}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm bg-white focus:border-blue-500 focus:outline-none"
+                  >
+                    {NON_MEDIA_TASK_TYPES.map((key) => (
+                      <option key={key} value={key}>
+                        {TASK_TYPE_META[key]?.label ?? key}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
           )}
@@ -1288,8 +1302,8 @@ export function CreateTaskModal({
           </div>
           )}
 
-          {/* Tùy chọn nâng cao thu gọn (chỉ hiện cho Task chuyên môn & Media) */}
-          {!isAdhocMode && (
+          {/* Tùy chọn nâng cao thu gọn (chỉ hiện cho Order Media / Đơn ngoài team — phiếu giao việc không soạn Caption ở đây) */}
+          {(orderMode === "MEDIA" || isOutsideDepartment) && (
           <CreateTaskAdvancedSection
             showAdvanced={showAdvanced}
             onToggleAdvanced={() => setShowAdvanced((v) => !v)}

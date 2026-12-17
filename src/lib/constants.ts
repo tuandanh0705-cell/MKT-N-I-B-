@@ -739,11 +739,14 @@ export const APPROVAL_REQUIRED_TASK_TYPES = new Set<TaskType>([
 /**
  * Các đầu việc sản xuất Content, Thiết kế Ảnh, Quay/Dựng Video và Order Media
  * bắt buộc gửi Leader duyệt trước khi nhân sự được đánh dấu Hoàn tất / Đã đăng.
+ * Riêng Phiếu giao việc / Theo dõi (isTrackingOnly = true) KHÔNG đi qua quy trình duyệt Output.
  */
 export function taskRequiresLeaderApproval(task: {
   taskType: TaskType;
   isMediaOrder?: boolean | null;
+  isTrackingOnly?: boolean | null;
 }): boolean {
+  if (task.isTrackingOnly) return false;
   return (
     Boolean(task.isMediaOrder) ||
     APPROVAL_REQUIRED_TASK_TYPES.has(task.taskType)

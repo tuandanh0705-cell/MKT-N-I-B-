@@ -123,6 +123,7 @@ export interface TaskItem {
   status: TaskStatus;
   priority: TaskPriority;
   isMediaOrder: boolean;
+  isTrackingOnly?: boolean;
   quantity: number;
   isRushOrder: boolean;
   isOutsideDepartment: boolean;
@@ -169,6 +170,7 @@ export interface TaskItem {
     code: string;
     title: string;
     status?: TaskStatus;
+    isTrackingOnly?: boolean;
     assigneeId?: string | null;
     requesterId?: string | null;
     assignees?: Array<{ userId?: string; user?: { id: string } }>;
@@ -194,11 +196,12 @@ export interface TaskItem {
     status: TaskStatus;
     taskType: TaskType;
     isMediaOrder: boolean;
-    dueAt: string | Date | null;
-    requesterId: string;
+    isTrackingOnly?: boolean;
+    dueAt?: string | Date | null;
+    requesterId?: string;
     requesterCheckedAt?: string | Date | null;
     requesterCheckedByName?: string | null;
-    assignee: TaskAssigneeUser | null;
+    assignee?: TaskAssigneeUser | null;
     assignees?: TaskAssigneeEntry[];
     requester?: { id: string; name: string; role?: UserRole } | null;
   }>;

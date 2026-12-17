@@ -67,7 +67,7 @@ import type {
   SimpleUser,
   TaskItem,
 } from "@/types/crm";
-import type { TaskStatus, UserRole } from "@/generated/prisma/client";
+import type { TaskStatus, TaskType, UserRole } from "@/generated/prisma/client";
 
 export interface ContentPostPrefill {
   title?: string;
@@ -77,6 +77,9 @@ export interface ContentPostPrefill {
   matrixIdeaId?: string;
   publishDate?: string;
   platform?: string;
+  taskType?: TaskType;
+  parentTaskId?: string;
+  parentTaskLabel?: string;
 }
 
 export type ContentEditorRightTab = "PREVIEW" | "AI_QC" | "CHAT";
@@ -110,7 +113,9 @@ export function ContentPostEditorModal(props: ContentPostEditorModalProps) {
   if (!props.open) return null;
   const key = `${props.task?.id || "new"}-${props.prefill?.matrixIdeaId || ""}-${
     props.prefill?.publishDate || ""
-  }-${props.prefill?.title || ""}-${props.initialRightTab || ""}`;
+  }-${props.prefill?.title || ""}-${props.prefill?.parentTaskId || ""}-${
+    props.initialRightTab || ""
+  }`;
   return <ContentPostEditorInner key={key} {...props} />;
 }
 
@@ -593,14 +598,22 @@ function ContentPostEditorInner({
               : caption.trim()
                 ? "IN_PROGRESS"
                 : "DRAFT";
+        const resolvedCreateTaskType: TaskType =
+          prefill?.taskType === "CONTENT_ADS" ||
+          prefill?.taskType === "CONTENT_WEB" ||
+          prefill?.taskType === "SEEDING_SUPPORT"
+            ? prefill.taskType
+            : "CONTENT_SOCIAL";
         const res = await fetch("/api/tasks", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             projectId: project.id,
             ...coreFields,
-            taskType: "CONTENT_SOCIAL",
+            taskType: resolvedCreateTaskType,
             isMediaOrder: false,
+            isTrackingOnly: false,
+            parentTaskId: prefill?.parentTaskId || null,
             assigneeIds:
               assigneeIds.length > 0 ? assigneeIds : [currentUserId],
             assigneeId: assigneeIds[0] || currentUserId,
@@ -829,6 +842,25 @@ function ContentPostEditorInner({
             {topic && (
               <span className="rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 px-2.5 py-0.5 text-[11px] font-bold">
                 Matrix: {topic}
+              </span>
+            )}
+            {(prefill?.parentTaskLabel || task?.parentTask) && (
+              <span
+                className="rounded-full bg-indigo-50 border border-indigo-200 text-indigo-800 px-2.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1 max-w-[260px] truncate"
+                title={
+                  prefill?.parentTaskLabel ||
+                  (task?.parentTask
+                    ? `[${task.parentTask.code}] ${task.parentTask.title}`
+                    : undefined)
+                }
+              >
+                <Link2 className="w-3 h-3 text-indigo-600 shrink-0" />
+                <span className="truncate">
+                  {prefill?.parentTaskLabel ||
+                    (task?.parentTask
+                      ? `[${task.parentTask.code}] ${task.parentTask.title}`
+                      : "")}
+                </span>
               </span>
             )}
             {task?.sourceTask && (

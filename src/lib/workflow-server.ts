@@ -116,7 +116,7 @@ export async function getSidebarBadgeCounts(user: AuthUser): Promise<{
         where: {
           AND: [
             buildTaskVisibilityWhere(user),
-            { archivedAt: null },
+            { archivedAt: null, isTrackingOnly: false },
             { status: { in: ["WAITING_APPROVAL", "BRIEF_REVIEW"] } },
           ],
         },

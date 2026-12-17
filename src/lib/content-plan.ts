@@ -446,10 +446,12 @@ export function deriveDefaultFormat(task: Pick<TaskItem, "postFormat" | "taskTyp
 
 export function isContentTaskItem(task: {
   taskType: TaskType;
+  isTrackingOnly?: boolean | null;
   postFormat?: string | null;
   matrixIdeaId?: string | null;
   contentAngle?: string | null;
 }): boolean {
+  if (task.isTrackingOnly) return false;
   return (
     task.taskType === "CONTENT_SOCIAL" ||
     task.taskType === "CONTENT_ADS" ||

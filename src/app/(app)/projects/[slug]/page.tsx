@@ -26,12 +26,17 @@ export default async function ProjectDetailPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ tab?: string; taskId?: string; openChat?: string }>;
+  searchParams: Promise<{
+    tab?: string;
+    taskId?: string;
+    openChat?: string;
+    parentTaskId?: string;
+  }>;
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const [{ slug }, { tab, taskId, openChat }] = await Promise.all([
+  const [{ slug }, { tab, taskId, openChat, parentTaskId }] = await Promise.all([
     params,
     searchParams,
   ]);
@@ -185,6 +190,7 @@ export default async function ProjectDetailPage({
       initialTab={tab}
       initialTaskId={taskId}
       initialOpenChat={openChat === "1"}
+      initialParentTaskId={parentTaskId}
     />
   );
 }

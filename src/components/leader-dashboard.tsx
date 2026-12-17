@@ -955,7 +955,22 @@ export function LeaderDashboard({
                   const latestAsset = t.assets[0];
                   const savedAi = parseSavedAiQcResult(t.lastAiQcJson);
                   const canApproveRow =
-                    t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW";
+                    !t.isTrackingOnly &&
+                    (t.status === "WAITING_APPROVAL" || t.status === "BRIEF_REVIEW");
+                  const childPosts = t.isTrackingOnly
+                    ? (t.childTasks ?? []).filter(
+                        (c) =>
+                          !c.isMediaOrder &&
+                          c.taskType !== "MEDIA_IMAGE" &&
+                          c.taskType !== "MEDIA_VIDEO"
+                      )
+                    : [];
+                  const approvedChildPosts = childPosts.filter(
+                    (c) =>
+                      c.status === "APPROVED_FINAL" ||
+                      c.status === "PUBLISHED" ||
+                      c.status === "DONE"
+                  ).length;
                   return (
                     <tr
                       key={t.id}
@@ -969,6 +984,14 @@ export function LeaderDashboard({
                           <span className="font-mono text-[10px] font-bold text-amber-900 bg-amber-50 border border-amber-200/70 rounded px-1.5 py-0.5 shrink-0 leading-none">
                             {t.code}
                           </span>
+                          {t.isTrackingOnly && (
+                            <span
+                              title="Phiếu giao việc theo dõi — không duyệt Output trực tiếp"
+                              className="rounded bg-sky-50 border border-sky-200 text-sky-800 px-1.5 py-0.5 text-[10px] font-bold shrink-0 leading-none"
+                            >
+                              📋 Giao việc
+                            </span>
+                          )}
                           <span
                             className="font-semibold text-slate-900 truncate text-[12.5px]"
                             title={t.title}
@@ -984,7 +1007,11 @@ export function LeaderDashboard({
                               getPlatformChannelMeta(t.platform).displayLabel}
                             {t.isMediaOrder
                               ? ` • ${t.quantity} ${t.taskType === "MEDIA_VIDEO" ? "video" : "ảnh"}`
-                              : ""}
+                              : t.isTrackingOnly && (childPosts.length > 0 || t.quantity > 1)
+                                ? ` • ${childPosts.length}${
+                                    t.quantity > 1 ? `/${t.quantity}` : ""
+                                  } bài (${approvedChildPosts} duyệt)`
+                                : ""}
                           </span>
                         </div>
                       </td>

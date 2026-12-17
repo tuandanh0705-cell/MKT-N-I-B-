@@ -403,7 +403,45 @@ export async function PATCH(
       taskRequiresLeaderApproval({
         taskType: effectiveType,
         isMediaOrder: effectiveIsMedia,
+        isTrackingOnly: existing.isTrackingOnly,
       });
+
+    if (existing.isTrackingOnly) {
+      const blockedTrackingActions = new Set([
+        "SUBMIT_FOR_REVIEW",
+        "APPROVE",
+        "APPROVE_BRIEF",
+        "REQUEST_REVISION",
+        "REQUESTER_APPROVE_FINAL",
+        "REQUESTER_ESCALATE_TO_LEADER",
+        "MARK_PUBLISHED",
+      ]);
+      if (action && blockedTrackingActions.has(action)) {
+        return NextResponse.json(
+          {
+            error:
+              "Phiếu giao việc chỉ theo dõi tiến độ (Đang làm / Hoàn tất) — không đi qua quy trình duyệt Output. Vui lòng tạo & gửi duyệt từng bài trong Nội dung chi tiết của dự án.",
+          },
+          { status: 400 }
+        );
+      }
+      if (body.status !== undefined) {
+        const nextStatus = String(body.status);
+        if (
+          nextStatus !== "DRAFT" &&
+          nextStatus !== "IN_PROGRESS" &&
+          nextStatus !== "DONE"
+        ) {
+          return NextResponse.json(
+            {
+              error:
+                "Phiếu giao việc chỉ hỗ trợ trạng thái Bản thảo / Đang làm / Hoàn tất (không duyệt Output).",
+            },
+            { status: 400 }
+          );
+        }
+      }
+    }
 
     if (
       action === "APPROVE_TIMELINE" ||

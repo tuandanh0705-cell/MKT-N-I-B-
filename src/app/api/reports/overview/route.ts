@@ -126,6 +126,7 @@ export async function GET(request: Request) {
           where: {
             AND: [
               buildTaskVisibilityWhere(user),
+              { isTrackingOnly: false },
               {
                 OR: [
                   { completedAt: { gte: minStartDate, lte: maxEndDate } },

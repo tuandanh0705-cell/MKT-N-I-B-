@@ -112,6 +112,7 @@ interface ProjectWorkspaceProps {
   initialTab?: string;
   initialTaskId?: string;
   initialOpenChat?: boolean;
+  initialParentTaskId?: string;
 }
 
 const VALID_TABS: ProjectViewTab[] = [
@@ -156,6 +157,7 @@ export function ProjectWorkspace({
   initialTab,
   initialTaskId,
   initialOpenChat = false,
+  initialParentTaskId,
 }: ProjectWorkspaceProps) {
   const router = useRouter();
   const { showToast } = useToast();
@@ -163,8 +165,14 @@ export function ProjectWorkspace({
   const initialMatchedTask = initialTaskId
     ? initialTasks.find((t) => t.id === initialTaskId) || null
     : null;
+  const initialTrackingParent =
+    !initialTaskId && initialParentTaskId
+      ? initialTasks.find(
+          (t) => t.id === initialParentTaskId && Boolean(t.isTrackingOnly)
+        ) || null
+      : null;
   const normalizedTab =
-    initialTab === "CONTENT_DETAIL"
+    initialTab === "CONTENT_DETAIL" || initialTrackingParent
       ? "CONTENT_CALENDAR"
       : initialTab && VALID_TABS.includes(initialTab as ProjectViewTab)
         ? (initialTab as ProjectViewTab)
@@ -354,13 +362,26 @@ export function ProjectWorkspace({
       ? initialMatchedTask.id
       : null
   );
-  const [contentEditorOpen, setContentEditorOpen] =
-    useState<boolean>(initialIsFbContent);
+  const [activeTrackingParentId, setActiveTrackingParentId] = useState<
+    string | null
+  >(initialTrackingParent?.id ?? null);
+  const [contentEditorOpen, setContentEditorOpen] = useState<boolean>(
+    initialIsFbContent || Boolean(initialTrackingParent)
+  );
   const [contentEditorTask, setContentEditorTask] = useState<TaskItem | null>(
     initialIsFbContent ? initialMatchedTask : null
   );
   const [contentEditorPrefill, setContentEditorPrefill] =
-    useState<ContentPostPrefill | null>(null);
+    useState<ContentPostPrefill | null>(() =>
+      initialTrackingParent
+        ? {
+            platform: initialTrackingParent.platform || "Fanpage",
+            taskType: initialTrackingParent.taskType,
+            parentTaskId: initialTrackingParent.id,
+            parentTaskLabel: `[${initialTrackingParent.code}] ${initialTrackingParent.title}`,
+          }
+        : null
+    );
   const [quickTikTokOpen, setQuickTikTokOpen] = useState<boolean>(
     initialIsTikTokContent
   );
@@ -426,12 +447,23 @@ export function ProjectWorkspace({
       tasks.filter(
         (t) =>
           !t.archivedAt &&
+          !t.isTrackingOnly &&
           (isContentTaskItem(t) ||
             (!t.isMediaOrder &&
               t.taskType !== "ADS_CAMPAIGN" &&
               t.taskType !== "WEB_SEO"))
       ),
     [tasks]
+  );
+
+  const activeTrackingParent = useMemo(
+    () =>
+      activeTrackingParentId
+        ? tasks.find(
+            (t) => t.id === activeTrackingParentId && Boolean(t.isTrackingOnly)
+          ) || null
+        : null,
+    [activeTrackingParentId, tasks]
   );
 
   const channelCounts = useMemo(() => {
@@ -507,7 +539,7 @@ export function ProjectWorkspace({
 
   const activeChannelTasksForCalendar = useMemo(() => {
     return tasks.filter((t) => {
-      if (t.archivedAt) return false;
+      if (t.archivedAt || t.isTrackingOnly) return false;
       const isMedia =
         t.isMediaOrder ||
         t.taskType === "MEDIA_IMAGE" ||
@@ -1383,6 +1415,73 @@ export function ProjectWorkspace({
         </div>
       </div>
 
+      {/* Thanh liên kết Phiếu giao việc (khi nhảy từ Task giao việc sang Nội dung chi tiết để viết bài) */}
+      {activeTrackingParent && (
+        <div
+          data-testid="project-tracking-parent-banner"
+          className="rounded-2xl border border-indigo-200 bg-indigo-50/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-950"
+        >
+          {(() => {
+            const linkedPosts = allContentTasks.filter(
+              (t) => t.parentTaskId === activeTrackingParent.id
+            );
+            const approvedLinked = linkedPosts.filter(
+              (t) =>
+                t.status === "APPROVED_FINAL" ||
+                t.status === "PUBLISHED" ||
+                t.status === "DONE"
+            ).length;
+            return (
+              <>
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="font-mono text-[11px] font-black rounded bg-indigo-600 text-white px-2 py-0.5 shrink-0">
+                    {activeTrackingParent.code}
+                  </span>
+                  <span className="font-bold truncate max-w-[320px]">
+                    Đang viết bài cho phiếu: {activeTrackingParent.title}
+                  </span>
+                  <span className="rounded-full bg-white border border-indigo-200 px-2 py-0.5 text-[11px] font-extrabold text-indigo-800">
+                    Tiến độ: {linkedPosts.length}
+                    {activeTrackingParent.quantity > 1
+                      ? `/${activeTrackingParent.quantity}`
+                      : ""}{" "}
+                    bài ({approvedLinked} đã duyệt)
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setContentEditorTask(null);
+                      setContentEditorPrefill({
+                        platform:
+                          activeTrackingParent.platform ||
+                          PROJECT_CHANNEL_META[effectiveChannel].defaultPlatform,
+                        taskType: activeTrackingParent.taskType,
+                        parentTaskId: activeTrackingParent.id,
+                        parentTaskLabel: `[${activeTrackingParent.code}] ${activeTrackingParent.title}`,
+                      });
+                      setContentEditorOpen(true);
+                    }}
+                    className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1 text-[11.5px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <PenLine className="w-3 h-3" />
+                    + Viết bài cho phiếu này
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTrackingParentId(null)}
+                    className="rounded-lg px-2 py-1 text-[11px] font-bold text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {/* View: Brief Media (Brief Ảnh / Brief Video — ẩn Đơn Ngoài Team vì xử lý tập trung ở /media-orders) */}
       {viewMode === "MEDIA_BRIEF" && (
         <MediaBriefBoard
@@ -1415,7 +1514,7 @@ export function ProjectWorkspace({
       {/* View 3: Lịch Đăng Bài dạng Lịch Tháng / Tuần */}
       {viewMode === "CALENDAR" && (
         <ProjectPublishCalendarPanel
-          tasks={tasks.filter((t) => !t.archivedAt)}
+          tasks={tasks.filter((t) => !t.archivedAt && !t.isTrackingOnly)}
           channelSuggestions={mergedChannelSuggestions}
           currentUserId={currentUserId}
           currentUserRole={currentUserRole}

@@ -166,6 +166,8 @@ export async function POST(request: Request) {
     const isMediaDeliverable =
       isMediaOrder || taskType === "MEDIA_IMAGE" || taskType === "MEDIA_VIDEO";
     const isOutsideDepartment = Boolean(body.isOutsideDepartment);
+    const isTrackingOnly =
+      Boolean(body.isTrackingOnly) && !isMediaDeliverable && !isOutsideDepartment;
     const externalSenderName =
       typeof body.externalSenderName === "string" && body.externalSenderName.trim()
         ? body.externalSenderName.trim().slice(0, 120)
@@ -239,10 +241,40 @@ export async function POST(request: Request) {
     const parsedAssigneeIds = parseAssigneeIdsFromBody(body) ?? [];
     const assigneeId = parsedAssigneeIds[0] ?? null;
 
+    // Chạy song song 3 truy vấn độc lập trước khi kiểm tra phân quyền & insert
+    const rawParentTaskId = body.parentTaskId ? String(body.parentTaskId).trim() : "";
+    const [countInProject, minSortAgg, parentCheck] = await Promise.all([
+      prisma.task.count({ where: { projectId } }),
+      prisma.task.aggregate({
+        where: { projectId, deletedAt: null },
+        _min: { sortOrder: true },
+      }),
+      rawParentTaskId
+        ? (async () => {
+            const allowedParent = await canAccessTask(user, rawParentTaskId);
+            if (!allowedParent) return null;
+            return prisma.task.findFirst({
+              where: {
+                id: rawParentTaskId,
+                deletedAt: null,
+              },
+              select: {
+                id: true,
+                projectId: true,
+                isTrackingOnly: true,
+                assigneeId: true,
+                assignees: { select: { userId: true } },
+              },
+            });
+          })()
+        : Promise.resolve(null),
+    ]);
+
     // Phân quyền giao việc theo 3 cấp bậc:
     // - Cấp 1 (Leader / Admin): giao việc cho bất kỳ ai, thuộc dự án hoặc task riêng không thuộc dự án.
     // - Cấp 2 (Người phụ trách dự án): giao việc & quản trị mọi đầu việc trong dự án mình phụ trách.
-    // - Cấp 3 (Người được giao task): được tạo Order Media (Des / Edit) cho task mình phụ trách
+    // - Cấp 3 (Người được giao task): được tạo Order Media (Des / Edit) cho task mình phụ trách,
+    //   được viết bài con trong dự án gắn vào Phiếu giao việc (isTrackingOnly) đã giao cho mình,
     //   và tự tạo việc cá nhân cho chính mình; KHÔNG tự giao task thường cho người khác hoặc thêm bài vào dự án không phụ trách.
     const canManageTargetProject = isNoProject
       ? user.role === "LEADER"
@@ -252,8 +284,22 @@ export async function POST(request: Request) {
       isOutsideDepartment &&
       project.slug === "don-ngoai-team" &&
       parsedAssigneeIds.length === 0;
+    const isWritingPostForAssignedTrackingParent = Boolean(
+      !isTrackingOnly &&
+        parentCheck &&
+        parentCheck.isTrackingOnly &&
+        parentCheck.projectId === projectId &&
+        !assigningToOthers &&
+        (parentCheck.assigneeId === user.id ||
+          parentCheck.assignees.some((a) => a.userId === user.id))
+    );
 
-    if (!isMediaDeliverable && !canManageTargetProject && !isUnassignedExternalInboxIntake) {
+    if (
+      !isMediaDeliverable &&
+      !canManageTargetProject &&
+      !isUnassignedExternalInboxIntake &&
+      !isWritingPostForAssignedTrackingParent
+    ) {
       if (assigningToOthers) {
         return NextResponse.json(
           {
@@ -274,14 +320,15 @@ export async function POST(request: Request) {
       }
     }
 
-    const allowedInitialStatuses: TaskStatus[] =
-      user.role === "LEADER"
+    const allowedInitialStatuses: TaskStatus[] = isTrackingOnly
+      ? ["DRAFT", "IN_PROGRESS"]
+      : user.role === "LEADER"
         ? ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL", "APPROVED_FINAL"]
         : ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL"];
     const initialStatus: TaskStatus =
       body.status && allowedInitialStatuses.includes(String(body.status) as TaskStatus)
         ? (body.status as TaskStatus)
-        : isOutsideDepartment && parsedAssigneeIds.length === 0
+        : !isTrackingOnly && isOutsideDepartment && parsedAssigneeIds.length === 0
           ? "BRIEF_REVIEW"
           : "IN_PROGRESS";
 
@@ -297,29 +344,6 @@ export async function POST(request: Request) {
     const plannedDate = /^\d{4}-\d{2}-\d{2}$/.test(rawPlannedDate)
       ? rawPlannedDate
       : null;
-
-    // Chạy song song 3 truy vấn độc lập trước khi insert để giảm độ trễ
-    const rawParentTaskId = body.parentTaskId ? String(body.parentTaskId).trim() : "";
-    const [countInProject, minSortAgg, parentCheck] = await Promise.all([
-      prisma.task.count({ where: { projectId } }),
-      prisma.task.aggregate({
-        where: { projectId, deletedAt: null },
-        _min: { sortOrder: true },
-      }),
-      rawParentTaskId
-        ? (async () => {
-            const allowedParent = await canAccessTask(user, rawParentTaskId);
-            if (!allowedParent) return null;
-            return prisma.task.findFirst({
-              where: {
-                id: rawParentTaskId,
-                deletedAt: null,
-              },
-              select: { id: true },
-            });
-          })()
-        : Promise.resolve(null),
-    ]);
 
     // Sinh mã code ngắn theo prefix dự án (vd: OAI-04, INP-04, LIV-04)
     const prefix = getProjectCodePrefix(project.slug);
@@ -514,6 +538,7 @@ export async function POST(request: Request) {
         reviewerId: initialStatus === "APPROVED_FINAL" ? user.id : null,
         priority,
         isMediaOrder,
+        isTrackingOnly,
         quantity: effectiveQuantity,
         isRushOrder: timing.isRushOrder,
         isOutsideDepartment,

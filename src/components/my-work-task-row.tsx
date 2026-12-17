@@ -10,6 +10,7 @@ import {
   Clock,
   GitBranch,
   MessageSquare,
+  PenLine,
   Pin,
   Plus,
   Rocket,
@@ -21,6 +22,7 @@ import { TaskStatusBadge } from "@/components/status-badge";
 import { TaskSubtasksList } from "@/components/task-subtasks-list";
 import { getTaskSourceLabel } from "@/components/my-work-action-tray";
 import {
+  isNoProjectSlug,
   isTaskOverdue,
   taskRequiresLeaderApproval,
 } from "@/lib/constants";
@@ -115,6 +117,21 @@ export function MyWorkTaskRow({
     ? getTaskSourceLabel(t, currentUserId)
     : null;
   const commentCount = t._count?.comments ?? t.comments?.length ?? 0;
+  const childContentPosts = (t.childTasks ?? []).filter(
+    (c) =>
+      !c.isMediaOrder &&
+      c.taskType !== "MEDIA_IMAGE" &&
+      c.taskType !== "MEDIA_VIDEO"
+  );
+  const approvedChildContentCount = childContentPosts.filter(
+    (c) =>
+      c.status === "APPROVED_FINAL" ||
+      c.status === "PUBLISHED" ||
+      c.status === "DONE"
+  ).length;
+  const showWriteInProjectBtn = Boolean(
+    t.isTrackingOnly && !isCompleted && !isNoProjectSlug(t.project.slug)
+  );
 
   // A4: Bài Content / Ảnh / Video / Order Media của Member phải gửi Leader duyệt trước khi Done
   const requiresApproval =
@@ -224,6 +241,20 @@ export function MyWorkTaskRow({
                   {sourceBadge.label}
                 </span>
               )}
+              {t.isTrackingOnly && (
+                <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 shrink-0">
+                  📋 Giao việc
+                  {childContentPosts.length > 0 || t.quantity > 1
+                    ? ` · ${childContentPosts.length}${
+                        t.quantity > 1 ? `/${t.quantity}` : ""
+                      } bài${
+                        approvedChildContentCount > 0
+                          ? ` (${approvedChildContentCount} duyệt)`
+                          : ""
+                      }`
+                    : ""}
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => onOpenTask(t.id)}
@@ -236,6 +267,19 @@ export function MyWorkTaskRow({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {showWriteInProjectBtn && (
+                <a
+                  href={`/projects/${t.project.slug}?tab=CONTENT_CALENDAR&parentTaskId=${encodeURIComponent(
+                    t.id
+                  )}`}
+                  title="Mở Nội dung chi tiết của dự án để viết bài & gửi duyệt"
+                  className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 shadow-xs"
+                >
+                  <PenLine className="w-3 h-3" />
+                  Viết bài
+                </a>
+              )}
+
               {/* Nút hành động chính luôn hiển thị rõ cho bài cần duyệt / đã duyệt Final */}
               {canSubmitReview && (
                 <button

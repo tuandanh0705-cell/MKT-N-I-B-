@@ -187,10 +187,11 @@ export function ProjectContentCalendarPanel({
   const contentPosts = useMemo(() => {
     const base = tasks.filter(
       (t) =>
-        isContentTaskItem(t) ||
-        (!t.isMediaOrder &&
-          t.taskType !== "ADS_CAMPAIGN" &&
-          t.taskType !== "WEB_SEO")
+        !t.isTrackingOnly &&
+        (isContentTaskItem(t) ||
+          (!t.isMediaOrder &&
+            t.taskType !== "ADS_CAMPAIGN" &&
+            t.taskType !== "WEB_SEO"))
     );
 
     if (sortMode === "TIME_DESC") {
