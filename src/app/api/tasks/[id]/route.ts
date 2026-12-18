@@ -174,6 +174,46 @@ export async function PATCH(
     if (body.isMediaOrder !== undefined && !isRound1NonLeaderAction) {
       updateData.isMediaOrder = Boolean(body.isMediaOrder);
     }
+    if (body.isTrackingOnly !== undefined && !isRound1NonLeaderAction) {
+      const canToggleTrackingMode =
+        user.role === "LEADER" ||
+        (!isNoProjectSlug(existing.project.slug) &&
+          (await canManageProject(user, existing.projectId)));
+      if (!canToggleTrackingMode) {
+        return NextResponse.json(
+          {
+            error:
+              "Chỉ Leader / Admin hoặc Người phụ trách dự án mới có quyền chuyển chế độ Phiếu giao việc.",
+          },
+          { status: 403 }
+        );
+      }
+      const nextIsMediaForTracking =
+        (updateData.isMediaOrder as boolean | undefined) ?? existing.isMediaOrder;
+      const nextTypeForTracking =
+        (updateData.taskType as TaskType | undefined) ?? existing.taskType;
+      const nextOutsideForTracking =
+        body.isOutsideDepartment !== undefined
+          ? Boolean(body.isOutsideDepartment)
+          : existing.isOutsideDepartment;
+      const isMediaKind =
+        nextIsMediaForTracking ||
+        nextTypeForTracking === "MEDIA_IMAGE" ||
+        nextTypeForTracking === "MEDIA_VIDEO";
+      const nextTracking =
+        Boolean(body.isTrackingOnly) && !isMediaKind && !nextOutsideForTracking;
+      updateData.isTrackingOnly = nextTracking;
+      if (
+        nextTracking &&
+        existing.status !== "DRAFT" &&
+        existing.status !== "IN_PROGRESS" &&
+        existing.status !== "DONE" &&
+        body.status === undefined &&
+        !action
+      ) {
+        updateData.status = "IN_PROGRESS";
+      }
+    }
     if (body.isOutsideDepartment !== undefined) {
       updateData.isOutsideDepartment = Boolean(body.isOutsideDepartment);
     }
@@ -398,15 +438,18 @@ export async function PATCH(
       (updateData.taskType as TaskType | undefined) ?? existing.taskType;
     const effectiveIsMedia =
       (updateData.isMediaOrder as boolean | undefined) ?? existing.isMediaOrder;
+    const effectiveIsTrackingOnly =
+      (updateData.isTrackingOnly as boolean | undefined) ?? existing.isTrackingOnly;
     const needsApproval =
-      taskRequiresLeaderApproval(existing) ||
-      taskRequiresLeaderApproval({
-        taskType: effectiveType,
-        isMediaOrder: effectiveIsMedia,
-        isTrackingOnly: existing.isTrackingOnly,
-      });
+      !effectiveIsTrackingOnly &&
+      (taskRequiresLeaderApproval(existing) ||
+        taskRequiresLeaderApproval({
+          taskType: effectiveType,
+          isMediaOrder: effectiveIsMedia,
+          isTrackingOnly: effectiveIsTrackingOnly,
+        }));
 
-    if (existing.isTrackingOnly) {
+    if (effectiveIsTrackingOnly) {
       const blockedTrackingActions = new Set([
         "SUBMIT_FOR_REVIEW",
         "APPROVE",

@@ -1166,6 +1166,29 @@ function TaskDrawerInner({
                         </button>
                       )}
 
+                    {currentUserRole === "LEADER" &&
+                      !isMediaBriefTask &&
+                      !task.isOutsideDepartment &&
+                      !task.caption?.trim() &&
+                      !task.postFormat && (
+                        <button
+                          type="button"
+                          data-testid="drawer-convert-tracking-btn"
+                          disabled={saving}
+                          onClick={() =>
+                            runPatch(
+                              { isTrackingOnly: true },
+                              "Đã chuyển sang Phiếu giao việc (không duyệt Output)!"
+                            )
+                          }
+                          title="Chuyển đầu việc cũ này sang chế độ Phiếu giao việc (ẩn Output & AI Check, làm bài trong Nội dung chi tiết)"
+                          className="rounded-xl bg-sky-500/25 hover:bg-sky-500/40 border border-sky-400/40 text-sky-100 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <ClipboardList className="w-3.5 h-3.5" />
+                          Chuyển sang Phiếu giao việc
+                        </button>
+                      )}
+
                     {!isMediaProduction &&
                       task.status !== "DONE" &&
                       task.status !== "PUBLISHED" &&

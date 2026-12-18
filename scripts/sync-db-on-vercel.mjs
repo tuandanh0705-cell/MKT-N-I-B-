@@ -5,6 +5,7 @@ import pg from "pg";
 
 const isVercel = process.env.VERCEL === "1";
 const runMigrationOnly = process.argv.includes("--migrate-inline-media");
+const runTrackingMigrationOnly = process.argv.includes("--migrate-tracking-tasks");
 const directUrl =
   process.env.DATABASE_URL_UNPOOLED ||
   process.env.POSTGRES_URL_NON_POOLING ||
@@ -70,6 +71,58 @@ async function migrateLegacyInlineMedia(connectionString) {
   }
 }
 
+/**
+ * Tự động chuyển các phiếu "Giao việc / Tạo Task" cũ (tạo trước khi có cột `isTrackingOnly`)
+ * sang `isTrackingOnly = true` để khớp Hướng 2:
+ * - Không phải Order Media (`isMediaOrder = false`, không phải MEDIA_IMAGE/MEDIA_VIDEO)
+ * - Không phải Đơn ngoài team (`isOutsideDepartment = false`)
+ * - Chưa có cấu trúc bài viết Nội dung chi tiết (`postFormat`, `contentAngle`, `matrixIdeaId`, `tiktokMetaJson`, `scheduledPublishAt` đều trống)
+ * - Chưa có nội dung caption, chưa gắn link sản phẩm, chưa từng gửi duyệt/duyệt, và chưa có asset DEMO/FINAL/PUBLISHED_LINK
+ * - Đang ở trạng thái DRAFT hoặc IN_PROGRESS
+ * An toàn 100% & idempotent: không bao giờ đụng tới bài viết thật trong Nội dung chi tiết hay đơn Media.
+ */
+async function migrateLegacyTrackingTasks(connectionString) {
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    const res = await client.query(`
+      UPDATE "Task" t
+      SET "isTrackingOnly" = true
+      WHERE t."isTrackingOnly" = false
+        AND t."isMediaOrder" = false
+        AND t."isOutsideDepartment" = false
+        AND t."deletedAt" IS NULL
+        AND t."taskType" NOT IN ('MEDIA_IMAGE', 'MEDIA_VIDEO')
+        AND t."postFormat" IS NULL
+        AND t."contentAngle" IS NULL
+        AND t."matrixIdeaId" IS NULL
+        AND t."tiktokMetaJson" IS NULL
+        AND (t."caption" IS NULL OR BTRIM(t."caption") = '')
+        AND (t."productLink" IS NULL OR BTRIM(t."productLink") = '')
+        AND t."scheduledPublishAt" IS NULL
+        AND t."submittedAt" IS NULL
+        AND t."approvedAt" IS NULL
+        AND t."status" IN ('DRAFT', 'IN_PROGRESS')
+        AND NOT EXISTS (
+          SELECT 1
+          FROM "AssetLink" a
+          WHERE a."taskId" = t."id"
+            AND a."kind" IN ('DEMO', 'FINAL', 'PUBLISHED_LINK')
+        )
+    `);
+    const count = res.rowCount || 0;
+    if (count > 0) {
+      console.log(
+        `[sync-db] Migrated ${count} legacy assignment task(s) -> isTrackingOnly=true.`
+      );
+    } else {
+      console.log("[sync-db] Legacy tracking tasks already up to date (0 rows).");
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 async function main() {
   if (runMigrationOnly) {
     if (!directUrl) {
@@ -77,6 +130,15 @@ async function main() {
       process.exit(1);
     }
     await migrateLegacyInlineMedia(directUrl);
+    process.exit(0);
+  }
+
+  if (runTrackingMigrationOnly) {
+    if (!directUrl) {
+      console.error("[sync-db] DATABASE_URL is missing for --migrate-tracking-tasks.");
+      process.exit(1);
+    }
+    await migrateLegacyTrackingTasks(directUrl);
     process.exit(0);
   }
 
@@ -108,6 +170,7 @@ async function main() {
   console.log("[sync-db] Prisma schema synced successfully.");
 
   await migrateLegacyInlineMedia(directUrl);
+  await migrateLegacyTrackingTasks(directUrl);
 }
 
 main().catch((err) => {

@@ -62,6 +62,9 @@ export function TaskDrawerEditForm({
   const [editOutsideDept, setEditOutsideDept] = useState(
     Boolean(task.isOutsideDepartment)
   );
+  const [editTrackingOnly, setEditTrackingOnly] = useState(
+    Boolean(task.isTrackingOnly)
+  );
   const [editExtSender, setEditExtSender] = useState(
     task.externalSenderName || ""
   );
@@ -101,6 +104,10 @@ export function TaskDrawerEditForm({
     };
     if (canChangeProject) {
       payload.projectId = editProjectId || null;
+      const isMediaKind =
+        TASK_TYPE_META[editTaskType]?.isMediaOrderDefault ?? false;
+      payload.isTrackingOnly =
+        editTrackingOnly && !isMediaKind && !editOutsideDept;
     }
     if (canReassign) {
       payload.assigneeIds = editAssigneeIds;
@@ -324,9 +331,10 @@ export function TaskDrawerEditForm({
         />
       </div>
 
-      {((!TASK_TYPE_META[editTaskType]?.isMediaOrderDefault &&
-        editTaskType !== "OTHER") ||
-        Boolean(editCaption.trim())) && (
+      {!editTrackingOnly &&
+        ((!TASK_TYPE_META[editTaskType]?.isMediaOrderDefault &&
+          editTaskType !== "OTHER") ||
+          Boolean(editCaption.trim())) && (
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             Nội dung bài viết / Caption ({editCaption.length} ký tự)
@@ -341,6 +349,28 @@ export function TaskDrawerEditForm({
           />
         </div>
       )}
+
+      {canChangeProject &&
+        !TASK_TYPE_META[editTaskType]?.isMediaOrderDefault &&
+        !editOutsideDept && (
+          <div className="rounded-xl border border-sky-200 bg-sky-50/75 p-3">
+            <label className="inline-flex items-start gap-2 text-xs font-bold text-sky-950 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="edit-task-tracking-only-checkbox"
+                checked={editTrackingOnly}
+                onChange={(e) => setEditTrackingOnly(e.target.checked)}
+                className="mt-0.5 rounded border-sky-300"
+              />
+              <span>
+                📋 Phiếu giao việc / Theo dõi tiến độ{" "}
+                <span className="font-medium text-sky-800">
+                  (không đẩy vào Duyệt Output &amp; Nội dung chi tiết — thành viên viết bài riêng trong dự án)
+                </span>
+              </span>
+            </label>
+          </div>
+        )}
 
       {/* Thông tin Đơn từ phòng ban khác */}
       <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2.5">
