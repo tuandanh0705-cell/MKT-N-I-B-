@@ -321,16 +321,18 @@ export async function POST(request: Request) {
     }
 
     const allowedInitialStatuses: TaskStatus[] = isTrackingOnly
-      ? ["DRAFT", "IN_PROGRESS"]
+      ? ["DRAFT", "IN_PROGRESS", "DONE"]
       : user.role === "LEADER"
         ? ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL", "APPROVED_FINAL"]
         : ["DRAFT", "BRIEF_REVIEW", "IN_PROGRESS", "WAITING_APPROVAL"];
     const initialStatus: TaskStatus =
       body.status && allowedInitialStatuses.includes(String(body.status) as TaskStatus)
         ? (body.status as TaskStatus)
-        : !isTrackingOnly && isOutsideDepartment && parsedAssigneeIds.length === 0
-          ? "BRIEF_REVIEW"
-          : "IN_PROGRESS";
+        : isTrackingOnly
+          ? "DRAFT"
+          : isOutsideDepartment && parsedAssigneeIds.length === 0
+            ? "BRIEF_REVIEW"
+            : "IN_PROGRESS";
 
     const priority: TaskPriority =
       body.priority && VALID_TASK_PRIORITIES.has(String(body.priority) as TaskPriority)
@@ -637,8 +639,9 @@ export async function POST(request: Request) {
             assignedSet.size > 1 ? ` • Cùng thực hiện: ${assignedSet.size} người` : ""
           }${timing.warningMessage ? ` • Lưu ý: ${timing.warningMessage}` : ""}.`,
           linkUrl: `/my-work?taskId=${created.id}`,
+          sendPushNow: true,
           sendEmailNow: created.priority === "URGENT" || isMediaOrder,
-          actionLabel: "Mở việc & xếp lịch làm",
+          actionLabel: isTrackingOnly ? "Mở việc của tôi" : "Mở việc & xếp lịch làm",
         })
       );
     }

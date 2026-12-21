@@ -53,7 +53,10 @@ export function TaskCard({
             )}
           </div>
           <div className="shrink-0">
-            <TaskStatusBadge status={task.status} />
+            <TaskStatusBadge
+              status={task.status}
+              isTrackingOnly={Boolean(task.isTrackingOnly)}
+            />
           </div>
         </div>
 

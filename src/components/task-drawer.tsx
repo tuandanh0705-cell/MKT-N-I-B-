@@ -551,14 +551,6 @@ function TaskDrawerInner({
       c.status === "PUBLISHED" ||
       c.status === "DONE"
   ).length;
-  const canOpenProjectContentWriter = Boolean(
-    task && !isMediaProduction && !isNoProjectSlug(task.project.slug)
-  );
-  const projectContentWriteHref = task
-    ? `/projects/${task.project.slug}?tab=CONTENT_CALENDAR&parentTaskId=${encodeURIComponent(
-        task.id
-      )}`
-    : "#";
   const useCenteredPopup = Boolean(
     centeredModal || isMediaProduction || isMediaBriefTask
   );
@@ -641,13 +633,16 @@ function TaskDrawerInner({
               >
                 {task.project.name}
               </span>
-              <TaskStatusBadge status={task.status} />
+              <TaskStatusBadge
+                status={task.status}
+                isTrackingOnly={isTrackingOnlyTask}
+              />
               {isTrackingOnlyTask && (
                 <span
                   data-testid="drawer-tracking-badge"
                   className="rounded-full bg-sky-100 border border-sky-200 text-sky-900 px-2 py-0.5 text-[11px] font-extrabold shadow-2xs"
                 >
-                  📋 Phiếu giao việc
+                  📋 Giao việc
                 </span>
               )}
               {overdue && (
@@ -858,84 +853,72 @@ function TaskDrawerInner({
 
           {task && !loading && (
             <>
-              {/* Quick Workflow Action Strip — Tách gọn cho Phiếu giao việc (không duyệt Output) vs Đầu việc có sản phẩm */}
+              {/* Quick Workflow Action Strip — Tách gọn cho Phiếu giao việc (chỉ 3 trạng thái: Chưa làm / Đang làm / Đã làm) vs Đầu việc có sản phẩm */}
               {(effectiveTab === "OVERVIEW" || effectiveTab === "OUTPUT_QC") &&
                 (isTrackingOnlyTask ? (
                   <div
                     data-testid="drawer-tracking-action-bar"
-                    className="bg-slate-900 text-white rounded-2xl p-3.5 space-y-2.5"
+                    className="rounded-2xl border border-slate-200/90 bg-slate-50/90 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-                        📋 Phiếu giao việc • Theo dõi tiến độ (Không duyệt Output)
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Trạng thái:
                       </span>
-                      {task.quantity > 1 && (
-                        <span className="text-[11px] font-bold text-amber-300">
-                          Mục tiêu: {childContentPosts.length}/{task.quantity} bài
-                        </span>
-                      )}
+                      <div className="inline-flex rounded-xl bg-white border border-slate-200 p-0.5 gap-0.5 shadow-2xs">
+                        {(
+                          [
+                            {
+                              value: "DRAFT",
+                              label: "Chưa làm",
+                              activeClass:
+                                "bg-slate-800 text-white shadow-xs",
+                            },
+                            {
+                              value: "IN_PROGRESS",
+                              label: "Đang làm",
+                              activeClass:
+                                "bg-blue-600 text-white shadow-xs",
+                            },
+                            {
+                              value: "DONE",
+                              label: "Đã làm",
+                              activeClass:
+                                "bg-emerald-600 text-white shadow-xs",
+                            },
+                          ] as const
+                        ).map((opt) => {
+                          const isCurrent =
+                            opt.value === "DONE"
+                              ? task.status === "DONE" ||
+                                task.status === "PUBLISHED" ||
+                                task.status === "APPROVED_FINAL"
+                              : task.status === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              data-testid={`drawer-tracking-status-${opt.value}`}
+                              disabled={saving || isCurrent}
+                              onClick={() =>
+                                runPatch(
+                                  { status: opt.value },
+                                  `Đã chuyển trạng thái sang "${opt.label}".`
+                                )
+                              }
+                              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition cursor-pointer disabled:cursor-default ${
+                                isCurrent
+                                  ? opt.activeClass
+                                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
 
-                    <div className="flex flex-wrap gap-2">
-                      {canOpenProjectContentWriter && (
-                        <a
-                          href={projectContentWriteHref}
-                          data-testid="drawer-write-in-project-btn"
-                          className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <PenLine className="w-3.5 h-3.5" />
-                          Viết bài trong Nội dung chi tiết
-                        </a>
-                      )}
-
-                      {task.status === "DRAFT" && (
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() =>
-                            runPatch(
-                              { status: "IN_PROGRESS" },
-                              "Đã chuyển sang Đang thực hiện!"
-                            )
-                          }
-                          className="rounded-xl bg-sky-600 hover:bg-sky-500 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
-                        >
-                          Bắt đầu làm
-                        </button>
-                      )}
-
-                      {task.status !== "DONE" ? (
-                        <button
-                          type="button"
-                          data-testid="drawer-tracking-mark-done-btn"
-                          disabled={saving}
-                          onClick={() =>
-                            runPatch(
-                              { action: "MARK_DONE" },
-                              "Đã đánh dấu hoàn tất phiếu giao việc!"
-                            )
-                          }
-                          className="rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Hoàn tất (Done)
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={saving}
-                          onClick={() =>
-                            runPatch(
-                              { status: "IN_PROGRESS" },
-                              "Đã mở lại phiếu giao việc!"
-                            )
-                          }
-                          className="rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-100 px-3 py-1.5 text-xs font-bold cursor-pointer"
-                        >
-                          Mở lại việc
-                        </button>
-                      )}
-
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {task.status !== "DONE" && childMediaOrders.length === 0 && (
                         <button
                           type="button"
@@ -943,7 +926,7 @@ function TaskDrawerInner({
                           disabled={saving}
                           onClick={() => setOrderMediaOpen(true)}
                           title="Đặt đơn Design ảnh / Edit video cho đầu việc này"
-                          className="rounded-xl bg-violet-500 hover:bg-violet-400 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          className="rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <Camera className="w-3.5 h-3.5" />
                           Order (Des / Edit)
@@ -959,10 +942,10 @@ function TaskDrawerInner({
                             onClick={() =>
                               runPatch(
                                 { plannedDate: getVnDateString() },
-                                "Đã đưa vào kế hoạch làm Hôm nay (vẫn giữ nguyên Deadline gốc)!"
+                                "Đã đưa vào kế hoạch làm Hôm nay!"
                               )
                             }
-                            className="rounded-xl bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/40 text-indigo-100 px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                            className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <Pin className="w-3.5 h-3.5" />
                             Làm hôm nay
@@ -1513,19 +1496,18 @@ function TaskDrawerInner({
                     </div>
                     <div>
                       <div className="text-slate-400 mb-0.5">
-                        {isTrackingOnlyTask ? "Mục tiêu giao" : "Lịch đăng dự kiến"}
+                        {isTrackingOnlyTask ? "Số lượng" : "Lịch đăng dự kiến"}
                       </div>
                       <div className="font-semibold text-slate-800">
                         {isTrackingOnlyTask
-                          ? `${task.quantity} bài / đầu việc`
+                          ? `${task.quantity || 1} đầu việc`
                           : formatVnDateTime(task.scheduledPublishAt)}
                       </div>
                     </div>
                   </div>
 
-                  {/* Tiến độ bài viết thực tế đã tạo trong Nội dung chi tiết của dự án */}
-                  {(isTrackingOnlyTask && canOpenProjectContentWriter) ||
-                  childContentPosts.length > 0 ? (
+                  {/* Chỉ hiện danh sách bài viết liên kết nếu đã có bài con gắn vào phiếu */}
+                  {childContentPosts.length > 0 && (
                     <div
                       data-testid="drawer-child-content-posts"
                       className="rounded-2xl border border-sky-200 bg-sky-50/55 p-3.5 space-y-2.5"
@@ -1534,66 +1516,47 @@ function TaskDrawerInner({
                         <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-sky-950">
                           <PenLine className="w-4 h-4 text-sky-600 shrink-0" />
                           <span>
-                            Bài viết trong Nội dung chi tiết (
-                            {childContentPosts.length}
-                            {task.quantity > 1 ? `/${task.quantity}` : ""})
+                            Bài viết liên kết ({childContentPosts.length})
                           </span>
                           <span className="rounded-full bg-white border border-sky-200 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700">
                             {approvedChildContentCount} đã duyệt
                           </span>
                         </div>
-                        {canOpenProjectContentWriter && (
-                          <a
-                            href={projectContentWriteHref}
-                            className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1"
-                          >
-                            <PenLine className="w-3 h-3" />
-                            + Viết bài mới
-                          </a>
-                        )}
                       </div>
 
-                      {childContentPosts.length === 0 ? (
-                        <div className="rounded-xl border border-dashed border-sky-200 bg-white/80 px-3 py-2.5 text-xs text-slate-600">
-                          Chưa có bài viết nào gắn vào phiếu giao việc này. Bấm{" "}
-                          <strong>+ Viết bài mới</strong> để soạn bài trong{" "}
-                          <strong>Nội dung chi tiết</strong> và gửi Leader duyệt từng bài.
-                        </div>
-                      ) : (
-                        <div className="space-y-1.5">
-                          {childContentPosts.map((post) => (
-                            <div
-                              key={post.id}
-                              className="rounded-xl border border-sky-200/80 bg-white px-3 py-2 flex flex-wrap items-center justify-between gap-2"
-                            >
-                              <div className="min-w-0 flex-1 space-y-0.5">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-mono text-[10px] font-bold bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">
-                                    {post.code}
-                                  </span>
-                                  <span className="text-xs font-bold text-slate-900 truncate">
-                                    {post.title}
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
-                                  <TaskStatusBadge status={post.status} />
-                                </div>
+                      <div className="space-y-1.5">
+                        {childContentPosts.map((post) => (
+                          <div
+                            key={post.id}
+                            className="rounded-xl border border-sky-200/80 bg-white px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-mono text-[10px] font-bold bg-sky-100 text-sky-800 px-1.5 py-0.5 rounded">
+                                  {post.code}
+                                </span>
+                                <span className="text-xs font-bold text-slate-900 truncate">
+                                  {post.title}
+                                </span>
                               </div>
-                              <a
-                                href={buildTaskAppUrl(post.id, task.project.slug, {
-                                  tab: "CONTENT_CALENDAR",
-                                })}
-                                className="rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
-                              >
-                                Mở bài
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
+                              <div className="flex items-center gap-2 flex-wrap text-[11px] text-slate-500">
+                                <TaskStatusBadge status={post.status} />
+                              </div>
                             </div>
-                          ))}
-                        </div>
-                      )}
+                            <a
+                              href={buildTaskAppUrl(post.id, task.project.slug, {
+                                tab: "CONTENT_CALENDAR",
+                              })}
+                              className="rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 shrink-0"
+                            >
+                              Mở bài
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  ) : null}
+                  )}
 
                   {childMediaOrders.length > 0 && (
                     <div

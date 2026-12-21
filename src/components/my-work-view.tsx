@@ -687,6 +687,39 @@ export function MyWorkView({
     }
   }
 
+  async function handleChangeTrackingStatus(
+    task: TaskItem,
+    nextStatus: "DRAFT" | "IN_PROGRESS" | "DONE"
+  ) {
+    if (task.status === nextStatus) return;
+    setTogglingTaskId(task.id);
+    try {
+      const res = await fetch(`/api/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không cập nhật được trạng thái.", "error");
+        return;
+      }
+      handleTaskUpdated(data.task);
+      const label =
+        nextStatus === "DONE"
+          ? "Đã làm"
+          : nextStatus === "IN_PROGRESS"
+            ? "Đang làm"
+            : "Chưa làm";
+      if (nextStatus === "DONE") setCelebrateNonce((n) => n + 1);
+      showToast(`Đã cập nhật "${task.title}" → ${label}.`);
+    } catch {
+      showToast("Lỗi kết nối máy chủ.", "error");
+    } finally {
+      setTogglingTaskId(null);
+    }
+  }
+
   async function handlePlanTaskForDate(
     task: TaskItem,
     targetDateStr: string,
@@ -842,6 +875,7 @@ export function MyWorkView({
         allowMoveTomorrow={options?.allowMoveTomorrow}
         onToggleExpand={toggleTaskExpand}
         onToggleDone={handleToggleTaskDone}
+        onChangeTrackingStatus={handleChangeTrackingStatus}
         onMarkPublished={handleMarkPublished}
         onSubmitForReview={handleSubmitForReview}
         onOpenTask={(id, openChat) => openTaskDrawer(id, Boolean(openChat))}

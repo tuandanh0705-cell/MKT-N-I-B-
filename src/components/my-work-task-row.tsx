@@ -10,7 +10,6 @@ import {
   Clock,
   GitBranch,
   MessageSquare,
-  PenLine,
   Pin,
   Plus,
   Rocket,
@@ -22,7 +21,6 @@ import { TaskStatusBadge } from "@/components/status-badge";
 import { TaskSubtasksList } from "@/components/task-subtasks-list";
 import { getTaskSourceLabel } from "@/components/my-work-action-tray";
 import {
-  isNoProjectSlug,
   isTaskOverdue,
   taskRequiresLeaderApproval,
 } from "@/lib/constants";
@@ -70,6 +68,10 @@ interface MyWorkTaskRowProps {
   allowMoveTomorrow?: boolean;
   onToggleExpand: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
+  onChangeTrackingStatus?: (
+    task: TaskItem,
+    nextStatus: "DRAFT" | "IN_PROGRESS" | "DONE"
+  ) => void;
   onMarkPublished?: (task: TaskItem) => void;
   onSubmitForReview?: (task: TaskItem) => void;
   onOpenTask: (taskId: string, openChat?: boolean) => void;
@@ -95,6 +97,7 @@ export function MyWorkTaskRow({
   allowMoveTomorrow = false,
   onToggleExpand,
   onToggleDone,
+  onChangeTrackingStatus,
   onMarkPublished,
   onSubmitForReview,
   onOpenTask,
@@ -117,21 +120,6 @@ export function MyWorkTaskRow({
     ? getTaskSourceLabel(t, currentUserId)
     : null;
   const commentCount = t._count?.comments ?? t.comments?.length ?? 0;
-  const childContentPosts = (t.childTasks ?? []).filter(
-    (c) =>
-      !c.isMediaOrder &&
-      c.taskType !== "MEDIA_IMAGE" &&
-      c.taskType !== "MEDIA_VIDEO"
-  );
-  const approvedChildContentCount = childContentPosts.filter(
-    (c) =>
-      c.status === "APPROVED_FINAL" ||
-      c.status === "PUBLISHED" ||
-      c.status === "DONE"
-  ).length;
-  const showWriteInProjectBtn = Boolean(
-    t.isTrackingOnly && !isCompleted && !isNoProjectSlug(t.project.slug)
-  );
 
   // A4: Bài Content / Ảnh / Video / Order Media của Member phải gửi Leader duyệt trước khi Done
   const requiresApproval =
@@ -244,15 +232,6 @@ export function MyWorkTaskRow({
               {t.isTrackingOnly && (
                 <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-800 shrink-0">
                   📋 Giao việc
-                  {childContentPosts.length > 0 || t.quantity > 1
-                    ? ` · ${childContentPosts.length}${
-                        t.quantity > 1 ? `/${t.quantity}` : ""
-                      } bài${
-                        approvedChildContentCount > 0
-                          ? ` (${approvedChildContentCount} duyệt)`
-                          : ""
-                      }`
-                    : ""}
                 </span>
               )}
               <button
@@ -267,17 +246,51 @@ export function MyWorkTaskRow({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {showWriteInProjectBtn && (
-                <a
-                  href={`/projects/${t.project.slug}?tab=CONTENT_CALENDAR&parentTaskId=${encodeURIComponent(
-                    t.id
-                  )}`}
-                  title="Mở Nội dung chi tiết của dự án để viết bài & gửi duyệt"
-                  className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 shadow-xs"
+              {t.isTrackingOnly && onChangeTrackingStatus && (
+                <div
+                  data-testid={`mywork-tracking-status-${t.code}`}
+                  className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 gap-0.5"
                 >
-                  <PenLine className="w-3 h-3" />
-                  Viết bài
-                </a>
+                  {(
+                    [
+                      {
+                        value: "DRAFT",
+                        label: "Chưa làm",
+                        activeClass: "bg-slate-700 text-white shadow-2xs",
+                      },
+                      {
+                        value: "IN_PROGRESS",
+                        label: "Đang làm",
+                        activeClass: "bg-blue-600 text-white shadow-2xs",
+                      },
+                      {
+                        value: "DONE",
+                        label: "Đã làm",
+                        activeClass: "bg-emerald-600 text-white shadow-2xs",
+                      },
+                    ] as const
+                  ).map((opt) => {
+                    const isCurrent =
+                      opt.value === "DONE"
+                        ? isCompleted
+                        : t.status === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        disabled={togglingTaskId === t.id || isCurrent}
+                        onClick={() => onChangeTrackingStatus(t, opt.value)}
+                        className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold transition cursor-pointer disabled:cursor-default ${
+                          isCurrent
+                            ? opt.activeClass
+                            : "text-slate-600 hover:bg-white hover:text-slate-900"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               )}
 
               {/* Nút hành động chính luôn hiển thị rõ cho bài cần duyệt / đã duyệt Final */}
@@ -458,7 +471,12 @@ export function MyWorkTaskRow({
               </span>
             )}
 
-            <TaskStatusBadge status={t.status} />
+            {(!t.isTrackingOnly || !onChangeTrackingStatus) && (
+              <TaskStatusBadge
+                status={t.status}
+                isTrackingOnly={Boolean(t.isTrackingOnly)}
+              />
+            )}
 
             {isRequestedTab && getTaskAssignees(t).length > 0 && (
               <span className="text-[11px] font-semibold text-sky-700">

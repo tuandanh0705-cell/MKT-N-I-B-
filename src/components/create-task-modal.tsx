@@ -746,8 +746,10 @@ export function CreateTaskModal({
                   data-testid="create-tracking-only-notice"
                   className="rounded-xl border border-sky-200/90 bg-sky-50/75 px-3 py-2 text-[11.5px] text-sky-950 leading-relaxed"
                 >
-                  <strong className="font-extrabold">📋 Phiếu giao việc / Theo dõi tiến độ:</strong>{" "}
-                  Chỉ thông báo đầu việc &amp; hạn hoàn thành (<strong>không đẩy vào Duyệt Output</strong> và không chèn dòng trắng vào Nội dung chi tiết). Thành viên sẽ viết từng bài &amp; gửi duyệt trong <strong>Nội dung chi tiết</strong> của dự án.
+                  <strong className="font-extrabold">📋 Giao việc nhanh:</strong>{" "}
+                  Gửi thông báo về thiết bị nhân sự, hiện ngay vào{" "}
+                  <strong>Việc của tôi &amp; KPI ngày</strong> — chỉ cần cập nhật{" "}
+                  <strong>Chưa làm → Đang làm → Đã làm</strong> (không đẩy vào Duyệt Output).
                 </div>
               )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

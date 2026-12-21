@@ -564,7 +564,10 @@ export function MyWorkDelegatedTracker({
                       Hạn: {formatShortDue(t.dueAt ?? t.scheduledPublishAt, todayDate)}
                     </span>
 
-                    <TaskStatusBadge status={t.status} />
+                    <TaskStatusBadge
+                      status={t.status}
+                      isTrackingOnly={Boolean(t.isTrackingOnly)}
+                    />
                   </div>
                 </div>
 

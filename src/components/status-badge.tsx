@@ -1,8 +1,42 @@
 import { PRIORITY_META, TASK_STATUS_META, TASK_TYPE_META } from "@/lib/constants";
 import type { TaskPriority, TaskStatus, TaskType } from "@/generated/prisma/client";
 
-export function TaskStatusBadge({ status }: { status: TaskStatus }) {
-  const meta = TASK_STATUS_META[status] ?? TASK_STATUS_META.DRAFT;
+const TRACKING_STATUS_META: Record<
+  string,
+  { label: string; colorClass: string }
+> = {
+  DRAFT: {
+    label: "Chưa làm",
+    colorClass: "bg-slate-100 text-slate-700 border-slate-200",
+  },
+  IN_PROGRESS: {
+    label: "Đang làm",
+    colorClass: "bg-sky-50 text-sky-700 border-sky-200",
+  },
+  DONE: {
+    label: "Đã làm",
+    colorClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  PUBLISHED: {
+    label: "Đã làm",
+    colorClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+  APPROVED_FINAL: {
+    label: "Đã làm",
+    colorClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  },
+};
+
+export function TaskStatusBadge({
+  status,
+  isTrackingOnly = false,
+}: {
+  status: TaskStatus;
+  isTrackingOnly?: boolean;
+}) {
+  const meta = isTrackingOnly
+    ? TRACKING_STATUS_META[status] ?? TRACKING_STATUS_META.DRAFT
+    : TASK_STATUS_META[status] ?? TASK_STATUS_META.DRAFT;
   return (
     <span
       className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${meta.colorClass}`}

@@ -316,7 +316,6 @@ export function computeDailyKpiProgress(
   let extraTasksCount = 0;
 
   for (const task of dayTasks) {
-    if (task.isTrackingOnly) continue;
     const counts = getTaskContributionCounts(task);
     const taggedItemId = parseDailyKpiKeyItemId(task.dailyKpiKey);
     if (taggedItemId && tally.has(taggedItemId)) {

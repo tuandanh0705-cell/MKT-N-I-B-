@@ -1007,10 +1007,8 @@ export function LeaderDashboard({
                               getPlatformChannelMeta(t.platform).displayLabel}
                             {t.isMediaOrder
                               ? ` • ${t.quantity} ${t.taskType === "MEDIA_VIDEO" ? "video" : "ảnh"}`
-                              : t.isTrackingOnly && (childPosts.length > 0 || t.quantity > 1)
-                                ? ` • ${childPosts.length}${
-                                    t.quantity > 1 ? `/${t.quantity}` : ""
-                                  } bài (${approvedChildPosts} duyệt)`
+                              : t.isTrackingOnly && childPosts.length > 0
+                                ? ` • ${childPosts.length} bài (${approvedChildPosts} duyệt)`
                                 : ""}
                           </span>
                         </div>
@@ -1049,7 +1047,10 @@ export function LeaderDashboard({
                       </td>
                       <td className="py-2 px-2.5">
                         <div className="flex flex-wrap items-center gap-1">
-                          <TaskStatusBadge status={t.status} />
+                          <TaskStatusBadge
+                            status={t.status}
+                            isTrackingOnly={Boolean(t.isTrackingOnly)}
+                          />
                           {savedAi && (
                             <span
                               className={`inline-flex items-center gap-0.5 rounded-full border px-1.5 py-0.5 text-[10px] font-extrabold ${
