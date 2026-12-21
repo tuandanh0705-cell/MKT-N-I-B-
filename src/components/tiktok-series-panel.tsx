@@ -24,6 +24,7 @@ import {
 } from "@/lib/tiktok-plan";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { useToast } from "@/components/toast-provider";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import type { SimpleProject, TaskItem } from "@/types/crm";
 
 interface TikTokSeriesPanelProps {
@@ -115,7 +116,7 @@ function IndustryMultiPicker({
           value={customInput}
           onChange={(e) => setCustomInput(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
               e.preventDefault();
               addCustom();
             }

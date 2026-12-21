@@ -33,6 +33,7 @@ import {
   type VideoOrderKind,
 } from "@/lib/media-brief";
 import { canUserDeleteTask, softDeleteTasksByIds } from "@/lib/task-delete";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import { getTaskAssignees } from "@/lib/task-assignees";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { LeaderOrderCheckModal } from "@/components/leader-order-check-modal";
@@ -1002,7 +1003,7 @@ export function MediaBriefBoard({
                     value={qTitle}
                     onChange={(e) => setQTitle(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
                         e.preventDefault();
                         handleQuickCreate(e);
                       }

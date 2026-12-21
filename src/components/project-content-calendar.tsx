@@ -23,6 +23,7 @@ import {
   type ProjectContentOptionKind,
 } from "@/lib/content-plan";
 import { getVnDateString } from "@/lib/dates";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import { isUserAssignedToTask } from "@/lib/task-assignees";
 import { canUserDeleteTask, softDeleteTasksByIds } from "@/lib/task-delete";
 import {
@@ -995,7 +996,7 @@ export function ProjectContentCalendarPanel({
                     value={qTitle}
                     onChange={(e) => setQTitle(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                      if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
                         e.preventDefault();
                         void handleQuickAdd(e);
                       } else if (e.key === "Escape") {

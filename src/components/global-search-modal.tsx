@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { TASK_TYPE_META, buildTaskAppUrl } from "@/lib/constants";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import type { TaskType, UserRole } from "@/generated/prisma/client";
 
 interface SearchResultPayload {
@@ -366,7 +367,11 @@ export function GlobalSearchModal({
                     ? 0
                     : (i - 1 + flatItems.length) % flatItems.length
                 );
-              } else if (e.key === "Enter" && flatItems[activeIndex]) {
+              } else if (
+                e.key === "Enter" &&
+                !isImeComposingKeyEvent(e) &&
+                flatItems[activeIndex]
+              ) {
                 e.preventDefault();
                 activateItem(flatItems[activeIndex]);
               }

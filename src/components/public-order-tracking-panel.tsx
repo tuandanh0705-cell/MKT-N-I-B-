@@ -28,6 +28,7 @@ import {
 } from "@/lib/chat-stickers";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
 import { formatVnDateTime } from "@/lib/dates";
+import { useImeComposerGuard } from "@/lib/ime";
 import type { PublicOrderStageInfo } from "@/lib/external-order";
 import type { TaskType } from "@/generated/prisma/client";
 
@@ -210,6 +211,12 @@ export function PublicOrderTrackingPanel({
 
   const commentsRef = useRef<PublicCommentItem[]>([]);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const sendQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const feedbackIme = useImeComposerGuard(
+    setDraft,
+    useCallback(() => inputRef.current, [])
+  );
 
   if (prevCode !== order.code) {
     setPrevCode(order.code);
@@ -414,7 +421,7 @@ export function PublicOrderTrackingPanel({
 
   async function handleSendFeedback(e?: React.FormEvent) {
     e?.preventDefault();
-    const cleanText = draft.trim();
+    const cleanText = feedbackIme.readLatestDraft(draft).trim();
     const cleanUrl = attachmentUrl.trim();
     if (!cleanText && !cleanUrl) return;
 
@@ -445,25 +452,49 @@ export function PublicOrderTrackingPanel({
       commentsRef.current = next;
       return next;
     });
-    setDraft("");
+    feedbackIme.clearDraftSafely(cleanText);
     setAttachmentUrl("");
     setShowLinkInput(false);
     scrollToBottom(true);
 
-    try {
-      const res = await fetch("/api/intake/public/comments", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: order.code,
-          senderName: senderLabel,
-          content: cleanText,
-          attachmentUrl: cleanUrl || null,
-          website: honeypot,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+    const runPost = async () => {
+      try {
+        const res = await fetch("/api/intake/public/comments", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code: order.code,
+            senderName: senderLabel,
+            content: cleanText,
+            attachmentUrl: cleanUrl || null,
+            website: honeypot,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setComments((prev) => {
+            const next = prev.filter((c) => c.id !== tempId);
+            commentsRef.current = next;
+            return next;
+          });
+          setDraft((cur) => (cur ? cur : cleanText));
+          if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
+          showToast(data.error || "Không gửi được feedback.", "error");
+          return;
+        }
+
+        const saved = data.comment as PublicCommentItem;
+        setComments((prev) => {
+          const alreadyExists = prev.some((c) => c.id === saved.id);
+          const replaced = alreadyExists
+            ? prev.filter((c) => c.id !== tempId)
+            : prev.map((c) => (c.id === tempId ? saved : c));
+          const normalized = normalizeChronological(replaced);
+          commentsRef.current = normalized;
+          return normalized;
+        });
+        showToast("Đã gửi feedback trực tiếp tới Team Marketing!");
+      } catch {
         setComments((prev) => {
           const next = prev.filter((c) => c.id !== tempId);
           commentsRef.current = next;
@@ -471,31 +502,13 @@ export function PublicOrderTrackingPanel({
         });
         setDraft((cur) => (cur ? cur : cleanText));
         if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
-        showToast(data.error || "Không gửi được feedback.", "error");
-        return;
+        showToast("Lỗi kết nối máy chủ khi gửi feedback.", "error");
       }
+    };
 
-      const saved = data.comment as PublicCommentItem;
-      setComments((prev) => {
-        const alreadyExists = prev.some((c) => c.id === saved.id);
-        const replaced = alreadyExists
-          ? prev.filter((c) => c.id !== tempId)
-          : prev.map((c) => (c.id === tempId ? saved : c));
-        const normalized = normalizeChronological(replaced);
-        commentsRef.current = normalized;
-        return normalized;
-      });
-      showToast("Đã gửi feedback trực tiếp tới Team Marketing!");
-    } catch {
-      setComments((prev) => {
-        const next = prev.filter((c) => c.id !== tempId);
-        commentsRef.current = next;
-        return next;
-      });
-      setDraft((cur) => (cur ? cur : cleanText));
-      if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
-      showToast("Lỗi kết nối máy chủ khi gửi feedback.", "error");
-    }
+    const nextQueued = sendQueueRef.current.catch(() => {}).then(runPost);
+    sendQueueRef.current = nextQueued;
+    await nextQueued;
   }
 
   return (
@@ -1118,12 +1131,16 @@ export function PublicOrderTrackingPanel({
             </div>
 
             <textarea
+              ref={inputRef}
               rows={2}
               data-testid="public-feedback-input"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={feedbackIme.handleChange}
+              onCompositionStart={feedbackIme.handleCompositionStart}
+              onCompositionEnd={feedbackIme.handleCompositionEnd}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
+                  if (feedbackIme.isImeEvent(e)) return;
                   e.preventDefault();
                   void handleSendFeedback();
                 }

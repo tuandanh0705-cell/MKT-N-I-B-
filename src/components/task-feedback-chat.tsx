@@ -25,6 +25,7 @@ import {
   isStickerMessage,
 } from "@/lib/chat-stickers";
 import { QC_CRITERIA } from "@/lib/qc-standards";
+import { useImeComposerGuard } from "@/lib/ime";
 import type { ChatStickerItem, SimpleUser, TaskCommentItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
@@ -201,6 +202,11 @@ export function TaskFeedbackChat({
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const onCommentsChangedRef = useRef(onCommentsChanged);
+  const sendQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const commentIme = useImeComposerGuard(
+    setDraft,
+    useCallback(() => inputRef.current, [])
+  );
 
   useEffect(() => {
     commentsRef.current = comments;
@@ -475,23 +481,51 @@ export function TaskFeedbackChat({
       return next;
     });
     if (!options?.keepComposer) {
-      setDraft("");
+      commentIme.clearDraftSafely(cleanText);
       setAttachmentUrl("");
       setShowLinkInput(false);
     }
     scrollToBottom(true);
 
-    try {
-      const res = await fetch(`/api/tasks/${taskId}/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: cleanText,
-          attachmentUrl: cleanUrl || null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+    const runPost = async () => {
+      try {
+        const res = await fetch(`/api/tasks/${taskId}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: cleanText,
+            attachmentUrl: cleanUrl || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setComments((prev) => {
+            const next = prev.filter((c) => c.id !== tempId);
+            commentsRef.current = next;
+            return next;
+          });
+          if (!options?.keepComposer) {
+            setDraft((cur) => (cur ? cur : cleanText));
+            if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
+          }
+          showToast(data.error || "Không gửi được feedback.", "error");
+          return;
+        }
+
+        const saved = data.comment as TaskCommentItem;
+        let nextConfirmed: TaskCommentItem[] | null = null;
+        setComments((prev) => {
+          const alreadyExists = prev.some((c) => c.id === saved.id);
+          const replaced = alreadyExists
+            ? prev.filter((c) => c.id !== tempId)
+            : prev.map((c) => (c.id === tempId ? saved : c));
+          const normalized = normalizeChronological(replaced);
+          commentsRef.current = normalized;
+          nextConfirmed = normalized.filter((c) => !c.pending);
+          return normalized;
+        });
+        if (nextConfirmed) onCommentsChangedRef.current?.(nextConfirmed);
+      } catch {
         setComments((prev) => {
           const next = prev.filter((c) => c.id !== tempId);
           commentsRef.current = next;
@@ -501,41 +535,20 @@ export function TaskFeedbackChat({
           setDraft((cur) => (cur ? cur : cleanText));
           if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
         }
-        showToast(data.error || "Không gửi được feedback.", "error");
-        return;
+        showToast("Lỗi kết nối máy chủ khi gửi feedback.", "error");
       }
+    };
 
-      const saved = data.comment as TaskCommentItem;
-      let nextConfirmed: TaskCommentItem[] | null = null;
-      setComments((prev) => {
-        const alreadyExists = prev.some((c) => c.id === saved.id);
-        const replaced = alreadyExists
-          ? prev.filter((c) => c.id !== tempId)
-          : prev.map((c) => (c.id === tempId ? saved : c));
-        const normalized = normalizeChronological(replaced);
-        commentsRef.current = normalized;
-        nextConfirmed = normalized.filter((c) => !c.pending);
-        return normalized;
-      });
-      if (nextConfirmed) onCommentsChangedRef.current?.(nextConfirmed);
-    } catch {
-      setComments((prev) => {
-        const next = prev.filter((c) => c.id !== tempId);
-        commentsRef.current = next;
-        return next;
-      });
-      if (!options?.keepComposer) {
-        setDraft((cur) => (cur ? cur : cleanText));
-        if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
-      }
-      showToast("Lỗi kết nối máy chủ khi gửi feedback.", "error");
-    }
+    const nextQueued = sendQueueRef.current.catch(() => {}).then(runPost);
+    sendQueueRef.current = nextQueued;
+    await nextQueued;
   }
 
   async function handleSend(e?: React.FormEvent) {
     e?.preventDefault();
     setPickerOpen(false);
-    await sendCommentPayload(draft.trim(), attachmentUrl.trim());
+    const latestText = commentIme.readLatestDraft(draft).trim();
+    await sendCommentPayload(latestText, attachmentUrl.trim());
   }
 
   async function handleSendSticker(sticker: ChatStickerItem) {
@@ -928,7 +941,9 @@ export function TaskFeedbackChat({
             ref={inputRef}
             rows={1}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={commentIme.handleChange}
+            onCompositionStart={commentIme.handleCompositionStart}
+            onCompositionEnd={commentIme.handleCompositionEnd}
             onPaste={(e) => {
               const items = e.clipboardData?.items;
               if (!items) return;
@@ -945,6 +960,7 @@ export function TaskFeedbackChat({
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.shiftKey) {
+                if (commentIme.isImeEvent(e)) return;
                 e.preventDefault();
                 void handleSend();
               }

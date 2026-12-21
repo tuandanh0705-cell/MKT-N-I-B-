@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { PlatformLogo } from "@/components/platform-logo";
 import { useToast } from "@/components/toast-provider";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import {
   DEFAULT_PROJECT_FORMATS,
   DEFAULT_PROJECT_PLATFORMS,
@@ -377,7 +378,7 @@ function ProjectContentOptionsModalInner({
                 value={newItemText}
                 onChange={(e) => setNewItemText(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                  if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
                     e.preventDefault();
                     handleAddItems();
                   }
@@ -422,7 +423,7 @@ function ProjectContentOptionsModalInner({
                         value={editingDraft}
                         onChange={(e) => setEditingDraft(e.target.value)}
                         onKeyDown={(e) => {
-                          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                          if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
                             e.preventDefault();
                             handleCommitRename(row.id);
                           } else if (e.key === "Escape") {

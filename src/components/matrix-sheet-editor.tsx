@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import {
   AlignCenter,
   AlignLeft,
@@ -1460,7 +1461,7 @@ export function MatrixSheetEditor({
               }
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
                 e.preventDefault();
                 if (editingCell) commitInlineEdit("down");
                 containerRef.current?.focus();
@@ -1713,7 +1714,8 @@ export function MatrixSheetEditor({
                                 } else if (
                                   e.key === "Enter" &&
                                   !e.shiftKey &&
-                                  !e.altKey
+                                  !e.altKey &&
+                                  !isImeComposingKeyEvent(e)
                                 ) {
                                   e.preventDefault();
                                   commitInlineEdit("down");
@@ -1848,7 +1850,9 @@ export function MatrixSheetEditor({
                     onBlur={() => handleRenameSheet(s.id)}
                     onKeyDown={(e) => {
                       e.stopPropagation();
-                      if (e.key === "Enter") handleRenameSheet(s.id);
+                      if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
+                        handleRenameSheet(s.id);
+                      }
                       if (e.key === "Escape") setRenamingSheetId(null);
                     }}
                     className="w-28 rounded border border-emerald-400 bg-white px-1.5 py-0.5 text-xs text-slate-900 focus:outline-none"

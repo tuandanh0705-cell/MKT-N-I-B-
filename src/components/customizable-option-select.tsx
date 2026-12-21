@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Settings2, X } from "lucide-react";
 import { ensureOptionIncluded } from "@/lib/content-plan";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 
 const ADD_CUSTOM_VALUE = "__ADD_CUSTOM_OPTION__";
 
@@ -107,7 +108,7 @@ export function CustomizableOptionSelect({
             disabled={savingNew}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
                 e.preventDefault();
                 void commitNewOption();
               } else if (e.key === "Escape") {

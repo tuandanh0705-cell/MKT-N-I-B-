@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { PlatformLogo } from "@/components/platform-logo";
+import { isImeComposingKeyEvent } from "@/lib/ime";
 import {
   getContentRouteMeta,
   getPostFormatMeta,
@@ -740,7 +741,11 @@ export function ProjectContentOverviewPanel({
                     value={newIndustryDraft}
                     onChange={(e) => setNewIndustryDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && newIndustryDraft.trim()) {
+                      if (
+                        e.key === "Enter" &&
+                        !isImeComposingKeyEvent(e) &&
+                        newIndustryDraft.trim()
+                      ) {
                         e.preventDefault();
                         const val = newIndustryDraft.trim();
                         if (
@@ -820,7 +825,11 @@ export function ProjectContentOverviewPanel({
                     value={newFormatDraft}
                     onChange={(e) => setNewFormatDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && newFormatDraft.trim()) {
+                      if (
+                        e.key === "Enter" &&
+                        !isImeComposingKeyEvent(e) &&
+                        newFormatDraft.trim()
+                      ) {
                         e.preventDefault();
                         const val = newFormatDraft.trim();
                         if (

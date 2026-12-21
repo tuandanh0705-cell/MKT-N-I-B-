@@ -57,6 +57,7 @@ import {
   isImageOrStickerAttachment,
   isStickerMessage,
 } from "@/lib/chat-stickers";
+import { useImeComposerGuard } from "@/lib/ime";
 import type {
   ChatMessageItem,
   ChatMessageReactionSummary,
@@ -270,6 +271,7 @@ export function ChatWorkspace({
   );
   const pollTickRef = useRef<number>(0);
   const pendingMediaRef = useRef<PendingChatMedia[]>([]);
+  const sendQueueByRoomRef = useRef<Map<string, Promise<void>>>(new Map());
 
   useEffect(() => {
     pendingMediaRef.current = pendingMedia;
@@ -400,12 +402,14 @@ export function ChatWorkspace({
     );
   }, [messages, msgSearchQuery]);
 
-  function getActiveInputEl() {
+  const getActiveInputEl = useCallback(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       return mobileChatInputRef.current ?? chatInputRef.current;
     }
     return chatInputRef.current ?? mobileChatInputRef.current;
-  }
+  }, []);
+
+  const chatIme = useImeComposerGuard(setDraft, getActiveInputEl);
 
   function handleInsertMention(name: string) {
     setDraft((prev) =>
@@ -1071,7 +1075,7 @@ export function ChatWorkspace({
       if (uploadedIds === null) return;
 
       if (!options?.keepComposer) {
-        setDraft("");
+        chatIme.clearDraftSafely(cleanText);
         setAttachmentUrl("");
         setShowLinkInput(false);
         setReplyingTo(null);
@@ -1196,7 +1200,7 @@ export function ChatWorkspace({
 
         const sent: ChatMessageItem = data.message;
         if (!options?.keepComposer) {
-          setDraft("");
+          chatIme.clearDraftSafely(cleanText);
           setAttachmentUrl("");
           setShowLinkInput(false);
           if (replySnapshot) setReplyingTo(null);
@@ -1277,7 +1281,7 @@ export function ChatWorkspace({
     updateRoomMessages(targetRoomId, (prev) => [...prev, optimisticMsg]);
     if (replySnapshot) setReplyingTo(null);
     if (!options?.keepComposer) {
-      setDraft("");
+      chatIme.clearDraftSafely(cleanText);
       setAttachmentUrl("");
       setShowLinkInput(false);
     }
@@ -1301,20 +1305,72 @@ export function ChatWorkspace({
     );
     scrollToBottom(true);
 
-    try {
-      const res = await fetch(`/api/chat/rooms/${targetRoomId}/messages`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          content: cleanText,
-          attachmentUrl: cleanUrl || null,
-          isAnonymous: useAnon,
-          anonymousAlias: chosenAlias,
-          replyToId: replySnapshot?.id ?? null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
+    // Xếp hàng tuần tự theo phòng để các tin gửi nhanh liên tiếp luôn giữ đúng thứ tự trong DB
+    const runPost = async () => {
+      try {
+        const res = await fetch(`/api/chat/rooms/${targetRoomId}/messages`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            content: cleanText,
+            attachmentUrl: cleanUrl || null,
+            isAnonymous: useAnon,
+            anonymousAlias: chosenAlias,
+            replyToId: replySnapshot?.id ?? null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          updateRoomMessages(targetRoomId, (prev) =>
+            prev.filter((m) => m.id !== tempId)
+          );
+          if (replySnapshot) setReplyingTo((cur) => cur ?? replySnapshot);
+          if (!options?.keepComposer) {
+            setDraft((cur) => (cur ? cur : cleanText));
+            if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
+          }
+          showToast(data.error || "Không gửi được tin nhắn.", "error");
+          return;
+        }
+
+        const sent: ChatMessageItem = data.message;
+        if (data.redirectedRoom) {
+          const redirected: ChatRoomSummary = data.redirectedRoom;
+          updateRoomMessages(targetRoomId, (prev) =>
+            prev.filter((m) => m.id !== tempId)
+          );
+          setRooms((prev) => {
+            const hasRoom = prev.some((r) => r.id === redirected.id);
+            const next = hasRoom
+              ? prev.map((r) => (r.id === redirected.id ? redirected : r))
+              : [redirected, ...prev];
+            return sortRoomsList(next);
+          });
+          activeRoomIdRef.current = redirected.id;
+          setActiveRoomId(redirected.id);
+          setAnonymousMode(true);
+          updateRoomMessages(redirected.id, (prev) =>
+            prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]
+          );
+          scrollToBottom(true);
+          return;
+        }
+
+        updateRoomMessages(targetRoomId, (prev) => {
+          const alreadyHasReal = prev.some((m) => m.id === sent.id);
+          if (alreadyHasReal) {
+            return prev.filter((m) => m.id !== tempId);
+          }
+          return prev.map((m) => (m.id === tempId ? sent : m));
+        });
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.id === targetRoomId && r.lastMessage?.id === tempId
+              ? { ...r, lastMessage: sent, lastMessageAt: sent.createdAt }
+              : r
+          )
+        );
+      } catch {
         updateRoomMessages(targetRoomId, (prev) =>
           prev.filter((m) => m.id !== tempId)
         );
@@ -1323,65 +1379,28 @@ export function ChatWorkspace({
           setDraft((cur) => (cur ? cur : cleanText));
           if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
         }
-        showToast(data.error || "Không gửi được tin nhắn.", "error");
-        return;
+        showToast("Lỗi kết nối khi gửi tin nhắn.", "error");
       }
+    };
 
-      const sent: ChatMessageItem = data.message;
-      if (data.redirectedRoom) {
-        const redirected: ChatRoomSummary = data.redirectedRoom;
-        updateRoomMessages(targetRoomId, (prev) =>
-          prev.filter((m) => m.id !== tempId)
-        );
-        setRooms((prev) => {
-          const hasRoom = prev.some((r) => r.id === redirected.id);
-          const next = hasRoom
-            ? prev.map((r) => (r.id === redirected.id ? redirected : r))
-            : [redirected, ...prev];
-          return sortRoomsList(next);
-        });
-        activeRoomIdRef.current = redirected.id;
-        setActiveRoomId(redirected.id);
-        setAnonymousMode(true);
-        updateRoomMessages(redirected.id, (prev) =>
-          prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]
-        );
-        scrollToBottom(true);
-        return;
+    const prevQueued =
+      sendQueueByRoomRef.current.get(targetRoomId) ?? Promise.resolve();
+    const nextQueued = prevQueued.catch(() => {}).then(runPost);
+    sendQueueByRoomRef.current.set(targetRoomId, nextQueued);
+    void nextQueued.finally(() => {
+      if (sendQueueByRoomRef.current.get(targetRoomId) === nextQueued) {
+        sendQueueByRoomRef.current.delete(targetRoomId);
       }
-
-      updateRoomMessages(targetRoomId, (prev) => {
-        const alreadyHasReal = prev.some((m) => m.id === sent.id);
-        if (alreadyHasReal) {
-          return prev.filter((m) => m.id !== tempId);
-        }
-        return prev.map((m) => (m.id === tempId ? sent : m));
-      });
-      setRooms((prev) =>
-        prev.map((r) =>
-          r.id === targetRoomId && r.lastMessage?.id === tempId
-            ? { ...r, lastMessage: sent, lastMessageAt: sent.createdAt }
-            : r
-        )
-      );
-    } catch {
-      updateRoomMessages(targetRoomId, (prev) =>
-        prev.filter((m) => m.id !== tempId)
-      );
-      if (replySnapshot) setReplyingTo((cur) => cur ?? replySnapshot);
-      if (!options?.keepComposer) {
-        setDraft((cur) => (cur ? cur : cleanText));
-        if (cleanUrl) setAttachmentUrl((cur) => (cur ? cur : cleanUrl));
-      }
-      showToast("Lỗi kết nối khi gửi tin nhắn.", "error");
-    }
+    });
+    await nextQueued;
   }
 
   async function handleSendMessage(e?: React.FormEvent) {
     e?.preventDefault();
     if (uploadStatus || preparingMedia) return;
     setPickerOpen(false);
-    await sendPayload(draft.trim(), attachmentUrl.trim(), {
+    const latestText = chatIme.readLatestDraft(draft).trim();
+    await sendPayload(latestText, attachmentUrl.trim(), {
       mediaItems: pendingMediaRef.current,
     });
   }
@@ -2561,11 +2580,14 @@ export function ChatWorkspace({
                         setMobileToolsOpen(false);
                         setTimeout(() => scrollToBottom(false), 180);
                       }}
-                      onChange={(e) => setDraft(e.target.value)}
+                      onChange={chatIme.handleChange}
+                      onCompositionStart={chatIme.handleCompositionStart}
+                      onCompositionEnd={chatIme.handleCompositionEnd}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
+                          if (chatIme.isImeEvent(e)) return;
                           e.preventDefault();
-                          handleSendMessage();
+                          void handleSendMessage();
                         }
                       }}
                       placeholder={
@@ -2682,7 +2704,9 @@ export function ChatWorkspace({
                     ref={chatInputRef}
                     rows={1}
                     value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
+                    onChange={chatIme.handleChange}
+                    onCompositionStart={chatIme.handleCompositionStart}
+                    onCompositionEnd={chatIme.handleCompositionEnd}
                     onPaste={(e) => {
                       const filesFromClipboard = e.clipboardData?.files;
                       if (filesFromClipboard && filesFromClipboard.length > 0) {
@@ -2706,8 +2730,9 @@ export function ChatWorkspace({
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.shiftKey) {
+                        if (chatIme.isImeEvent(e)) return;
                         e.preventDefault();
-                        handleSendMessage();
+                        void handleSendMessage();
                       }
                     }}
                     placeholder={
