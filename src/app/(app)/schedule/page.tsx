@@ -7,6 +7,7 @@ import {
   ensureDailyBirthdayCelebrations,
 } from "@/lib/birthdays";
 import { getVnDateString } from "@/lib/dates";
+import { getScheduleLeaveLinks } from "@/lib/schedule-links";
 import { ScheduleHubView } from "@/components/schedule-hub-view";
 
 export default async function SchedulePage() {
@@ -15,7 +16,8 @@ export default async function SchedulePage() {
 
   const todayStr = getVnDateString();
 
-  const [leaves, meetings, teamMembers, projects] = await Promise.all([
+  const [leaves, meetings, teamMembers, projects, initialLeaveLinks] =
+    await Promise.all([
     prisma.leaveRequest.findMany({
       orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
       take: 80,
@@ -81,6 +83,7 @@ export default async function SchedulePage() {
       orderBy: { createdAt: "asc" },
       select: { id: true, slug: true, name: true, color: true },
     }),
+    getScheduleLeaveLinks(),
     ensureDailyBirthdayCelebrations().catch(() => {}),
   ]);
 
@@ -95,6 +98,7 @@ export default async function SchedulePage() {
       todayStr={todayStr}
       initialLeaves={leaves}
       initialMeetings={meetings}
+      initialLeaveLinks={initialLeaveLinks}
       teamMembers={teamMembers}
       todayBirthdays={todayBirthdays}
       upcomingBirthdays={upcomingBirthdays}

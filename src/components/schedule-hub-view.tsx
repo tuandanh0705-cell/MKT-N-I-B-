@@ -31,6 +31,7 @@ import {
   type ScheduleTeamMemberMinimal,
 } from "@/components/schedule-meetings-section";
 import { ScheduleLeavesSection } from "@/components/schedule-leaves-section";
+import type { ScheduleLeaveLinks } from "@/lib/schedule-links";
 import type {
   BirthdayMemberInfo,
   LeaveRequestItem,
@@ -43,6 +44,7 @@ export function ScheduleHubView({
   todayStr,
   initialLeaves,
   initialMeetings,
+  initialLeaveLinks,
   teamMembers,
   todayBirthdays,
   upcomingBirthdays,
@@ -52,6 +54,7 @@ export function ScheduleHubView({
   todayStr: string;
   initialLeaves: LeaveRequestItem[];
   initialMeetings: TeamMeetingItem[];
+  initialLeaveLinks: ScheduleLeaveLinks;
   teamMembers: ScheduleTeamMemberMinimal[];
   todayBirthdays: BirthdayMemberInfo[];
   upcomingBirthdays: BirthdayMemberInfo[];
@@ -65,6 +68,8 @@ export function ScheduleHubView({
   );
   const [meetings, setMeetings] = useState<TeamMeetingItem[]>(initialMeetings);
   const [leaves, setLeaves] = useState<LeaveRequestItem[]>(initialLeaves);
+  const [leaveLinks, setLeaveLinks] =
+    useState<ScheduleLeaveLinks>(initialLeaveLinks);
   const [activeMeeting, setActiveMeeting] = useState<TeamMeetingItem | null>(null);
   const [activeLeave, setActiveLeave] = useState<LeaveRequestItem | null>(null);
 
@@ -327,6 +332,8 @@ export function ScheduleHubView({
           todayStr={todayStr}
           leaves={leaves}
           onLeavesChange={setLeaves}
+          leaveLinks={leaveLinks}
+          onLeaveLinksChange={setLeaveLinks}
         />
       )}
 

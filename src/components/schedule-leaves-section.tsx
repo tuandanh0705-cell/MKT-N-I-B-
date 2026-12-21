@@ -1,25 +1,451 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Trash2, X } from "lucide-react";
+import {
+  BookmarkPlus,
+  CalendarCheck2,
+  CalendarClock,
+  Check,
+  Copy,
+  ExternalLink,
+  Link2,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
 import { LEAVE_STATUS_META, LEAVE_TYPE_META } from "@/lib/constants";
+import { isImeComposingKeyEvent } from "@/lib/ime";
+import type {
+  ScheduleCustomLinkItem,
+  ScheduleLeaveLinks,
+  ScheduleLinkAccent,
+} from "@/lib/schedule-links";
 import { PirateAvatar } from "@/components/pirate-art";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { useToast } from "@/components/toast-provider";
 import type { LeaveRequestItem } from "@/types/crm";
 import type { LeaveType } from "@/generated/prisma/client";
 
+const LINK_ACCENT_STYLES: Record<
+  ScheduleLinkAccent,
+  {
+    label: string;
+    swatch: string;
+    card: string;
+    iconBox: string;
+    openBtn: string;
+    saveBtn: string;
+    ring: string;
+  }
+> = {
+  amber: {
+    label: "Vàng cam",
+    swatch: "bg-amber-500",
+    card: "border-amber-200/90 bg-gradient-to-br from-amber-50/60 via-white to-white",
+    iconBox: "bg-amber-100 text-amber-700 border-amber-200",
+    openBtn: "bg-amber-500 hover:bg-amber-600 text-white",
+    saveBtn: "bg-amber-600 hover:bg-amber-700 text-white",
+    ring: "focus:border-amber-400",
+  },
+  blue: {
+    label: "Xanh dương",
+    swatch: "bg-blue-600",
+    card: "border-blue-200/90 bg-gradient-to-br from-blue-50/60 via-white to-white",
+    iconBox: "bg-blue-100 text-blue-700 border-blue-200",
+    openBtn: "bg-blue-600 hover:bg-blue-700 text-white",
+    saveBtn: "bg-blue-600 hover:bg-blue-700 text-white",
+    ring: "focus:border-blue-400",
+  },
+  emerald: {
+    label: "Xanh lá",
+    swatch: "bg-emerald-600",
+    card: "border-emerald-200/90 bg-gradient-to-br from-emerald-50/60 via-white to-white",
+    iconBox: "bg-emerald-100 text-emerald-700 border-emerald-200",
+    openBtn: "bg-emerald-600 hover:bg-emerald-700 text-white",
+    saveBtn: "bg-emerald-600 hover:bg-emerald-700 text-white",
+    ring: "focus:border-emerald-400",
+  },
+  violet: {
+    label: "Tím",
+    swatch: "bg-violet-600",
+    card: "border-violet-200/90 bg-gradient-to-br from-violet-50/60 via-white to-white",
+    iconBox: "bg-violet-100 text-violet-700 border-violet-200",
+    openBtn: "bg-violet-600 hover:bg-violet-700 text-white",
+    saveBtn: "bg-violet-600 hover:bg-violet-700 text-white",
+    ring: "focus:border-violet-400",
+  },
+  rose: {
+    label: "Hồng",
+    swatch: "bg-rose-500",
+    card: "border-rose-200/90 bg-gradient-to-br from-rose-50/60 via-white to-white",
+    iconBox: "bg-rose-100 text-rose-700 border-rose-200",
+    openBtn: "bg-rose-500 hover:bg-rose-600 text-white",
+    saveBtn: "bg-rose-600 hover:bg-rose-700 text-white",
+    ring: "focus:border-rose-400",
+  },
+};
+
+const LINK_ACCENT_ORDER: ScheduleLinkAccent[] = [
+  "emerald",
+  "blue",
+  "amber",
+  "violet",
+  "rose",
+];
+
+function formatShortLinkLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./i, "");
+    const path = parsed.pathname === "/" ? "" : parsed.pathname;
+    const raw = `${host}${path}`;
+    return raw.length > 48 ? `${raw.slice(0, 48)}…` : raw;
+  } catch {
+    return url.length > 48 ? `${url.slice(0, 48)}…` : url;
+  }
+}
+
+function LeaveQuickLinkCard({
+  testId,
+  title,
+  subtitle,
+  placeholder,
+  accent,
+  icon,
+  url,
+  note,
+  canEdit,
+  editableMeta = false,
+  onSave,
+  onRequestDeleteCard,
+}: {
+  testId: string;
+  title: string;
+  subtitle: string;
+  placeholder: string;
+  accent: ScheduleLinkAccent;
+  icon: React.ReactNode;
+  url: string;
+  note: string;
+  canEdit: boolean;
+  editableMeta?: boolean;
+  onSave: (payload: {
+    title: string;
+    subtitle: string;
+    url: string;
+    note: string;
+    accent: ScheduleLinkAccent;
+  }) => Promise<boolean>;
+  onRequestDeleteCard?: () => void;
+}) {
+  const { showToast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(title);
+  const [subtitleDraft, setSubtitleDraft] = useState(subtitle);
+  const [accentDraft, setAccentDraft] = useState<ScheduleLinkAccent>(accent);
+  const [urlDraft, setUrlDraft] = useState(url);
+  const [noteDraft, setNoteDraft] = useState(note);
+  const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const isFormVisible = canEdit && (editing || !url);
+
+  function startEditing() {
+    setTitleDraft(title);
+    setSubtitleDraft(subtitle);
+    setAccentDraft(accent);
+    setUrlDraft(url);
+    setNoteDraft(note);
+    setEditing(true);
+  }
+
+  async function handleSave(nextUrlValue: string, nextNoteValue: string) {
+    if (editableMeta && !titleDraft.trim()) {
+      showToast("Tên khung link không được để trống.", "error");
+      return;
+    }
+    setSaving(true);
+    try {
+      const ok = await onSave({
+        title: editableMeta ? titleDraft.trim() : title,
+        subtitle: editableMeta ? subtitleDraft.trim() : subtitle,
+        url: nextUrlValue,
+        note: nextNoteValue,
+        accent: editableMeta ? accentDraft : accent,
+      });
+      if (ok) {
+        setEditing(false);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCopy() {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      showToast("Đã sao chép đường link.");
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      showToast("Không sao chép được link.", "error");
+    }
+  }
+
+  const activeAccent = editing && editableMeta ? accentDraft : accent;
+  const accentClasses =
+    LINK_ACCENT_STYLES[activeAccent] ?? LINK_ACCENT_STYLES.emerald;
+
+  return (
+    <div
+      data-testid={testId}
+      className={`rounded-2xl border p-4 shadow-2xs space-y-3 ${accentClasses.card}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div
+            className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${accentClasses.iconBox}`}
+          >
+            {icon}
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-extrabold text-slate-900 leading-snug break-words">
+              {title}
+            </h3>
+            {subtitle && (
+              <p className="text-[11px] text-slate-500 mt-0.5">{subtitle}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          {canEdit && (url || editableMeta) && !editing && (
+            <button
+              type="button"
+              data-testid={`${testId}-edit-btn`}
+              onClick={startEditing}
+              className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+            >
+              <Pencil className="w-3 h-3" />
+              Sửa
+            </button>
+          )}
+          {canEdit && onRequestDeleteCard && (
+            <button
+              type="button"
+              data-testid={`${testId}-delete-card-btn`}
+              onClick={onRequestDeleteCard}
+              title="Xóa khung link này"
+              className="rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 p-1.5 cursor-pointer transition"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isFormVisible ? (
+        <div className="space-y-2">
+          {editableMeta && editing && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                data-testid={`${testId}-title-input`}
+                value={titleDraft}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                placeholder="Tên khung link *"
+                className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-800 placeholder:text-slate-400 focus:outline-none ${accentClasses.ring}`}
+              />
+              <input
+                type="text"
+                data-testid={`${testId}-subtitle-input`}
+                value={subtitleDraft}
+                onChange={(e) => setSubtitleDraft(e.target.value)}
+                placeholder="Mô tả ngắn (tùy chọn)"
+                className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none ${accentClasses.ring}`}
+              />
+            </div>
+          )}
+
+          <div className="relative">
+            <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              inputMode="url"
+              data-testid={`${testId}-url-input`}
+              value={urlDraft}
+              onChange={(e) => setUrlDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
+                  e.preventDefault();
+                  void handleSave(urlDraft, noteDraft);
+                }
+              }}
+              placeholder={placeholder}
+              className={`w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none ${accentClasses.ring}`}
+            />
+          </div>
+          <input
+            type="text"
+            data-testid={`${testId}-note-input`}
+            value={noteDraft}
+            onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !isImeComposingKeyEvent(e)) {
+                e.preventDefault();
+                void handleSave(urlDraft, noteDraft);
+              }
+            }}
+            placeholder="Ghi chú ngắn (tùy chọn, vd: Cập nhật trước thứ 6 hàng tuần...)"
+            className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] text-slate-700 placeholder:text-slate-400 focus:outline-none ${accentClasses.ring}`}
+          />
+
+          {editableMeta && editing && (
+            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <span className="font-semibold">Màu thẻ:</span>
+              <div className="flex items-center gap-1.5">
+                {LINK_ACCENT_ORDER.map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    onClick={() => setAccentDraft(a)}
+                    title={LINK_ACCENT_STYLES[a].label}
+                    className={`w-4 h-4 rounded-full cursor-pointer transition ${LINK_ACCENT_STYLES[a].swatch} ${
+                      accentDraft === a
+                        ? "ring-2 ring-offset-1 ring-slate-700 scale-110"
+                        : "opacity-65 hover:opacity-100"
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid={`${testId}-save-btn`}
+                disabled={
+                  saving ||
+                  (!editableMeta && !urlDraft.trim() && !url) ||
+                  (editableMeta && !titleDraft.trim())
+                }
+                onClick={() => void handleSave(urlDraft, noteDraft)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer disabled:opacity-50 ${accentClasses.saveBtn}`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? "Đang lưu..." : "Lưu link"}
+              </button>
+              {editing && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    setTitleDraft(title);
+                    setSubtitleDraft(subtitle);
+                    setAccentDraft(accent);
+                    setUrlDraft(url);
+                    setNoteDraft(note);
+                    setEditing(false);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 px-2.5 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+              )}
+            </div>
+
+            {editing && url && (
+              <button
+                type="button"
+                data-testid={`${testId}-clear-btn`}
+                disabled={saving}
+                onClick={() => {
+                  setUrlDraft("");
+                  setNoteDraft("");
+                  void handleSave("", "");
+                }}
+                className="rounded-lg text-[11px] font-semibold text-rose-600 hover:bg-rose-50 px-2 py-1 inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                Gỡ link
+              </button>
+            )}
+          </div>
+        </div>
+      ) : url ? (
+        <div className="space-y-2">
+          <div className="rounded-xl border border-slate-200/80 bg-white px-3 py-2 flex items-center justify-between gap-2">
+            <a
+              href={url}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={url}
+              className="text-xs font-semibold text-slate-700 hover:text-blue-600 truncate inline-flex items-center gap-1.5 min-w-0"
+            >
+              <Link2 className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span className="truncate">{formatShortLinkLabel(url)}</span>
+            </a>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                title="Sao chép link"
+                className="rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 p-1.5 cursor-pointer transition"
+              >
+                {copied ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <a
+                href={url}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`${testId}-open-link`}
+                className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 shadow-2xs transition ${accentClasses.openBtn}`}
+              >
+                <span>Mở link</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+          {note && (
+            <p className="text-[11px] text-slate-600 px-0.5 leading-relaxed">
+              {note}
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="rounded-xl border border-dashed border-slate-200 bg-white/70 px-3 py-2.5 text-[11px] text-slate-400 italic">
+          Chưa gắn link — Leader sẽ cập nhật tại đây.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ScheduleLeavesSection({
   currentUser,
   todayStr,
   leaves,
   onLeavesChange,
+  leaveLinks,
+  onLeaveLinksChange,
 }: {
   currentUser: AuthUser;
   todayStr: string;
   leaves: LeaveRequestItem[];
   onLeavesChange: React.Dispatch<React.SetStateAction<LeaveRequestItem[]>>;
+  leaveLinks: ScheduleLeaveLinks;
+  onLeaveLinksChange: React.Dispatch<React.SetStateAction<ScheduleLeaveLinks>>;
 }) {
   const { showToast } = useToast();
   const [leaveType, setLeaveType] = useState<LeaveType>("FULL_DAY");
@@ -29,6 +455,17 @@ export function ScheduleLeavesSection({
   const [savingLeave, setSavingLeave] = useState(false);
   const [deleteLeaveTarget, setDeleteLeaveTarget] =
     useState<LeaveRequestItem | null>(null);
+  const [addLinkOpen, setAddLinkOpen] = useState(false);
+  const [newLinkTitle, setNewLinkTitle] = useState("");
+  const [newLinkSubtitle, setNewLinkSubtitle] = useState("");
+  const [newLinkUrl, setNewLinkUrl] = useState("");
+  const [newLinkNote, setNewLinkNote] = useState("");
+  const [newLinkAccent, setNewLinkAccent] =
+    useState<ScheduleLinkAccent>("emerald");
+  const [savingNewLink, setSavingNewLink] = useState(false);
+  const [deleteCustomLinkTarget, setDeleteCustomLinkTarget] =
+    useState<ScheduleCustomLinkItem | null>(null);
+  const [deletingCustomLink, setDeletingCustomLink] = useState(false);
 
   async function handleSubmitLeave(e: React.FormEvent) {
     e.preventDefault();
@@ -93,8 +530,319 @@ export function ScheduleLeavesSection({
     }
   }
 
+  async function patchLeaveLinks(
+    payload: Record<string, unknown>,
+    successMsg: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetch("/api/leaves/links", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không thể lưu khung link.", "error");
+        return false;
+      }
+      onLeaveLinksChange(data.links);
+      showToast(successMsg);
+      return true;
+    } catch {
+      showToast("Lỗi kết nối khi lưu khung link.", "error");
+      return false;
+    }
+  }
+
+  async function handleCreateCustomLink(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newLinkTitle.trim()) {
+      showToast("Vui lòng nhập tên cho khung link mới.", "error");
+      return;
+    }
+    setSavingNewLink(true);
+    try {
+      const ok = await patchLeaveLinks(
+        {
+          addCustomLink: {
+            title: newLinkTitle.trim(),
+            subtitle: newLinkSubtitle.trim(),
+            url: newLinkUrl.trim(),
+            note: newLinkNote.trim(),
+            accent: newLinkAccent,
+          },
+        },
+        `Đã thêm khung "${newLinkTitle.trim()}".`
+      );
+      if (ok) {
+        setNewLinkTitle("");
+        setNewLinkSubtitle("");
+        setNewLinkUrl("");
+        setNewLinkNote("");
+        setNewLinkAccent("emerald");
+        setAddLinkOpen(false);
+      }
+    } finally {
+      setSavingNewLink(false);
+    }
+  }
+
+  async function confirmDeleteCustomLink() {
+    if (!deleteCustomLinkTarget) return;
+    setDeletingCustomLink(true);
+    try {
+      const ok = await patchLeaveLinks(
+        { deleteCustomLinkId: deleteCustomLinkTarget.id },
+        `Đã xóa khung "${deleteCustomLinkTarget.title}".`
+      );
+      if (ok) {
+        setDeleteCustomLinkTarget(null);
+      }
+    } finally {
+      setDeletingCustomLink(false);
+    }
+  }
+
+  const customLinks = leaveLinks.customLinks ?? [];
+  const isLeader = currentUser.role === "LEADER";
+
   return (
-    <>
+    <div className="space-y-5">
+      {/* Khu vực các khung chèn & mở nhanh Link Nghỉ Bù, Đăng Ký Lịch Làm Việc + Thêm mới */}
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
+              🔗 Khung Link Lịch Nghỉ &amp; Làm Việc ({2 + customLinks.length})
+            </span>
+          </div>
+
+          {isLeader && (
+            <button
+              type="button"
+              data-testid="leave-links-add-btn"
+              onClick={() => setAddLinkOpen((v) => !v)}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                addLinkOpen
+                  ? "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                  : "bg-slate-900 hover:bg-slate-800 text-white shadow-2xs"
+              }`}
+            >
+              {addLinkOpen ? (
+                <>
+                  <X className="w-3.5 h-3.5" />
+                  Đóng biểu mẫu
+                </>
+              ) : (
+                <>
+                  <Plus className="w-3.5 h-3.5" />
+                  Thêm khung link mới
+                </>
+              )}
+            </button>
+          )}
+        </div>
+
+        {isLeader && addLinkOpen && (
+          <form
+            data-testid="leave-links-add-form"
+            onSubmit={handleCreateCustomLink}
+            className="rounded-2xl border-2 border-dashed border-emerald-300 bg-emerald-50/40 p-4 space-y-3"
+          >
+            <div className="flex items-center gap-2">
+              <BookmarkPlus className="w-4 h-4 text-emerald-700 shrink-0" />
+              <h3 className="text-xs sm:text-sm font-extrabold text-slate-900">
+                Thêm khung link mới cho team
+              </h3>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Tên khung *
+                </label>
+                <input
+                  type="text"
+                  required
+                  data-testid="leave-links-new-title"
+                  value={newLinkTitle}
+                  onChange={(e) => setNewLinkTitle(e.target.value)}
+                  placeholder="VD: Link Đăng Ký OT, Link Quy Định Nghỉ Phép..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Mô tả ngắn (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  data-testid="leave-links-new-subtitle"
+                  value={newLinkSubtitle}
+                  onChange={(e) => setNewLinkSubtitle(e.target.value)}
+                  placeholder="VD: Bảng tổng hợp giờ tăng ca & chấm công tháng"
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Đường link (có thể dán luôn hoặc dán sau)
+                </label>
+                <div className="relative">
+                  <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    inputMode="url"
+                    data-testid="leave-links-new-url"
+                    value={newLinkUrl}
+                    onChange={(e) => setNewLinkUrl(e.target.value)}
+                    placeholder="https://docs.google.com/... hoặc https://forms.gle/..."
+                    className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                  Ghi chú thêm (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  data-testid="leave-links-new-note"
+                  value={newLinkNote}
+                  onChange={(e) => setNewLinkNote(e.target.value)}
+                  placeholder="VD: Gửi trước 17h thứ 6 hàng tuần..."
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex items-center gap-2 text-xs text-slate-600">
+                <span className="font-bold">Màu thẻ:</span>
+                <div className="flex items-center gap-1.5">
+                  {LINK_ACCENT_ORDER.map((a) => (
+                    <button
+                      key={a}
+                      type="button"
+                      onClick={() => setNewLinkAccent(a)}
+                      title={LINK_ACCENT_STYLES[a].label}
+                      className={`w-5 h-5 rounded-full cursor-pointer transition ${LINK_ACCENT_STYLES[a].swatch} ${
+                        newLinkAccent === a
+                          ? "ring-2 ring-offset-2 ring-slate-800 scale-110"
+                          : "opacity-65 hover:opacity-100"
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingNewLink}
+                  onClick={() => setAddLinkOpen(false)}
+                  className="rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  data-testid="leave-links-new-submit"
+                  disabled={savingNewLink || !newLinkTitle.trim()}
+                  className="rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-2xs cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  {savingNewLink ? "Đang tạo..." : "Tạo khung link"}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <LeaveQuickLinkCard
+            testId="leave-link-card-comp-off"
+            title="Link Nghỉ Bù Team"
+            subtitle="Bảng theo dõi & đối soát ngày nghỉ bù của cả team"
+            placeholder="Dán link Google Sheet / Docs nghỉ bù team..."
+            accent="amber"
+            icon={<CalendarClock className="w-4 h-4" />}
+            url={leaveLinks.compOffUrl}
+            note={leaveLinks.compOffNote}
+            canEdit={isLeader}
+            onSave={({ url: nextUrl, note: nextNote }) =>
+              patchLeaveLinks(
+                { compOffUrl: nextUrl, compOffNote: nextNote },
+                nextUrl.trim()
+                  ? "Đã lưu link nghỉ bù team."
+                  : "Đã gỡ link nghỉ bù team."
+              )
+            }
+          />
+
+          <LeaveQuickLinkCard
+            testId="leave-link-card-work-schedule"
+            title="Link Đăng Ký Lịch Làm Việc"
+            subtitle="Form / Sheet đăng ký ca làm việc, lịch trực & WFH"
+            placeholder="Dán link Google Form / Sheet đăng ký lịch làm việc..."
+            accent="blue"
+            icon={<CalendarCheck2 className="w-4 h-4" />}
+            url={leaveLinks.workScheduleUrl}
+            note={leaveLinks.workScheduleNote}
+            canEdit={isLeader}
+            onSave={({ url: nextUrl, note: nextNote }) =>
+              patchLeaveLinks(
+                { workScheduleUrl: nextUrl, workScheduleNote: nextNote },
+                nextUrl.trim()
+                  ? "Đã lưu link đăng ký lịch làm việc."
+                  : "Đã gỡ link đăng ký lịch làm việc."
+              )
+            }
+          />
+
+          {customLinks.map((item) => (
+            <LeaveQuickLinkCard
+              key={item.id}
+              testId={`leave-link-card-custom-${item.id}`}
+              title={item.title}
+              subtitle={item.subtitle || "Liên kết dùng chung của team"}
+              placeholder="Dán đường link Google Sheet / Form / Docs..."
+              accent={item.accent}
+              icon={<Link2 className="w-4 h-4" />}
+              url={item.url}
+              note={item.note}
+              canEdit={isLeader}
+              editableMeta
+              onSave={({
+                title: nextTitle,
+                subtitle: nextSubtitle,
+                url: nextUrl,
+                note: nextNote,
+                accent: nextAccent,
+              }) =>
+                patchLeaveLinks(
+                  {
+                    updateCustomLink: {
+                      id: item.id,
+                      title: nextTitle,
+                      subtitle: nextSubtitle,
+                      url: nextUrl,
+                      note: nextNote,
+                      accent: nextAccent,
+                    },
+                  },
+                  `Đã cập nhật khung "${nextTitle}".`
+                )
+              }
+              onRequestDeleteCard={() => setDeleteCustomLinkTarget(item)}
+            />
+          ))}
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <form
           onSubmit={handleSubmitLeave}
@@ -279,6 +1027,20 @@ export function ScheduleLeavesSection({
         onConfirm={confirmDeleteLeave}
         onCancel={() => setDeleteLeaveTarget(null)}
       />
-    </>
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteCustomLinkTarget)}
+        itemName={
+          deleteCustomLinkTarget
+            ? `Khung link "${deleteCustomLinkTarget.title}"`
+            : ""
+        }
+        toneMode={currentUser.preferredTone}
+        permanentWarning
+        loading={deletingCustomLink}
+        onConfirm={confirmDeleteCustomLink}
+        onCancel={() => setDeleteCustomLinkTarget(null)}
+      />
+    </div>
   );
 }
