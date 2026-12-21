@@ -42,10 +42,13 @@ export function extractLastWord(text: string): string {
 }
 
 /**
- * Hook bảo vệ ô chat/feedback khỏi lỗi nhảy chữ cuối & gửi tách tin trên macOS:
- * 1. Chặn phím Enter kích hoạt gửi khi bộ gõ macOS chưa chốt từ (isComposing / keyCode 229 / Safari race).
- * 2. Đọc giá trị DOM mới nhất trước khi gửi để không bao giờ rớt chữ cuối khi bấm nút Gửi.
- * 3. Xóa trắng ô nhập an toàn & chặn IME xả ngược chữ cuối vào ô trống trong < 80ms sau khi gửi.
+ * Hook bảo vệ ô chat/feedback khỏi lỗi nhảy chữ cuối & gửi tách tin trên macOS,
+ * đồng thời hỗ trợ bấm 1 lần Enter gửi luôn mà không cần bấm 2 lần:
+ * 1. Khi nhấn Enter lúc từ cuối tiếng Việt vẫn đang gạch chân (macOS Telex/VNI),
+ *    tự động ép bộ gõ chốt từ sạch (`blur`), đợi `compositionend` đóng xong (<1-2ms)
+ *    rồi mới đọc câu hoàn chỉnh, gửi đúng 1 tin, xóa trắng ô nhập và trả focus lại ngay.
+ * 2. Chống gửi trùng nếu trình duyệt bắn 2 sự kiện keydown liên tiếp cho cùng 1 cú Enter.
+ * 3. Chặn IME xả ngược chữ cuối hoặc ký tự `\n` thừa vào ô trống trong < 80ms sau khi gửi.
  */
 export function useImeComposerGuard(
   setDraft: React.Dispatch<React.SetStateAction<string>>,
@@ -55,10 +58,21 @@ export function useImeComposerGuard(
   const lastCompositionEndAtRef = useRef(0);
   const lastClearedAtRef = useRef(0);
   const lastSentTailWordRef = useRef("");
+  const pendingSendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingSendCallbackRef = useRef<(() => void) | null>(null);
   const getInputElRef = useRef(getInputEl);
+
   useEffect(() => {
     getInputElRef.current = getInputEl;
   }, [getInputEl]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingSendTimerRef.current) {
+        clearTimeout(pendingSendTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCompositionStart = useCallback(() => {
     isComposingRef.current = true;
@@ -70,6 +84,23 @@ export function useImeComposerGuard(
       const now =
         typeof performance !== "undefined" ? performance.now() : Date.now();
       lastCompositionEndAtRef.current = now;
+
+      // Nếu người dùng vừa nhấn Enter 1 lần trên macOS để chốt từ cuối & gửi luôn:
+      // Đợi 0ms cho DOM chốt xong giá trị mới nhất rồi gửi ngay (không cần bấm Enter lần 2).
+      if (pendingSendCallbackRef.current) {
+        const flush = pendingSendCallbackRef.current;
+        pendingSendCallbackRef.current = null;
+        if (pendingSendTimerRef.current) {
+          clearTimeout(pendingSendTimerRef.current);
+          pendingSendTimerRef.current = null;
+        }
+        setDraft(e.currentTarget.value);
+        pendingSendTimerRef.current = setTimeout(() => {
+          pendingSendTimerRef.current = null;
+          flush();
+        }, 0);
+        return;
+      }
 
       // Nếu vừa gửi & xóa ô nhập (< 80ms), bỏ qua compositionend trễ từ macOS IME
       // để chữ cuối không nhảy ngược lại vào ô trống.
@@ -161,10 +192,88 @@ export function useImeComposerGuard(
     [setDraft]
   );
 
+  const handleEnterToSend = useCallback(
+    (
+      e: React.KeyboardEvent<HTMLTextAreaElement | HTMLInputElement>,
+      onSend: (committedText: string) => void | Promise<void>
+    ) => {
+      const isEnterKey =
+        e.key === "Enter" || e.code === "Enter" || e.code === "NumpadEnter";
+      if (!isEnterKey || e.shiftKey) return;
+
+      e.preventDefault();
+
+      // Đang chờ chốt IME từ cú Enter ngay trước đó -> bỏ qua keydown lặp (chống gửi 2 tin)
+      if (pendingSendCallbackRef.current || pendingSendTimerRef.current) {
+        return;
+      }
+
+      const el = e.currentTarget;
+      const isIme = isImeComposingKeyEvent(
+        e,
+        isComposingRef,
+        lastCompositionEndAtRef
+      );
+
+      if (!isIme) {
+        void onSend(el.value.trim());
+        return;
+      }
+
+      // macOS Vietnamese Telex / VNI / Safari:
+      // 1 lần Enter chốt gọn từ cuối đang gạch chân rồi gửi luôn, không phải bấm 2 lần!
+      const wasFocused =
+        typeof document !== "undefined" && document.activeElement === el;
+      const wasComposing = isComposingRef.current || e.nativeEvent.isComposing;
+
+      const flushSend = () => {
+        pendingSendCallbackRef.current = null;
+        if (pendingSendTimerRef.current) {
+          clearTimeout(pendingSendTimerRef.current);
+          pendingSendTimerRef.current = null;
+        }
+        const finalText = el.value.trim();
+        void onSend(finalText);
+        if (wasFocused) {
+          requestAnimationFrame(() => {
+            if (
+              lastClearedAtRef.current > 0 &&
+              (!el.value.trim() ||
+                el.value.trim() === lastSentTailWordRef.current)
+            ) {
+              el.value = "";
+              setDraft("");
+            }
+            el.focus();
+          });
+        }
+      };
+
+      pendingSendCallbackRef.current = flushSend;
+      if (wasComposing) {
+        el.blur();
+      }
+
+      // Nếu compositionend đã bắn trước keydown (Safari WebKit) -> gửi ngay sau 0ms;
+      // nếu vừa blur để ép Chrome macOS bắn compositionend -> fallback tối đa 30ms.
+      pendingSendTimerRef.current = setTimeout(
+        () => {
+          pendingSendTimerRef.current = null;
+          if (pendingSendCallbackRef.current) {
+            flushSend();
+          }
+        },
+        wasComposing ? 30 : 0
+      );
+    },
+    [setDraft]
+  );
+
   return {
     handleCompositionStart,
     handleCompositionEnd,
     handleChange,
+    handleEnterToSend,
     isImeEvent,
     readLatestDraft,
     clearDraftSafely,

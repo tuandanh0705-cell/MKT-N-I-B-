@@ -419,9 +419,15 @@ export function PublicOrderTrackingPanel({
     }
   }
 
-  async function handleSendFeedback(e?: React.FormEvent) {
+  async function handleSendFeedback(
+    e?: React.FormEvent,
+    overrideText?: string
+  ) {
     e?.preventDefault();
-    const cleanText = feedbackIme.readLatestDraft(draft).trim();
+    const cleanText =
+      overrideText !== undefined
+        ? overrideText.trim()
+        : feedbackIme.readLatestDraft(draft).trim();
     const cleanUrl = attachmentUrl.trim();
     if (!cleanText && !cleanUrl) return;
 
@@ -1139,11 +1145,9 @@ export function PublicOrderTrackingPanel({
               onCompositionStart={feedbackIme.handleCompositionStart}
               onCompositionEnd={feedbackIme.handleCompositionEnd}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  if (feedbackIme.isImeEvent(e)) return;
-                  e.preventDefault();
-                  void handleSendFeedback();
-                }
+                feedbackIme.handleEnterToSend(e, (committedText) =>
+                  handleSendFeedback(undefined, committedText)
+                );
               }}
               onPaste={(e) => {
                 const items = e.clipboardData?.items;

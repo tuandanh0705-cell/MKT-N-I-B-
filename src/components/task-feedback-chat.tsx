@@ -544,10 +544,13 @@ export function TaskFeedbackChat({
     await nextQueued;
   }
 
-  async function handleSend(e?: React.FormEvent) {
+  async function handleSend(e?: React.FormEvent, overrideText?: string) {
     e?.preventDefault();
     setPickerOpen(false);
-    const latestText = commentIme.readLatestDraft(draft).trim();
+    const latestText =
+      overrideText !== undefined
+        ? overrideText.trim()
+        : commentIme.readLatestDraft(draft).trim();
     await sendCommentPayload(latestText, attachmentUrl.trim());
   }
 
@@ -959,11 +962,9 @@ export function TaskFeedbackChat({
               }
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                if (commentIme.isImeEvent(e)) return;
-                e.preventDefault();
-                void handleSend();
-              }
+              commentIme.handleEnterToSend(e, (committedText) =>
+                handleSend(undefined, committedText)
+              );
             }}
             placeholder={
               placeholder ||

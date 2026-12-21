@@ -1395,11 +1395,14 @@ export function ChatWorkspace({
     await nextQueued;
   }
 
-  async function handleSendMessage(e?: React.FormEvent) {
+  async function handleSendMessage(e?: React.FormEvent, overrideText?: string) {
     e?.preventDefault();
     if (uploadStatus || preparingMedia) return;
     setPickerOpen(false);
-    const latestText = chatIme.readLatestDraft(draft).trim();
+    const latestText =
+      overrideText !== undefined
+        ? overrideText.trim()
+        : chatIme.readLatestDraft(draft).trim();
     await sendPayload(latestText, attachmentUrl.trim(), {
       mediaItems: pendingMediaRef.current,
     });
@@ -2584,11 +2587,9 @@ export function ChatWorkspace({
                       onCompositionStart={chatIme.handleCompositionStart}
                       onCompositionEnd={chatIme.handleCompositionEnd}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          if (chatIme.isImeEvent(e)) return;
-                          e.preventDefault();
-                          void handleSendMessage();
-                        }
+                        chatIme.handleEnterToSend(e, (committedText) =>
+                          handleSendMessage(undefined, committedText)
+                        );
                       }}
                       placeholder={
                         effectiveAnonymous
@@ -2729,11 +2730,9 @@ export function ChatWorkspace({
                       }
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        if (chatIme.isImeEvent(e)) return;
-                        e.preventDefault();
-                        void handleSendMessage();
-                      }
+                      chatIme.handleEnterToSend(e, (committedText) =>
+                        handleSendMessage(undefined, committedText)
+                      );
                     }}
                     placeholder={
                       effectiveAnonymous
