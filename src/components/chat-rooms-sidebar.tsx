@@ -3,20 +3,19 @@
 import { EyeOff, Pin, Search, Users } from "lucide-react";
 import { PirateAvatar } from "@/components/pirate-art";
 import { getChatMessagePreviewText } from "@/lib/chat-media";
+import {
+  formatVnChatDateTime,
+  formatVnFullDate,
+  getVnDateString,
+  getVnTimeString,
+} from "@/lib/dates";
 import type { ChatParticipantUser, ChatRoomSummary } from "@/types/crm";
 
 function formatRoomShortDate(iso: string) {
   const d = new Date(iso);
-  const now = new Date();
-  const sameDay =
-    d.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) ===
-    now.toLocaleDateString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    ...(sameDay
-      ? { hour: "2-digit", minute: "2-digit" }
-      : { day: "2-digit", month: "2-digit" }),
-  }).format(d);
+  if (Number.isNaN(d.getTime())) return "";
+  const sameDay = getVnDateString(d) === getVnDateString(new Date());
+  return sameDay ? getVnTimeString(d, "00:00") : formatVnFullDate(d);
 }
 
 interface ChatRoomsSidebarProps {
@@ -212,7 +211,10 @@ export function ChatRoomsSidebar({
                       )}
                       <span className="truncate">{getRoomDisplayTitle(room)}</span>
                     </span>
-                    <span className="text-[10px] text-slate-400 shrink-0">
+                    <span
+                      title={formatVnChatDateTime(room.lastMessageAt)}
+                      className="text-[10px] text-slate-400 shrink-0"
+                    >
                       {formatRoomShortDate(room.lastMessageAt)}
                     </span>
                   </div>

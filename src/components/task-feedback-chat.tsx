@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Image from "next/image";
 import {
   AtSign,
@@ -25,6 +32,11 @@ import {
   isStickerMessage,
 } from "@/lib/chat-stickers";
 import { QC_CRITERIA } from "@/lib/qc-standards";
+import {
+  formatVnChatDateDivider,
+  formatVnChatDateTime,
+  getVnDateString,
+} from "@/lib/dates";
 import { useImeComposerGuard } from "@/lib/ime";
 import type { ChatStickerItem, SimpleUser, TaskCommentItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
@@ -53,16 +65,7 @@ interface TaskFeedbackChatProps {
 }
 
 function formatShortVnTime(input: string | Date): string {
-  const d = new Date(input);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(d);
+  return formatVnChatDateTime(input);
 }
 
 function isImageAttachment(url: string | null | undefined): boolean {
@@ -598,7 +601,7 @@ export function TaskFeedbackChat({
             </p>
           </div>
         ) : (
-          comments.map((c) => {
+          comments.map((c, idx) => {
             const isExternalMsg = Boolean(c.isExternal);
             const isMine =
               !isExternalMsg &&
@@ -606,16 +609,38 @@ export function TaskFeedbackChat({
             const flags = Array.isArray(c.qcFlagsJson)
               ? (c.qcFlagsJson as string[])
               : [];
+            const cDate = new Date(c.createdAt);
+            const cDateKey = Number.isNaN(cDate.getTime())
+              ? ""
+              : getVnDateString(cDate);
+            const prevComment = idx > 0 ? comments[idx - 1] : null;
+            const prevDate = prevComment
+              ? new Date(prevComment.createdAt)
+              : null;
+            const prevDateKey =
+              prevDate && !Number.isNaN(prevDate.getTime())
+                ? getVnDateString(prevDate)
+                : "";
+            const showDateDivider = Boolean(
+              cDateKey && cDateKey !== prevDateKey
+            );
             return (
-              <div
-                key={c.id}
-                data-testid={
-                  isExternalMsg ? "crm-chat-external-msg" : undefined
-                }
-                className={`flex items-end gap-2 ${
-                  isMine ? "justify-end" : "justify-start"
-                }`}
-              >
+              <Fragment key={c.id}>
+                {showDateDivider && (
+                  <div className="flex items-center justify-center my-2">
+                    <span className="rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs">
+                      {formatVnChatDateDivider(c.createdAt)}
+                    </span>
+                  </div>
+                )}
+                <div
+                  data-testid={
+                    isExternalMsg ? "crm-chat-external-msg" : undefined
+                  }
+                  className={`flex items-end gap-2 ${
+                    isMine ? "justify-end" : "justify-start"
+                  }`}
+                >
                 {!isMine &&
                   (isExternalMsg ? (
                     <div
@@ -772,7 +797,8 @@ export function TaskFeedbackChat({
                     </div>
                   )}
                 </div>
-              </div>
+                </div>
+              </Fragment>
             );
           })
         )}

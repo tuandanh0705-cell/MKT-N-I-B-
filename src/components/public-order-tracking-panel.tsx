@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Building2,
   Check,
@@ -27,7 +34,12 @@ import {
   isStickerMessage,
 } from "@/lib/chat-stickers";
 import { ASSET_KIND_LABEL } from "@/lib/constants";
-import { formatVnDateTime } from "@/lib/dates";
+import {
+  formatVnChatDateDivider,
+  formatVnChatDateTime,
+  formatVnDateTime,
+  getVnDateString,
+} from "@/lib/dates";
 import { useImeComposerGuard } from "@/lib/ime";
 import type { PublicOrderStageInfo } from "@/lib/external-order";
 import type { TaskType } from "@/generated/prisma/client";
@@ -94,16 +106,7 @@ const TRACK_STEPS = [
 ] as const;
 
 function formatShortVnTime(input: string | Date): string {
-  const d = new Date(input);
-  if (Number.isNaN(d.getTime())) return "";
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(d);
+  return formatVnChatDateTime(input);
 }
 
 function renderTextWithLinks(text: string, isMine: boolean) {
@@ -891,23 +894,45 @@ export function PublicOrderTrackingPanel({
               </p>
             </div>
           ) : (
-            comments.map((c) => {
+            comments.map((c, idx) => {
               const isMine = c.isExternal;
               const isSticker =
                 isStickerMessage(c.content, c.attachmentUrl) &&
                 Boolean(c.attachmentUrl);
               const isImgAtt = isImageOrStickerAttachment(c.attachmentUrl);
+              const cDate = new Date(c.createdAt);
+              const cDateKey = Number.isNaN(cDate.getTime())
+                ? ""
+                : getVnDateString(cDate);
+              const prevComment = idx > 0 ? comments[idx - 1] : null;
+              const prevDate = prevComment
+                ? new Date(prevComment.createdAt)
+                : null;
+              const prevDateKey =
+                prevDate && !Number.isNaN(prevDate.getTime())
+                  ? getVnDateString(prevDate)
+                  : "";
+              const showDateDivider = Boolean(
+                cDateKey && cDateKey !== prevDateKey
+              );
 
               return (
-                <div
-                  key={c.id}
-                  data-testid={
-                    isMine ? "public-msg-external" : "public-msg-team"
-                  }
-                  className={`flex items-end gap-2 ${
-                    isMine ? "justify-end" : "justify-start"
-                  }`}
-                >
+                <Fragment key={c.id}>
+                  {showDateDivider && (
+                    <div className="flex items-center justify-center my-2">
+                      <span className="rounded-full border border-slate-200 bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-slate-500 shadow-2xs">
+                        {formatVnChatDateDivider(c.createdAt)}
+                      </span>
+                    </div>
+                  )}
+                  <div
+                    data-testid={
+                      isMine ? "public-msg-external" : "public-msg-team"
+                    }
+                    className={`flex items-end gap-2 ${
+                      isMine ? "justify-end" : "justify-start"
+                    }`}
+                  >
                   {!isMine && (
                     <div
                       className="w-7 h-7 rounded-full text-white text-[11px] font-black flex items-center justify-center shrink-0 shadow-2xs"
@@ -1018,7 +1043,8 @@ export function PublicOrderTrackingPanel({
                       </div>
                     )}
                   </div>
-                </div>
+                  </div>
+                </Fragment>
               );
             })
           )}

@@ -317,3 +317,63 @@ export function replaceVnDatePreservingTime(
   const d = new Date(`${newDateStr.trim()}T${timePart}:00+07:00`);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+
+const VN_WEEKDAY_FULL = [
+  "Chủ nhật",
+  "Thứ 2",
+  "Thứ 3",
+  "Thứ 4",
+  "Thứ 5",
+  "Thứ 6",
+  "Thứ 7",
+] as const;
+
+/** Trả về chuỗi `dd/MM/yyyy` đồng nhất giữa SSR và trình duyệt (UTC+7). */
+export function formatVnFullDate(
+  dateInput: Date | string | null | undefined
+): string {
+  if (!dateInput) return "";
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return "";
+  const [y, m, day] = getVnDateString(d).split("-");
+  return `${day}/${m}/${y}`;
+}
+
+/** Trả về chuỗi `HH:mm · dd/MM/yyyy` (UTC+7) cho từng tin nhắn chat/feedback. */
+export function formatVnChatDateTime(
+  dateInput: Date | string | null | undefined
+): string {
+  if (!dateInput) return "";
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return "";
+  const time = getVnTimeString(d, "00:00");
+  const date = formatVnFullDate(d);
+  return `${time} · ${date}`;
+}
+
+/** Trả về nhãn mốc chia ngày trong luồng chat (vd: "Hôm nay, 21/12/2026", "Thứ 5, 03/12/2026"). */
+export function formatVnChatDateDivider(
+  dateInput: Date | string | null | undefined,
+  now: Date = new Date()
+): string {
+  if (!dateInput) return "";
+  const d = typeof dateInput === "string" ? new Date(dateInput) : dateInput;
+  if (Number.isNaN(d.getTime())) return "";
+  const dateKey = getVnDateString(d);
+  const todayKey = getVnDateString(now);
+  const fullDate = formatVnFullDate(d);
+
+  if (dateKey === todayKey) {
+    return `Hôm nay, ${fullDate}`;
+  }
+
+  const todayAnchor = new Date(`${todayKey}T12:00:00+07:00`);
+  todayAnchor.setUTCDate(todayAnchor.getUTCDate() - 1);
+  if (dateKey === getVnDateString(todayAnchor)) {
+    return `Hôm qua, ${fullDate}`;
+  }
+
+  const anchor = new Date(`${dateKey}T12:00:00+07:00`);
+  const weekday = VN_WEEKDAY_FULL[anchor.getUTCDay()] ?? "";
+  return weekday ? `${weekday}, ${fullDate}` : fullDate;
+}

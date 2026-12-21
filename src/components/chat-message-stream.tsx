@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import {
@@ -51,6 +51,11 @@ import {
   isPureEmojiMessage,
   isStickerMessage,
 } from "@/lib/chat-stickers";
+import {
+  formatVnChatDateDivider,
+  formatVnChatDateTime,
+  getVnDateString,
+} from "@/lib/dates";
 import type {
   ChatMessageItem,
   ChatParticipantUser,
@@ -133,15 +138,6 @@ function ChatGoogleDriveEmbedCard({ fileId }: { fileId: string }) {
   );
 }
 
-function formatChatTime(iso: string) {
-  const d = new Date(iso);
-  return new Intl.DateTimeFormat("vi-VN", {
-    timeZone: "Asia/Ho_Chi_Minh",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(d);
-}
-
 function formatReminderDateTime(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -150,6 +146,7 @@ function formatReminderDateTime(iso: string) {
     weekday: "short",
     day: "2-digit",
     month: "2-digit",
+    year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
   }).format(d);
@@ -639,21 +636,46 @@ export function ChatMessageStream({
               : "Chưa có tin nhắn nào. Gửi lời chào hoặc bật 🕵️ Ẩn danh để gửi tâm tư bí mật!"}
           </div>
         ) : (
-          displayedMessages.map((msg) => {
+          displayedMessages.map((msg, idx) => {
             const mine = msg.isMine;
             const isHighlighted = highlightedMessageId === msg.id;
+            const msgDate = new Date(msg.createdAt);
+            const msgDateKey = Number.isNaN(msgDate.getTime())
+              ? ""
+              : getVnDateString(msgDate);
+            const prevMsg = idx > 0 ? displayedMessages[idx - 1] : null;
+            const prevDate = prevMsg ? new Date(prevMsg.createdAt) : null;
+            const prevDateKey =
+              prevDate && !Number.isNaN(prevDate.getTime())
+                ? getVnDateString(prevDate)
+                : "";
+            const showDateDivider = Boolean(
+              msgDateKey && msgDateKey !== prevDateKey
+            );
+            const dateDividerNode = showDateDivider ? (
+              <div
+                data-testid="chat-date-divider"
+                className="flex items-center justify-center my-2.5"
+              >
+                <span className="rounded-full border border-amber-200/80 bg-white/90 px-3 py-0.5 text-[11px] font-bold text-slate-600 shadow-2xs">
+                  {formatVnChatDateDivider(msg.createdAt)}
+                </span>
+              </div>
+            ) : null;
 
             if (msg.isDeleted) {
               return (
-                <div
-                  key={msg.id}
-                  data-msg-id={msg.id}
-                  className={`flex ${mine ? "justify-end" : "justify-start"}`}
-                >
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] italic text-slate-400">
-                    Tin nhắn đã được thu hồi
+                <Fragment key={msg.id}>
+                  {dateDividerNode}
+                  <div
+                    data-msg-id={msg.id}
+                    className={`flex ${mine ? "justify-end" : "justify-start"}`}
+                  >
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] italic text-slate-400">
+                      Tin nhắn đã được thu hồi
+                    </div>
                   </div>
-                </div>
+                </Fragment>
               );
             }
 
@@ -1287,17 +1309,18 @@ export function ChatMessageStream({
             };
 
             return (
-              <div
-                key={msg.id}
-                data-msg-id={msg.id}
-                className={`group flex items-end gap-2 transition-all duration-500 ${
-                  mine ? "justify-end" : "justify-start"
-                } ${
-                  isHighlighted
-                    ? "bg-amber-200/60 ring-2 ring-amber-400 rounded-2xl p-1.5 -mx-1.5"
-                    : ""
-                }`}
-              >
+              <Fragment key={msg.id}>
+                {dateDividerNode}
+                <div
+                  data-msg-id={msg.id}
+                  className={`group flex items-end gap-2 transition-all duration-500 ${
+                    mine ? "justify-end" : "justify-start"
+                  } ${
+                    isHighlighted
+                      ? "bg-amber-200/60 ring-2 ring-amber-400 rounded-2xl p-1.5 -mx-1.5"
+                      : ""
+                  }`}
+                >
                 {!mine &&
                   (msg.isAnonymous ? (
                     <div
@@ -1340,7 +1363,9 @@ export function ChatMessageStream({
                     )}
                     <span>
                       •{" "}
-                      {msg.pending ? "Đang gửi..." : formatChatTime(msg.createdAt)}
+                      {msg.pending
+                        ? "Đang gửi..."
+                        : formatVnChatDateTime(msg.createdAt)}
                     </span>
                   </div>
 
@@ -1470,7 +1495,8 @@ export function ChatMessageStream({
                     </div>
                   )}
                 </div>
-              </div>
+                </div>
+              </Fragment>
             );
           })
         )}
