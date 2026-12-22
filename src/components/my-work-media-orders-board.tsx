@@ -3,17 +3,23 @@
 import { useMemo, useState } from "react";
 import {
   AlertTriangle,
+  ArrowUpDown,
   CheckCircle2,
+  Circle,
   Clapperboard,
   Clock,
   ExternalLink,
   FileText,
   Film,
+  Hourglass,
   Image as ImageIcon,
+  Layers,
   LayoutGrid,
   List,
   MessageSquare,
   Palette,
+  Play,
+  RotateCcw,
   Search,
   Send,
   Sparkles,
@@ -44,13 +50,12 @@ import {
 import { getSubmitReviewButtonLabel } from "@/lib/workflow";
 import type { TaskItem } from "@/types/crm";
 
-type OrderStatusFilter =
-  | "OPEN"
-  | "REVISION"
-  | "WORKING"
+export type MediaBoardTab =
+  | "ALL"
+  | "TODO"
+  | "IN_PROGRESS"
   | "WAITING"
-  | "COMPLETED"
-  | "ALL";
+  | "DONE";
 
 type OrderViewMode = "CARDS" | "TABLE";
 
@@ -64,29 +69,62 @@ interface MyWorkMediaOrdersBoardProps {
     openChat?: boolean,
     tabOverride?: DrawerTab
   ) => void;
+  onChangeStatus: (task: TaskItem, nextStatus: "DRAFT" | "IN_PROGRESS") => void;
   onSubmitForReview: (task: TaskItem) => void;
   onToggleDone: (task: TaskItem) => void;
 }
 
-function getStatusSortRank(status: string): number {
+export function getMediaTaskBucket(
+  status: string
+): Exclude<MediaBoardTab, "ALL"> {
   switch (status) {
-    case "REVISION_NEEDED":
-      return 0;
-    case "IN_PROGRESS":
-    case "BRIEF_REVIEW":
     case "DRAFT":
-      return 1;
+    case "BRIEF_REVIEW":
+      return "TODO";
+    case "IN_PROGRESS":
+    case "REVISION_NEEDED":
+      return "IN_PROGRESS";
     case "REQUESTER_REVIEW":
     case "WAITING_APPROVAL":
-      return 2;
+      return "WAITING";
     case "APPROVED_FINAL":
-      return 3;
     case "PUBLISHED":
     case "DONE":
-      return 4;
+      return "DONE";
     default:
-      return 5;
+      return "TODO";
   }
+}
+
+function compareByDeadlineAsc(a: TaskItem, b: TaskItem): number {
+  const aDue = a.dueAt ? new Date(a.dueAt).getTime() : Number.MAX_SAFE_INTEGER;
+  const bDue = b.dueAt ? new Date(b.dueAt).getTime() : Number.MAX_SAFE_INTEGER;
+  if (aDue !== bDue) return aDue - bDue;
+
+  const aRush = a.isRushOrder ? 0 : 1;
+  const bRush = b.isRushOrder ? 0 : 1;
+  if (aRush !== bRush) return aRush - bRush;
+
+  return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+}
+
+function compareCompletedDesc(a: TaskItem, b: TaskItem): number {
+  // Ưu tiên đơn Đã duyệt Final chờ chốt xong lên đầu, sau đó xếp mới hoàn thành nhất
+  const aPendingClose = a.status === "APPROVED_FINAL" ? 0 : 1;
+  const bPendingClose = b.status === "APPROVED_FINAL" ? 0 : 1;
+  if (aPendingClose !== bPendingClose) return aPendingClose - bPendingClose;
+
+  const aTime = a.completedAt
+    ? new Date(a.completedAt).getTime()
+    : a.dueAt
+      ? new Date(a.dueAt).getTime()
+      : new Date(a.createdAt).getTime();
+  const bTime = b.completedAt
+    ? new Date(b.completedAt).getTime()
+    : b.dueAt
+      ? new Date(b.dueAt).getTime()
+      : new Date(b.createdAt).getTime();
+  return bTime - aTime;
 }
 
 function getOrderUnitLabel(task: TaskItem): string {
@@ -113,18 +151,28 @@ function getOrderReferenceAssets(task: TaskItem) {
   return splitMediaOrderAssets(task).orderReferenceAssets;
 }
 
+const TAB_LABEL_MAP: Record<MediaBoardTab, string> = {
+  ALL: "Tất cả",
+  TODO: "Chưa làm",
+  IN_PROGRESS: "Đang làm",
+  WAITING: "Chờ duyệt",
+  DONE: "Đã xong",
+};
+
 export function MyWorkMediaOrdersBoard({
   tasks,
   currentUserScope,
   todayDate,
   togglingTaskId,
   onOpenTask,
+  onChangeStatus,
   onSubmitForReview,
   onToggleDone,
 }: MyWorkMediaOrdersBoardProps) {
   const isVideoSpecialist = currentUserScope === "MEDIA_VIDEO";
 
-  const [statusFilter, setStatusFilter] = useState<OrderStatusFilter>("OPEN");
+  const [activeTab, setActiveTab] = useState<MediaBoardTab>("ALL");
+  const [onlyRevisionInProgress, setOnlyRevisionInProgress] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [requesterFilter, setRequesterFilter] = useState("ALL");
   const [projectFilter, setProjectFilter] = useState("ALL");
@@ -133,7 +181,7 @@ export function MyWorkMediaOrdersBoard({
   >("ALL");
   const [viewMode, setViewMode] = useState<OrderViewMode>("CARDS");
 
-  // Danh sách người order & dự án thực tế xuất hiện trong các order giao cho bạn
+  // Danh sách người order & dự án thực tế xuất hiện trong các task giao cho Media
   const requesterOptions = useMemo(() => {
     const map = new Map<
       string,
@@ -186,54 +234,69 @@ export function MyWorkMediaOrdersBoard({
     [isVideoSpecialist, tasks]
   );
 
-  // KPI counts theo 4 nhóm trạng thái chính
+  // Thống kê rõ ràng theo đúng 5 nhóm: Tất cả / Chưa làm / Đang làm / Chờ duyệt / Đã xong
   const summary = useMemo(() => {
+    let totalUnits = 0;
+    let totalOverdue = 0;
+
+    let todoCount = 0;
+    let todoUnits = 0;
+    let todoOverdue = 0;
+
+    let inProgressCount = 0;
+    let inProgressUnits = 0;
+    let inProgressOverdue = 0;
     let revisionCount = 0;
-    let revisionUnits = 0;
-    let workingCount = 0;
-    let workingUnits = 0;
-    let overdueCount = 0;
+
     let waitingCount = 0;
-    let completedCount = 0;
+    let waitingUnits = 0;
+
+    let doneCount = 0;
+    let doneUnits = 0;
     let approvedAwaitingDoneCount = 0;
 
     for (const t of tasks) {
       const qty = Math.max(1, t.quantity || 1);
-      if (t.status === "REVISION_NEEDED") {
-        revisionCount += 1;
-        revisionUnits += qty;
-        if (isTaskOverdue(t)) overdueCount += 1;
-      } else if (
-        t.status === "IN_PROGRESS" ||
-        t.status === "BRIEF_REVIEW" ||
-        t.status === "DRAFT"
-      ) {
-        workingCount += 1;
-        workingUnits += qty;
-        if (isTaskOverdue(t)) overdueCount += 1;
-      } else if (
-        t.status === "WAITING_APPROVAL" ||
-        t.status === "REQUESTER_REVIEW"
-      ) {
+      const bucket = getMediaTaskBucket(t.status);
+      const overdue = isTaskOverdue(t);
+
+      totalUnits += qty;
+      if (overdue) totalOverdue += 1;
+
+      if (bucket === "TODO") {
+        todoCount += 1;
+        todoUnits += qty;
+        if (overdue) todoOverdue += 1;
+      } else if (bucket === "IN_PROGRESS") {
+        inProgressCount += 1;
+        inProgressUnits += qty;
+        if (overdue) inProgressOverdue += 1;
+        if (t.status === "REVISION_NEEDED") revisionCount += 1;
+      } else if (bucket === "WAITING") {
         waitingCount += 1;
-      } else if (t.status === "APPROVED_FINAL") {
-        completedCount += 1;
-        approvedAwaitingDoneCount += 1;
-      } else if (t.status === "PUBLISHED" || t.status === "DONE") {
-        completedCount += 1;
+        waitingUnits += qty;
+      } else {
+        doneCount += 1;
+        doneUnits += qty;
+        if (t.status === "APPROVED_FINAL") approvedAwaitingDoneCount += 1;
       }
     }
 
     return {
       total: tasks.length,
-      openCount: revisionCount + workingCount + waitingCount,
+      totalUnits,
+      totalOverdue,
+      todoCount,
+      todoUnits,
+      todoOverdue,
+      inProgressCount,
+      inProgressUnits,
+      inProgressOverdue,
       revisionCount,
-      revisionUnits,
-      workingCount,
-      workingUnits,
-      overdueCount,
       waitingCount,
-      completedCount,
+      waitingUnits,
+      doneCount,
+      doneUnits,
       approvedAwaitingDoneCount,
     };
   }, [tasks]);
@@ -242,37 +305,14 @@ export function MyWorkMediaOrdersBoard({
     const q = searchQuery.trim().toLowerCase();
 
     const matched = tasks.filter((t) => {
-      // 1. Lọc theo nhóm trạng thái
-      if (statusFilter === "OPEN") {
+      // 1. Lọc theo 5 tab trạng thái
+      if (activeTab !== "ALL") {
+        const bucket = getMediaTaskBucket(t.status);
+        if (bucket !== activeTab) return false;
         if (
-          t.status === "APPROVED_FINAL" ||
-          t.status === "PUBLISHED" ||
-          t.status === "DONE"
-        ) {
-          return false;
-        }
-      } else if (statusFilter === "REVISION") {
-        if (t.status !== "REVISION_NEEDED") return false;
-      } else if (statusFilter === "WORKING") {
-        if (
-          t.status !== "IN_PROGRESS" &&
-          t.status !== "BRIEF_REVIEW" &&
-          t.status !== "DRAFT"
-        ) {
-          return false;
-        }
-      } else if (statusFilter === "WAITING") {
-        if (
-          t.status !== "WAITING_APPROVAL" &&
-          t.status !== "REQUESTER_REVIEW"
-        ) {
-          return false;
-        }
-      } else if (statusFilter === "COMPLETED") {
-        if (
-          t.status !== "APPROVED_FINAL" &&
-          t.status !== "PUBLISHED" &&
-          t.status !== "DONE"
+          activeTab === "IN_PROGRESS" &&
+          onlyRevisionInProgress &&
+          t.status !== "REVISION_NEEDED"
         ) {
           return false;
         }
@@ -323,36 +363,17 @@ export function MyWorkMediaOrdersBoard({
       );
     });
 
-    // Sắp xếp ưu tiên: Cần sửa -> Đang làm (quá hạn / gấp / deadline sớm) -> Chờ duyệt -> Đã duyệt/Xong
-    return [...matched].sort((a, b) => {
-      const rankDiff = getStatusSortRank(a.status) - getStatusSortRank(b.status);
-      if (rankDiff !== 0) return rankDiff;
-
-      if (getStatusSortRank(a.status) <= 1) {
-        const aOver = isTaskOverdue(a) ? 0 : 1;
-        const bOver = isTaskOverdue(b) ? 0 : 1;
-        if (aOver !== bOver) return aOver - bOver;
-
-        const aRush = a.isRushOrder ? 0 : 1;
-        const bRush = b.isRushOrder ? 0 : 1;
-        if (aRush !== bRush) return aRush - bRush;
-
-        const aDue = a.dueAt
-          ? new Date(a.dueAt).getTime()
-          : Number.MAX_SAFE_INTEGER;
-        const bDue = b.dueAt
-          ? new Date(b.dueAt).getTime()
-          : Number.MAX_SAFE_INTEGER;
-        if (aDue !== bDue) return aDue - bDue;
-      }
-
-      const aTime = new Date(a.createdAt).getTime();
-      const bTime = new Date(b.createdAt).getTime();
-      return bTime - aTime;
-    });
+    // Sắp xếp:
+    // - Tất cả / Chưa làm / Đang làm / Chờ duyệt: xếp STRICT theo hạn deadline tăng dần (gần nhất / quá hạn lên đầu)
+    // - Đã xong: xếp các đơn mới xong / chờ chốt xong lên đầu
+    if (activeTab === "DONE") {
+      return [...matched].sort(compareCompletedDesc);
+    }
+    return [...matched].sort(compareByDeadlineAsc);
   }, [
     tasks,
-    statusFilter,
+    activeTab,
+    onlyRevisionInProgress,
     requesterFilter,
     projectFilter,
     videoKindFilter,
@@ -363,15 +384,19 @@ export function MyWorkMediaOrdersBoard({
     searchQuery.trim() !== "" ||
     requesterFilter !== "ALL" ||
     projectFilter !== "ALL" ||
-    videoKindFilter !== "ALL";
+    videoKindFilter !== "ALL" ||
+    (activeTab === "IN_PROGRESS" && onlyRevisionInProgress);
 
   const unitWord = isVideoSpecialist ? "video" : "ảnh";
 
-  function toggleKpiFilter(target: OrderStatusFilter) {
-    setStatusFilter((cur) => (cur === target ? "OPEN" : target));
+  function selectTab(nextTab: MediaBoardTab) {
+    setActiveTab(nextTab);
+    if (nextTab !== "IN_PROGRESS") {
+      setOnlyRevisionInProgress(false);
+    }
   }
 
-  function renderOrderActionButton(t: TaskItem, compact = false) {
+  function renderOrderActionButtons(t: TaskItem, compact = false) {
     const busy = togglingTaskId === t.id;
     const isCompleted = isCompletedTaskStatus(t.status);
     const requiresApproval = taskRequiresLeaderApproval(t);
@@ -389,6 +414,7 @@ export function MyWorkMediaOrdersBoard({
       return (
         <button
           type="button"
+          data-testid={`media-done-btn-${t.code}`}
           disabled={busy}
           onClick={() => onToggleDone(t)}
           className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
@@ -396,6 +422,15 @@ export function MyWorkMediaOrdersBoard({
           <CheckCircle2 className="w-3.5 h-3.5" />
           {compact ? "Xong" : "Hoàn tất đơn"}
         </button>
+      );
+    }
+
+    if (t.status === "BRIEF_REVIEW") {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-xl bg-orange-50 border border-orange-200 px-2.5 py-1.5 text-[11px] font-bold text-orange-800">
+          <Hourglass className="w-3.5 h-3.5" />
+          {compact ? "Chờ Brief" : "Chờ Leader duyệt Brief"}
+        </span>
       );
     }
 
@@ -408,7 +443,7 @@ export function MyWorkMediaOrdersBoard({
         >
           <Upload className="w-3.5 h-3.5" />
           {compact
-            ? "Chờ check"
+            ? "Sửa file"
             : `Chờ ${t.requester?.name || "Order"} check • Sửa file`}
         </button>
       );
@@ -422,79 +457,232 @@ export function MyWorkMediaOrdersBoard({
           className="rounded-xl border border-violet-200 bg-violet-50 hover:bg-violet-100 text-violet-800 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
         >
           <Upload className="w-3.5 h-3.5" />
-          {compact ? "Cập nhật" : "Chờ Leader duyệt • Sửa file"}
+          {compact ? "Sửa file" : "Chờ Leader duyệt • Sửa file"}
         </button>
       );
     }
 
-    // REVISION_NEEDED / IN_PROGRESS / BRIEF_REVIEW / DRAFT
+    // Chưa làm (DRAFT) -> Nút chính 1 chạm "Bắt đầu làm" (DRAFT -> IN_PROGRESS)
+    if (t.status === "DRAFT") {
+      return (
+        <div className="inline-flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid={`media-start-btn-${t.code}`}
+            disabled={busy}
+            onClick={() => onChangeStatus(t, "IN_PROGRESS")}
+            className="rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer"
+            title="Chuyển trạng thái sang Đang làm"
+          >
+            <Play className="w-3.5 h-3.5 fill-current" />
+            {compact ? "Bắt đầu" : "Bắt đầu làm"}
+          </button>
+          {!compact && requiresApproval && (
+            <button
+              type="button"
+              data-testid={`media-board-submit-btn-${t.code}`}
+              disabled={busy}
+              onClick={() => onSubmitForReview(t)}
+              className="rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-800 px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1 transition cursor-pointer"
+              title="Nộp thành phẩm ngay để gửi duyệt"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Nộp bài
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    // Đang làm (IN_PROGRESS) hoặc Cần sửa (REVISION_NEEDED)
+    const revertTodoButton =
+      t.status === "IN_PROGRESS" ? (
+        <button
+          type="button"
+          data-testid={`media-revert-todo-btn-${t.code}`}
+          disabled={busy}
+          onClick={() => onChangeStatus(t, "DRAFT")}
+          title="Chuyển lại về Chưa làm"
+          className="rounded-xl border border-slate-200 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-600 px-2 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer"
+        >
+          <RotateCcw className="w-3 h-3" />
+          {!compact && <span>Chưa làm</span>}
+        </button>
+      ) : null;
+
     if (requiresApproval) {
       const deliverables = getDeliverableAssets(t);
       const hasDeliverable = deliverables.length > 0;
       const submitMeta = getSubmitReviewButtonLabel(t, undefined, "MEMBER");
       return (
-        <button
-          type="button"
-          data-testid={`media-board-submit-btn-${t.code}`}
-          disabled={busy}
-          onClick={() => onSubmitForReview(t)}
-          className={`rounded-xl px-3 py-1.5 text-xs font-bold text-white inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50 ${
-            t.status === "REVISION_NEEDED"
-              ? "bg-rose-600 hover:bg-rose-700"
-              : submitMeta.routesToRequester
-                ? "bg-cyan-600 hover:bg-cyan-700"
-                : "bg-indigo-600 hover:bg-indigo-700"
-          }`}
-          title={
-            hasDeliverable
-              ? submitMeta.shortHint
-              : submitMeta.routesToRequester
-                ? `Mở tab Output để dán link thành phẩm và gửi ${t.requester?.name || "người Order"} check`
-                : "Mở tab Output để dán link thành phẩm và gửi Leader duyệt"
-          }
-        >
-          {hasDeliverable ? (
-            <Send className="w-3.5 h-3.5" />
-          ) : (
-            <Upload className="w-3.5 h-3.5" />
-          )}
-          {compact
-            ? hasDeliverable
-              ? submitMeta.routesToRequester
-                ? "Gửi check"
-                : "Gửi duyệt"
-              : "Nộp bài"
-            : t.status === "REVISION_NEEDED"
-              ? submitMeta.revisionLabel
-              : hasDeliverable
-                ? submitMeta.label
+        <div className="inline-flex items-center gap-1.5">
+          {revertTodoButton}
+          <button
+            type="button"
+            data-testid={`media-board-submit-btn-${t.code}`}
+            disabled={busy}
+            onClick={() => onSubmitForReview(t)}
+            className={`rounded-xl px-3 py-1.5 text-xs font-bold text-white inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-50 ${
+              t.status === "REVISION_NEEDED"
+                ? "bg-rose-600 hover:bg-rose-700"
                 : submitMeta.routesToRequester
-                  ? `Nộp & ${submitMeta.label}`
-                  : "Nộp bài & Gửi duyệt"}
-        </button>
+                  ? "bg-cyan-600 hover:bg-cyan-700"
+                  : "bg-indigo-600 hover:bg-indigo-700"
+            }`}
+            title={
+              hasDeliverable
+                ? submitMeta.shortHint
+                : submitMeta.routesToRequester
+                  ? `Mở tab Output để dán link thành phẩm và gửi ${t.requester?.name || "người Order"} check`
+                  : "Mở tab Output để dán link thành phẩm và gửi Leader duyệt"
+            }
+          >
+            {hasDeliverable ? (
+              <Send className="w-3.5 h-3.5" />
+            ) : (
+              <Upload className="w-3.5 h-3.5" />
+            )}
+            {compact
+              ? hasDeliverable
+                ? submitMeta.routesToRequester
+                  ? "Gửi check"
+                  : "Gửi duyệt"
+                : "Nộp bài"
+              : t.status === "REVISION_NEEDED"
+                ? submitMeta.revisionLabel
+                : hasDeliverable
+                  ? submitMeta.label
+                  : submitMeta.routesToRequester
+                    ? `Nộp & ${submitMeta.label}`
+                    : "Nộp bài & Gửi duyệt"}
+          </button>
+        </div>
       );
     }
 
     return (
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => onToggleDone(t)}
-        className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
-      >
-        <CheckCircle2 className="w-3.5 h-3.5" />
-        Hoàn tất
-      </button>
+      <div className="inline-flex items-center gap-1.5">
+        {revertTodoButton}
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => onToggleDone(t)}
+          className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          Hoàn tất
+        </button>
+      </div>
     );
   }
 
+  const tabs: Array<{
+    id: MediaBoardTab;
+    label: string;
+    count: number;
+    subtext: string;
+    alertPill?: string;
+    alertTone?: "rose" | "emerald";
+    icon: typeof Layers;
+    activeClass: string;
+    idleClass: string;
+    countClass: string;
+    labelClass: string;
+  }> = [
+    {
+      id: "ALL",
+      label: "Tất cả",
+      count: summary.total,
+      subtext: "Xếp theo hạn deadline",
+      alertPill:
+        summary.totalOverdue > 0 ? `${summary.totalOverdue} quá hạn` : undefined,
+      alertTone: "rose",
+      icon: Layers,
+      activeClass: "border-blue-600 bg-blue-50/90 shadow-sm ring-2 ring-blue-200/70",
+      idleClass: "border-slate-200 bg-white hover:border-blue-300 hover:bg-blue-50/30",
+      countClass: "text-blue-700",
+      labelClass: "text-blue-900",
+    },
+    {
+      id: "TODO",
+      label: "Chưa làm",
+      count: summary.todoCount,
+      subtext:
+        summary.todoUnits > 0
+          ? `${summary.todoUnits} ${unitWord} mới nhận`
+          : "Chờ bắt đầu",
+      alertPill:
+        summary.todoOverdue > 0 ? `${summary.todoOverdue} trễ` : undefined,
+      alertTone: "rose",
+      icon: Circle,
+      activeClass: "border-amber-500 bg-amber-50/90 shadow-sm ring-2 ring-amber-200/70",
+      idleClass: "border-slate-200 bg-white hover:border-amber-300 hover:bg-amber-50/30",
+      countClass: "text-amber-700",
+      labelClass: "text-amber-900",
+    },
+    {
+      id: "IN_PROGRESS",
+      label: "Đang làm",
+      count: summary.inProgressCount,
+      subtext:
+        summary.inProgressUnits > 0
+          ? `${summary.inProgressUnits} ${unitWord} đang xử lý`
+          : "Đang thực hiện",
+      alertPill:
+        summary.revisionCount > 0
+          ? `${summary.revisionCount} cần sửa`
+          : summary.inProgressOverdue > 0
+            ? `${summary.inProgressOverdue} trễ`
+            : undefined,
+      alertTone: "rose",
+      icon: Play,
+      activeClass: "border-sky-600 bg-sky-50/90 shadow-sm ring-2 ring-sky-200/70",
+      idleClass: "border-slate-200 bg-white hover:border-sky-300 hover:bg-sky-50/30",
+      countClass: "text-sky-700",
+      labelClass: "text-sky-900",
+    },
+    {
+      id: "WAITING",
+      label: "Chờ duyệt",
+      count: summary.waitingCount,
+      subtext:
+        summary.waitingUnits > 0
+          ? `${summary.waitingUnits} ${unitWord} đã nộp`
+          : "Đang chờ check / duyệt",
+      icon: Hourglass,
+      activeClass: "border-violet-600 bg-violet-50/90 shadow-sm ring-2 ring-violet-200/70",
+      idleClass: "border-slate-200 bg-white hover:border-violet-300 hover:bg-violet-50/30",
+      countClass: "text-violet-700",
+      labelClass: "text-violet-900",
+    },
+    {
+      id: "DONE",
+      label: "Đã xong",
+      count: summary.doneCount,
+      subtext:
+        summary.doneUnits > 0
+          ? `${summary.doneUnits} ${unitWord} hoàn tất`
+          : "Đã duyệt & hoàn thành",
+      alertPill:
+        summary.approvedAwaitingDoneCount > 0
+          ? `${summary.approvedAwaitingDoneCount} đã duyệt`
+          : undefined,
+      alertTone: "emerald",
+      icon: CheckCircle2,
+      activeClass: "border-emerald-600 bg-emerald-50/90 shadow-sm ring-2 ring-emerald-200/70",
+      idleClass: "border-slate-200 bg-white hover:border-emerald-300 hover:bg-emerald-50/30",
+      countClass: "text-emerald-700",
+      labelClass: "text-emerald-900",
+    },
+  ];
+
   return (
-    <div className="clay-card rounded-[24px] p-4 sm:p-6 space-y-5">
+    <div className="clay-card rounded-[24px] p-4 sm:p-5 space-y-4">
       {/* Header Nhật Ký Hải Trình chuyên biệt cho Design / Edit */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <div
-            className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${
               isVideoSpecialist
                 ? "bg-violet-100 text-violet-700 border border-violet-200"
                 : "bg-amber-100 text-amber-800 border border-amber-200"
@@ -507,15 +695,15 @@ export function MyWorkMediaOrdersBoard({
             )}
           </div>
           <div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 leading-tight">
               {isVideoSpecialist
                 ? "Nhật Ký Hải Trình — Order Video Từ Mọi Người"
                 : "Nhật Ký Hải Trình — Order Thiết Kế Từ Mọi Người"}
             </h2>
-            <p className="text-xs sm:text-sm text-slate-500">
+            <p className="text-xs text-slate-500 mt-0.5">
               {isVideoSpecialist
-                ? "Tập trung toàn bộ đơn Quay & Dựng video được team order cho bạn — mở xem kịch bản, nộp link thành phẩm và trao đổi feedback trực tiếp."
-                : "Tập trung toàn bộ đơn Thiết kế ảnh được team order cho bạn — mở xem brief & kích thước, nộp link thiết kế và trao đổi feedback trực tiếp."}
+                ? "Phân nhóm rõ 5 trạng thái • Tab Tất cả tự động xếp ưu tiên theo hạn deadline gần nhất."
+                : "Phân nhóm rõ 5 trạng thái • Tab Tất cả tự động xếp ưu tiên theo hạn deadline gần nhất."}
             </p>
           </div>
         </div>
@@ -524,6 +712,7 @@ export function MyWorkMediaOrdersBoard({
         <div className="inline-flex rounded-xl bg-amber-50 p-0.5 border border-amber-200">
           <button
             type="button"
+            data-testid="media-view-cards"
             onClick={() => setViewMode("CARDS")}
             className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
               viewMode === "CARDS"
@@ -536,6 +725,7 @@ export function MyWorkMediaOrdersBoard({
           </button>
           <button
             type="button"
+            data-testid="media-view-table"
             onClick={() => setViewMode("TABLE")}
             className={`rounded-lg px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
               viewMode === "TABLE"
@@ -549,180 +739,72 @@ export function MyWorkMediaOrdersBoard({
         </div>
       </div>
 
-      {/* 4 Thẻ tổng quan trạng thái (bấm để lọc nhanh) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <button
-          type="button"
-          onClick={() => toggleKpiFilter("REVISION")}
-          className={`text-left rounded-2xl border-2 p-3.5 transition cursor-pointer ${
-            statusFilter === "REVISION"
-              ? "border-rose-500 bg-rose-50 shadow-sm"
-              : summary.revisionCount > 0
-                ? "border-rose-200 bg-rose-50/50 hover:border-rose-300"
-                : "border-slate-200 bg-slate-50/40 hover:border-slate-300"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-rose-700">
-              Cần sửa lại
-            </span>
-            {summary.revisionCount > 0 && (
-              <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
-            )}
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-rose-700">
-              {summary.revisionCount}
-            </span>
-            <span className="text-xs font-semibold text-slate-500">
-              đơn{summary.revisionUnits > 0 ? ` • ${summary.revisionUnits} ${unitWord}` : ""}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleKpiFilter("WORKING")}
-          className={`text-left rounded-2xl border-2 p-3.5 transition cursor-pointer ${
-            statusFilter === "WORKING"
-              ? "border-sky-500 bg-sky-50 shadow-sm"
-              : "border-sky-200 bg-sky-50/40 hover:border-sky-300"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-sky-800">
-              Đang cần làm
-            </span>
-            {summary.overdueCount > 0 && (
-              <span className="rounded-full bg-rose-100 text-rose-700 px-1.5 py-0.5 text-[10px] font-extrabold">
-                {summary.overdueCount} trễ
-              </span>
-            )}
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-sky-900">
-              {summary.workingCount}
-            </span>
-            <span className="text-xs font-semibold text-slate-500">
-              đơn{summary.workingUnits > 0 ? ` • ${summary.workingUnits} ${unitWord}` : ""}
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleKpiFilter("WAITING")}
-          className={`text-left rounded-2xl border-2 p-3.5 transition cursor-pointer ${
-            statusFilter === "WAITING"
-              ? "border-violet-500 bg-violet-50 shadow-sm"
-              : "border-violet-200 bg-violet-50/40 hover:border-violet-300"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-violet-800">
-              Chờ check / duyệt
-            </span>
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-violet-900">
-              {summary.waitingCount}
-            </span>
-            <span className="text-xs font-semibold text-slate-500">
-              đơn đã nộp
-            </span>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleKpiFilter("COMPLETED")}
-          className={`text-left rounded-2xl border-2 p-3.5 transition cursor-pointer ${
-            statusFilter === "COMPLETED"
-              ? "border-emerald-500 bg-emerald-50 shadow-sm"
-              : "border-emerald-200 bg-emerald-50/40 hover:border-emerald-300"
-          }`}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wide text-emerald-800">
-              Đã duyệt / Xong
-            </span>
-            {summary.approvedAwaitingDoneCount > 0 && (
-              <span className="rounded-full bg-emerald-100 text-emerald-800 px-1.5 py-0.5 text-[10px] font-bold">
-                {summary.approvedAwaitingDoneCount} đã duyệt
-              </span>
-            )}
-          </div>
-          <div className="mt-1 flex items-baseline gap-2">
-            <span className="text-2xl font-black text-emerald-800">
-              {summary.completedCount}
-            </span>
-            <span className="text-xs font-semibold text-slate-500">
-              đơn hoàn tất
-            </span>
-          </div>
-        </button>
+      {/* 5 Tab phân loại rõ ràng: Tất cả (xếp theo deadline) | Chưa làm | Đang làm | Chờ duyệt | Đã xong */}
+      <div
+        role="tablist"
+        aria-label="Phân loại trạng thái công việc Media"
+        className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"
+      >
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              data-testid={`media-tab-${item.id}`}
+              onClick={() => selectTab(item.id)}
+              className={`text-left rounded-2xl border-2 px-3.5 py-3 transition cursor-pointer ${
+                isActive ? item.activeClass : item.idleClass
+              }`}
+            >
+              <div className="flex items-center justify-between gap-1.5">
+                <span
+                  className={`inline-flex items-center gap-1.5 text-xs font-extrabold ${item.labelClass}`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{item.label}</span>
+                </span>
+                {item.alertPill && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                      item.alertTone === "emerald"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-rose-100 text-rose-700"
+                    }`}
+                  >
+                    {item.alertPill}
+                  </span>
+                )}
+              </div>
+              <div className="mt-1.5 flex items-baseline gap-1.5">
+                <span
+                  data-testid={`media-tab-count-${item.id}`}
+                  className={`text-2xl font-black tabular-nums leading-none ${item.countClass}`}
+                >
+                  {item.count}
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500 truncate">
+                  {item.subtext}
+                </span>
+              </div>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Thanh lọc nhanh gọn (4 thẻ KPI phía trên đã kiêm lọc trạng thái — bỏ hàng pill trùng lặp) */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-1 rounded-xl bg-slate-100 p-0.5">
-            {(
-              [
-                { id: "OPEN", label: `Đang mở (${summary.openCount})` },
-                { id: "ALL", label: `Tất cả (${summary.total})` },
-              ] as const
-            ).map((pill) => (
-              <button
-                key={pill.id}
-                type="button"
-                onClick={() => setStatusFilter(pill.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition cursor-pointer ${
-                  statusFilter === pill.id
-                    ? "bg-blue-600 text-white shadow-sm shadow-2xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {pill.label}
-              </button>
-            ))}
-          </div>
-
-          {hasAnyVideoTask && (
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-0.5">
-              {(
-                [
-                  { id: "ALL", label: "Tất cả video" },
-                  { id: "SHOOT_AND_EDIT", label: "🎥 Quay & Dựng" },
-                  { id: "EDIT_ONLY", label: "✂️ Dựng Video" },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setVideoKindFilter(opt.id)}
-                  className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
-                    videoKindFilter === opt.id
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {/* Hàng tìm kiếm + lọc theo Người order + Dự án */}
-        <div className="flex flex-wrap items-center gap-2.5">
+      {/* Thanh tìm kiếm + lọc phụ + chỉ báo thứ tự sắp xếp */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm tên order, mã đơn, người đặt, dự án hoặc nội dung brief..."
+              placeholder="Tìm tên task, mã đơn, người đặt, dự án hoặc nội dung brief..."
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white focus:border-amber-400 focus:outline-none pl-9 pr-8 py-1.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 transition"
             />
             {searchQuery && (
@@ -767,6 +849,31 @@ export function MyWorkMediaOrdersBoard({
             ))}
           </select>
 
+          {hasAnyVideoTask && (
+            <div className="inline-flex items-center gap-0.5 rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+              {(
+                [
+                  { id: "ALL", label: "Mọi video" },
+                  { id: "SHOOT_AND_EDIT", label: "🎥 Quay & Dựng" },
+                  { id: "EDIT_ONLY", label: "✂️ Dựng" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setVideoKindFilter(opt.id)}
+                  className={`rounded-lg px-2 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    videoKindFilter === opt.id
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {hasActiveFilters && (
             <button
               type="button"
@@ -775,42 +882,82 @@ export function MyWorkMediaOrdersBoard({
                 setRequesterFilter("ALL");
                 setProjectFilter("ALL");
                 setVideoKindFilter("ALL");
+                setOnlyRevisionInProgress(false);
               }}
               className="rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 px-2.5 py-1.5 text-xs font-bold text-amber-800 inline-flex items-center gap-1 cursor-pointer"
             >
-              <span>Xóa lọc ({filteredTasks.length})</span>
+              <span>Xóa lọc</span>
               <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        {/* Thanh trạng thái đang xem + thứ tự sắp xếp rõ ràng */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold text-slate-700">
+              {TAB_LABEL_MAP[activeTab]} ({filteredTasks.length} task)
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+              <ArrowUpDown className="w-3 h-3 text-blue-600" />
+              {activeTab === "DONE"
+                ? "Mới hoàn thành gần nhất"
+                : "Xếp theo hạn deadline gần nhất → xa nhất"}
+            </span>
+          </div>
+
+          {activeTab === "IN_PROGRESS" && summary.revisionCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlyRevisionInProgress((prev) => !prev)}
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold transition cursor-pointer ${
+                onlyRevisionInProgress
+                  ? "bg-rose-600 border-rose-600 text-white"
+                  : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
+              }`}
+            >
+              🔧 Chỉ xem Cần sửa ({summary.revisionCount})
             </button>
           )}
         </div>
       </div>
 
-      {/* Nội dung danh sách Order */}
+      {/* Danh sách Task */}
       {filteredTasks.length === 0 ? (
         <div className="rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 px-6 py-10 text-center space-y-2.5">
           <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center mx-auto">
             <Sparkles className="w-6 h-6" />
           </div>
           <div className="text-sm font-extrabold text-slate-800">
-            {statusFilter === "OPEN" && !hasActiveFilters
-              ? "Hiện chưa có order nào đang chờ xử lý!"
-              : "Không tìm thấy order nào khớp bộ lọc hiện tại."}
+            {hasActiveFilters
+              ? "Không tìm thấy task nào khớp bộ lọc hiện tại."
+              : activeTab === "ALL"
+                ? "Hiện chưa có task nào được giao cho bạn!"
+                : `Hiện chưa có task nào ở mục "${TAB_LABEL_MAP[activeTab]}".`}
           </div>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Khi các thành viên trong team đặt Brief Ảnh hoặc Brief Video cho bạn, đơn hàng sẽ xuất hiện ngay tại đây kèm đầy đủ kích thước, kịch bản và deadline.
+            {activeTab === "TODO"
+              ? "Các đơn Order Ảnh / Video mới gửi tới bạn sẽ nằm tại đây trước khi bạn bấm Bắt đầu làm."
+              : activeTab === "IN_PROGRESS"
+                ? "Bấm 'Bắt đầu làm' ở tab Chưa làm để đưa task vào danh sách Đang làm."
+                : activeTab === "WAITING"
+                  ? "Sau khi bạn nộp thành phẩm, đơn chờ Người Order check hoặc Leader duyệt sẽ hiển thị tại đây."
+                  : activeTab === "DONE"
+                    ? "Các đơn đã được Leader duyệt Final và hoàn tất sẽ lưu lại tại đây."
+                    : "Khi team đặt Brief Ảnh hoặc Brief Video cho bạn, đơn hàng sẽ xuất hiện ngay tại đây xếp theo hạn deadline."}
           </p>
-          {statusFilter === "OPEN" && summary.completedCount > 0 && (
+          {activeTab !== "ALL" && summary.total > 0 && (
             <button
               type="button"
-              onClick={() => setStatusFilter("COMPLETED")}
-              className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:border-amber-300 px-3.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
+              onClick={() => selectTab("ALL")}
+              className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 hover:border-blue-300 px-3.5 py-1.5 text-xs font-bold text-slate-700 cursor-pointer"
             >
-              Xem {summary.completedCount} đơn đã hoàn tất
+              Xem tất cả ({summary.total}) task theo hạn deadline
             </button>
           )}
         </div>
       ) : viewMode === "CARDS" ? (
-        <div className="space-y-3">
+        <div className="space-y-3" data-testid="media-cards-list">
           {filteredTasks.map((t) => {
             const overdue = isTaskOverdue(t);
             const dueYmd = t.dueAt ? getVnDateString(new Date(t.dueAt)) : null;
@@ -840,22 +987,26 @@ export function MyWorkMediaOrdersBoard({
               deliverableAssets[deliverableAssets.length - 1] ?? null;
             const commentCount = t._count?.comments ?? t.comments?.length ?? 0;
 
+            const bucket = getMediaTaskBucket(t.status);
             const leftAccent =
               t.status === "REVISION_NEEDED" || overdue
                 ? "border-l-rose-500"
-                : t.status === "REQUESTER_REVIEW"
-                  ? "border-l-cyan-500"
-                  : t.status === "WAITING_APPROVAL"
-                    ? "border-l-violet-500"
-                    : t.status === "APPROVED_FINAL" ||
-                        t.status === "DONE" ||
-                        t.status === "PUBLISHED"
-                      ? "border-l-emerald-500"
-                      : "border-l-sky-500";
+                : bucket === "TODO"
+                  ? "border-l-amber-400"
+                  : t.status === "REQUESTER_REVIEW"
+                    ? "border-l-cyan-500"
+                    : t.status === "WAITING_APPROVAL"
+                      ? "border-l-violet-500"
+                      : bucket === "DONE"
+                        ? "border-l-emerald-500"
+                        : "border-l-sky-500";
 
             return (
               <div
                 key={t.id}
+                data-testid={`media-task-card-${t.code}`}
+                data-task-code={t.code}
+                data-task-status={t.status}
                 className={`rounded-2xl border border-slate-200/90 border-l-4 ${leftAccent} bg-white hover:border-amber-300/90 hover:shadow-sm transition p-4 space-y-3`}
               >
                 {/* Hàng trên: Người order + Dự án + Mã đơn + Trạng thái */}
@@ -906,7 +1057,11 @@ export function MyWorkMediaOrdersBoard({
                         ⚡ Gấp
                       </span>
                     )}
-                    <TaskStatusBadge status={t.status} />
+                    <TaskStatusBadge
+                      status={t.status}
+                      isTrackingOnly={Boolean(t.isTrackingOnly)}
+                      mediaMode
+                    />
                   </div>
                 </div>
 
@@ -921,7 +1076,6 @@ export function MyWorkMediaOrdersBoard({
                   </button>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {/* Số lượng sản phẩm */}
                     <span
                       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-extrabold ${
                         t.taskType === "MEDIA_VIDEO"
@@ -937,7 +1091,6 @@ export function MyWorkMediaOrdersBoard({
                       {getOrderUnitLabel(t)}
                     </span>
 
-                    {/* Phân loại Video (Loại 1 / Loại 2) */}
                     {primaryVideoKind && (
                       <span
                         className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-bold ${VIDEO_ORDER_KIND_META[primaryVideoKind].badgeClass}`}
@@ -959,7 +1112,6 @@ export function MyWorkMediaOrdersBoard({
                       </span>
                     )}
 
-                    {/* Kích thước ảnh trong Brief */}
                     {t.taskType === "MEDIA_IMAGE" &&
                       briefItems.slice(0, 4).map((item, idx) => (
                         <span
@@ -975,14 +1127,12 @@ export function MyWorkMediaOrdersBoard({
                       </span>
                     )}
 
-                    {/* Tỷ lệ video nếu có */}
                     {t.taskType === "MEDIA_VIDEO" && briefItems[0]?.ratio && (
                       <span className="rounded-lg bg-slate-100 border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
                         {getShortRatioBadge(briefItems[0].ratio)}
                       </span>
                     )}
 
-                    {/* Ảnh Demo / Mẫu người order gửi */}
                     {orderRefImages.length > 0 && (
                       <button
                         type="button"
@@ -995,7 +1145,6 @@ export function MyWorkMediaOrdersBoard({
                       </button>
                     )}
 
-                    {/* Link Brief nhanh */}
                     {briefLinkAsset && (
                       <a
                         href={briefLinkAsset.url}
@@ -1008,7 +1157,6 @@ export function MyWorkMediaOrdersBoard({
                       </a>
                     )}
 
-                    {/* Thành phẩm đã nộp */}
                     {latestDeliverable &&
                       (extractAssetPreviewImageUrl(latestDeliverable.url) ? (
                         <button
@@ -1032,7 +1180,6 @@ export function MyWorkMediaOrdersBoard({
                       ))}
                   </div>
 
-                  {/* Dòng tóm tắt kịch bản hoặc mô tả ngắn */}
                   {firstBriefPreviewTitle &&
                   firstBriefPreviewTitle.toLowerCase() !==
                     t.title.toLowerCase() ? (
@@ -1060,7 +1207,9 @@ export function MyWorkMediaOrdersBoard({
                           ? "bg-rose-50 border-rose-200 text-rose-700"
                           : isDueToday
                             ? "bg-amber-50 border-amber-300 text-amber-900"
-                            : "bg-slate-50 border-slate-200 text-slate-700"
+                            : t.dueAt
+                              ? "bg-slate-50 border-slate-200 text-slate-700"
+                              : "bg-slate-50/70 border-slate-200/70 text-slate-400"
                       }`}
                     >
                       {overdue ? (
@@ -1069,12 +1218,15 @@ export function MyWorkMediaOrdersBoard({
                         <Clock className="w-3.5 h-3.5 text-slate-500" />
                       )}
                       <span>
-                        Deadline: {formatVnDateTime(t.dueAt)}
-                        {overdue
-                          ? " • Quá hạn"
-                          : isDueToday
-                            ? " • Hôm nay"
-                            : ""}
+                        {t.dueAt
+                          ? `Deadline: ${formatVnDateTime(t.dueAt)}${
+                              overdue
+                                ? " • Quá hạn"
+                                : isDueToday
+                                  ? " • Hôm nay"
+                                  : ""
+                            }`
+                          : "Deadline: Chưa đặt hạn"}
                       </span>
                     </span>
 
@@ -1113,7 +1265,7 @@ export function MyWorkMediaOrdersBoard({
                       )}
                     </button>
 
-                    {renderOrderActionButton(t)}
+                    {renderOrderActionButtons(t)}
                   </div>
                 </div>
               </div>
@@ -1122,16 +1274,19 @@ export function MyWorkMediaOrdersBoard({
         </div>
       ) : (
         /* Chế độ Dạng bảng gọn gàng */
-        <div className="overflow-x-auto rounded-2xl border border-slate-200">
-          <table className="w-full text-left border-collapse min-w-[780px]">
+        <div
+          className="overflow-x-auto rounded-2xl border border-slate-200"
+          data-testid="media-table-view"
+        >
+          <table className="w-full text-left border-collapse min-w-[820px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase tracking-wide text-slate-600">
                 <th className="py-2.5 px-3 w-10 text-center">#</th>
-                <th className="py-2.5 px-3">Người order</th>
-                <th className="py-2.5 px-3">Đơn hàng &amp; Dự án</th>
-                <th className="py-2.5 px-3 text-center">Số lượng</th>
                 <th className="py-2.5 px-3">Deadline</th>
-                <th className="py-2.5 px-3">Tình trạng</th>
+                <th className="py-2.5 px-3">Đơn hàng &amp; Dự án</th>
+                <th className="py-2.5 px-3">Người order</th>
+                <th className="py-2.5 px-3 text-center">Số lượng</th>
+                <th className="py-2.5 px-3">Trạng thái</th>
                 <th className="py-2.5 px-3 text-right">Thao tác</th>
               </tr>
             </thead>
@@ -1152,28 +1307,38 @@ export function MyWorkMediaOrdersBoard({
                 return (
                   <tr
                     key={t.id}
+                    data-testid={`media-task-row-${t.code}`}
+                    data-task-code={t.code}
+                    data-task-status={t.status}
                     className="hover:bg-amber-50/40 transition align-middle"
                   >
                     <td className="py-3 px-3 text-center font-bold text-slate-400">
                       {idx + 1}
                     </td>
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <PirateAvatar
-                          name={t.requester.name}
-                          color={t.requester.avatarColor}
-                          pirateCharacter={t.requester.pirateCharacter}
-                          size="sm"
-                        />
-                        <div>
-                          <div className="font-extrabold text-slate-900">
-                            {t.requester.name}
-                          </div>
-                          <div className="text-[11px] text-slate-400">
-                            {formatVnDate(t.createdAt)}
-                          </div>
-                        </div>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <div
+                        className={`font-bold ${
+                          overdue
+                            ? "text-rose-700"
+                            : isDueToday
+                              ? "text-amber-800"
+                              : t.dueAt
+                                ? "text-slate-800"
+                                : "text-slate-400"
+                        }`}
+                      >
+                        {t.dueAt ? formatVnDateTime(t.dueAt) : "Chưa đặt hạn"}
                       </div>
+                      {overdue && (
+                        <div className="text-[10px] font-extrabold text-rose-600">
+                          Quá hạn
+                        </div>
+                      )}
+                      {!overdue && isDueToday && (
+                        <div className="text-[10px] font-bold text-amber-700">
+                          Hôm nay
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 max-w-[300px]">
                       <button
@@ -1204,36 +1369,35 @@ export function MyWorkMediaOrdersBoard({
                         )}
                       </div>
                     </td>
+                    <td className="py-3 px-3">
+                      <div className="flex items-center gap-2">
+                        <PirateAvatar
+                          name={t.requester.name}
+                          color={t.requester.avatarColor}
+                          pirateCharacter={t.requester.pirateCharacter}
+                          size="sm"
+                        />
+                        <div>
+                          <div className="font-extrabold text-slate-900">
+                            {t.requester.name}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {formatVnDate(t.createdAt)}
+                          </div>
+                        </div>
+                      </div>
+                    </td>
                     <td className="py-3 px-3 text-center whitespace-nowrap">
                       <span className="rounded-lg bg-amber-50 border border-amber-200 px-2 py-0.5 font-extrabold text-amber-900">
                         {getOrderUnitLabel(t)}
                       </span>
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
-                      <div
-                        className={`font-bold ${
-                          overdue
-                            ? "text-rose-700"
-                            : isDueToday
-                              ? "text-amber-800"
-                              : "text-slate-700"
-                        }`}
-                      >
-                        {formatVnDateTime(t.dueAt)}
-                      </div>
-                      {overdue && (
-                        <div className="text-[10px] font-extrabold text-rose-600">
-                          Quá hạn
-                        </div>
-                      )}
-                      {!overdue && isDueToday && (
-                        <div className="text-[10px] font-bold text-amber-700">
-                          Hôm nay
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <TaskStatusBadge status={t.status} />
+                      <TaskStatusBadge
+                        status={t.status}
+                        isTrackingOnly={Boolean(t.isTrackingOnly)}
+                        mediaMode
+                      />
                     </td>
                     <td className="py-3 px-3">
                       <div className="flex items-center justify-end gap-1.5">
@@ -1253,7 +1417,7 @@ export function MyWorkMediaOrdersBoard({
                           <MessageSquare className="w-3 h-3" />
                           {commentCount > 0 ? commentCount : ""}
                         </button>
-                        {renderOrderActionButton(t, true)}
+                        {renderOrderActionButtons(t, true)}
                       </div>
                     </td>
                   </tr>

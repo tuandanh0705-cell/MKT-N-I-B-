@@ -58,6 +58,7 @@ import {
   isStickerMessage,
 } from "@/lib/chat-stickers";
 import { useImeComposerGuard } from "@/lib/ime";
+import { MENTION_ALL_TOKEN, matchesMentionAllQuery } from "@/lib/mentions";
 import type {
   ChatMessageItem,
   ChatMessageReactionSummary,
@@ -376,14 +377,28 @@ export function ChatWorkspace({
     );
   }, [activeRoom, teammates, currentUser.id]);
 
-  const filteredMentions = useMemo(() => {
+  const activeMentionQuery = useMemo(() => {
     const match = draft.match(/(?:^|\s)@([^\s@]{0,20})$/);
-    if (!match) return [];
-    const q = match[1].toLowerCase();
+    return match ? match[1] : null;
+  }, [draft]);
+
+  const canMentionAll = Boolean(
+    activeRoom?.type === "GROUP" || mentionCandidates.length > 1
+  );
+
+  const showMentionAllOption = Boolean(
+    activeMentionQuery !== null &&
+      canMentionAll &&
+      matchesMentionAllQuery(activeMentionQuery)
+  );
+
+  const filteredMentions = useMemo(() => {
+    if (activeMentionQuery === null) return [];
+    const q = activeMentionQuery.toLowerCase();
     return mentionCandidates
       .filter((u) => u.name.toLowerCase().includes(q))
       .slice(0, 6);
-  }, [draft, mentionCandidates]);
+  }, [activeMentionQuery, mentionCandidates]);
 
   const mentionNames = useMemo(
     () => [currentUser.name, ...teammates.map((t) => t.name)],
@@ -2501,11 +2516,27 @@ export function ChatWorkspace({
                   </div>
                 )}
 
-                {filteredMentions.length > 0 && (
-                  <div className="mb-2 rounded-xl border border-violet-200 bg-white shadow-md p-1.5 flex flex-wrap gap-1.5 text-xs">
+                {(showMentionAllOption || filteredMentions.length > 0) && (
+                  <div
+                    data-testid="chat-mention-picker"
+                    className="mb-2 rounded-xl border border-violet-200 bg-white shadow-md p-1.5 flex flex-wrap gap-1.5 text-xs"
+                  >
                     <span className="text-[10px] font-bold text-slate-400 self-center px-1.5">
                       Nhắc tên (@):
                     </span>
+                    {showMentionAllOption && (
+                      <button
+                        type="button"
+                        data-testid="chat-mention-all-btn"
+                        onClick={() => handleInsertMention(MENTION_ALL_TOKEN)}
+                        className="rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 px-2.5 py-1 text-xs font-extrabold cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <span>@all</span>
+                        <span className="text-[10px] font-semibold text-amber-800">
+                          Tất cả mọi người ({mentionCandidates.length})
+                        </span>
+                      </button>
+                    )}
                     {filteredMentions.map((u) => (
                       <button
                         key={u.id}

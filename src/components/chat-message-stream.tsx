@@ -56,6 +56,7 @@ import {
   formatVnChatDateTime,
   getVnDateString,
 } from "@/lib/dates";
+import { isMentionAllToken } from "@/lib/mentions";
 import type {
   ChatMessageItem,
   ChatParticipantUser,
@@ -206,14 +207,16 @@ function renderMessageTextWithLinks(
   isMine: boolean,
   mentionNames: string[]
 ) {
-  const sortedNames = [...mentionNames].sort((a, b) => b.length - a.length);
-  const mentionPattern =
-    sortedNames.length > 0
-      ? `@(?:${sortedNames.map(escapeRegExp).join("|")})`
-      : "";
-  const combinedRegex = mentionPattern
-    ? new RegExp(`(https?:\\/\\/[^\\s]+|${mentionPattern})`, "gi")
-    : /(https?:\/\/[^\s]+)/gi;
+  const sortedNames = [...mentionNames]
+    .filter((n) => n.trim().toLowerCase() !== "all")
+    .sort((a, b) => b.length - a.length);
+  const allTokenPattern = "all(?=$|[\\s)\\]}\"',!?;:\\-])";
+  const namePatterns = sortedNames.map(escapeRegExp);
+  const mentionPattern = `@(?:${[allTokenPattern, ...namePatterns].join("|")})`;
+  const combinedRegex = new RegExp(
+    `(https?:\\/\\/[^\\s]+|${mentionPattern})`,
+    "gi"
+  );
 
   const parts = text.split(combinedRegex);
   return parts.map((part, idx) => {
@@ -235,6 +238,26 @@ function renderMessageTextWithLinks(
       );
     }
     if (part.startsWith("@") && part.length > 1) {
+      const prevPart = idx > 0 ? parts[idx - 1] : "";
+      if (isMentionAllToken(part)) {
+        // Tránh highlight nhầm bên trong email như abc@all.com
+        if (prevPart && /[\w.]$/.test(prevPart)) {
+          return <span key={idx}>{part}</span>;
+        }
+        return (
+          <span
+            key={idx}
+            data-testid="chat-mention-all-badge"
+            className={`inline-block rounded-md px-1.5 py-0.5 font-black ${
+              isMine
+                ? "bg-amber-400/35 text-amber-100 ring-1 ring-amber-300/60"
+                : "bg-amber-100 text-amber-950 border border-amber-300"
+            }`}
+          >
+            {part}
+          </span>
+        );
+      }
       return (
         <span
           key={idx}

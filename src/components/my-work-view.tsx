@@ -943,6 +943,9 @@ export function MyWorkView({
           todayDate={todayDate}
           togglingTaskId={togglingTaskId}
           onOpenTask={openTaskDrawer}
+          onChangeStatus={(task, nextStatus) =>
+            void handleChangeTrackingStatus(task, nextStatus)
+          }
           onSubmitForReview={(task) => void handleSubmitForReview(task)}
           onToggleDone={(task) => void handleToggleTaskDone(task)}
         />

@@ -2,6 +2,7 @@ import { after, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { buildTaskAppUrl } from "@/lib/constants";
+import { hasMentionAll } from "@/lib/mentions";
 import { canAccessTask } from "@/lib/permissions";
 import { createNotification } from "@/lib/notifications";
 import { getRound1ReviewerIds } from "@/lib/workflow";
@@ -221,11 +222,15 @@ export async function POST(
           }
         }
 
-        // Hỗ trợ @tag thành viên trực tiếp trong feedback
+        // Hỗ trợ @tag thành viên hoặc @all toàn team trực tiếp trong feedback
+        const taggedAll = hasMentionAll(finalContent);
         if (finalContent.includes("@")) {
           const lower = finalContent.toLowerCase();
           for (const u of activeUsers) {
-            if (u.id !== user.id && lower.includes(`@${u.name.toLowerCase()}`)) {
+            if (
+              u.id !== user.id &&
+              (taggedAll || lower.includes(`@${u.name.toLowerCase()}`))
+            ) {
               targets.add(u.id);
             }
           }
@@ -264,7 +269,9 @@ export async function POST(
             return createNotification({
               userId: tid,
               type: "CHAT_MESSAGE",
-              title: `💬 Feedback mới trên ${task.code}`,
+              title: taggedAll
+                ? `📢 ${user.name} đã @all trên ${task.code}`
+                : `💬 Feedback mới trên ${task.code}`,
               message: `${user.name}: ${preview}`,
               linkUrl,
               actionLabel: "Mở task & phản hồi",

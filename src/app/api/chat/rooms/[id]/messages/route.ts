@@ -23,6 +23,7 @@ import {
   MAX_CHAT_VIDEOS_PER_MESSAGE,
   summarizeAttachmentsLabel,
 } from "@/lib/chat-media";
+import { hasMentionAll } from "@/lib/mentions";
 
 export async function GET(
   request: Request,
@@ -553,21 +554,28 @@ export async function POST(
         } else {
           const notifiedUserIds = new Set<string>();
           if (content.includes("@")) {
+            const taggedAll = hasMentionAll(content);
             const lower = content.toLowerCase();
-            const mentioned = room.participants.filter(
-              (p) =>
-                p.userId !== user.id &&
-                lower.includes(`@${p.user.name.toLowerCase()}`)
-            );
+            const mentioned = taggedAll
+              ? room.participants.filter((p) => p.userId !== user.id)
+              : room.participants.filter(
+                  (p) =>
+                    p.userId !== user.id &&
+                    lower.includes(`@${p.user.name.toLowerCase()}`)
+                );
             for (const target of mentioned) notifiedUserIds.add(target.userId);
             await Promise.all(
               mentioned.map((target) =>
                 createNotification({
                   userId: target.userId,
                   type: "CHAT_MESSAGE",
-                  title: wantAnonymous
-                    ? `🕵️ ${resolvedAlias} đã nhắc đến bạn trong ${room.name || "nhóm chat"}`
-                    : `📢 ${user.name} đã @tag bạn trong ${room.name || "nhóm chat"}`,
+                  title: taggedAll
+                    ? wantAnonymous
+                      ? `📢 ${resolvedAlias} đã @all mọi người trong ${room.name || "nhóm chat"}`
+                      : `📢 ${user.name} đã @all mọi người trong ${room.name || "nhóm chat"}`
+                    : wantAnonymous
+                      ? `🕵️ ${resolvedAlias} đã nhắc đến bạn trong ${room.name || "nhóm chat"}`
+                      : `📢 ${user.name} đã @tag bạn trong ${room.name || "nhóm chat"}`,
                   message: previewText,
                   linkUrl: `/chat?room=${id}`,
                 })

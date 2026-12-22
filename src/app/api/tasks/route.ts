@@ -332,7 +332,9 @@ export async function POST(request: Request) {
           ? "DRAFT"
           : isOutsideDepartment && parsedAssigneeIds.length === 0
             ? "BRIEF_REVIEW"
-            : "IN_PROGRESS";
+            : isMediaDeliverable
+              ? "DRAFT"
+              : "IN_PROGRESS";
 
     const priority: TaskPriority =
       body.priority && VALID_TASK_PRIORITIES.has(String(body.priority) as TaskPriority)

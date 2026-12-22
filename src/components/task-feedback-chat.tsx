@@ -38,6 +38,11 @@ import {
   getVnDateString,
 } from "@/lib/dates";
 import { useImeComposerGuard } from "@/lib/ime";
+import {
+  MENTION_ALL_TOKEN,
+  isMentionAllToken,
+  matchesMentionAllQuery,
+} from "@/lib/mentions";
 import type { ChatStickerItem, SimpleUser, TaskCommentItem } from "@/types/crm";
 import type { UserRole } from "@/generated/prisma/client";
 
@@ -81,16 +86,19 @@ function renderTextWithLinksAndMentions(
   isMine: boolean,
   mentionNames: string[]
 ) {
-  const sortedNames = [...mentionNames].sort((a, b) => b.length - a.length);
-  const mentionPattern =
-    sortedNames.length > 0
-      ? `@(?:${sortedNames.map(escapeRegExp).join("|")})`
-      : "";
-  const combinedRegex = mentionPattern
-    ? new RegExp(`(https?:\\/\\/[^\\s]+|${mentionPattern})`, "gi")
-    : /(https?:\/\/[^\s]+)/gi;
+  const sortedNames = [...mentionNames]
+    .filter((n) => n.trim().toLowerCase() !== "all")
+    .sort((a, b) => b.length - a.length);
+  const allTokenPattern = "all(?=$|[\\s)\\]}\"',!?;:\\-])";
+  const namePatterns = sortedNames.map(escapeRegExp);
+  const mentionPattern = `@(?:${[allTokenPattern, ...namePatterns].join("|")})`;
+  const combinedRegex = new RegExp(
+    `(https?:\\/\\/[^\\s]+|${mentionPattern})`,
+    "gi"
+  );
 
-  return text.split(combinedRegex).map((part, idx) => {
+  const parts = text.split(combinedRegex);
+  return parts.map((part, idx) => {
     if (/^https?:\/\//i.test(part)) {
       return (
         <a
@@ -109,6 +117,24 @@ function renderTextWithLinksAndMentions(
       );
     }
     if (part.startsWith("@") && part.length > 1) {
+      const prevPart = idx > 0 ? parts[idx - 1] : "";
+      if (isMentionAllToken(part)) {
+        if (prevPart && /[\w.]$/.test(prevPart)) {
+          return <span key={idx}>{part}</span>;
+        }
+        return (
+          <span
+            key={idx}
+            className={`inline-block rounded-md px-1.5 py-0.5 font-black ${
+              isMine
+                ? "bg-amber-400/35 text-amber-100 ring-1 ring-amber-300/60"
+                : "bg-amber-100 text-amber-950 border border-amber-300"
+            }`}
+          >
+            {part}
+          </span>
+        );
+      }
       return (
         <span
           key={idx}
@@ -393,14 +419,24 @@ export function TaskFeedbackChat({
     [users, viewerName]
   );
 
-  const filteredMentions = useMemo(() => {
+  const activeMentionQuery = useMemo(() => {
     const match = draft.match(/(?:^|\s)@([^\s@]{0,20})$/);
-    if (!match) return [];
-    const q = match[1].toLowerCase();
+    return match ? match[1] : null;
+  }, [draft]);
+
+  const showMentionAllOption = Boolean(
+    activeMentionQuery !== null &&
+      mentionCandidates.length > 1 &&
+      matchesMentionAllQuery(activeMentionQuery)
+  );
+
+  const filteredMentions = useMemo(() => {
+    if (activeMentionQuery === null) return [];
+    const q = activeMentionQuery.toLowerCase();
     return mentionCandidates
       .filter((u) => u.name.toLowerCase().includes(q))
       .slice(0, 5);
-  }, [draft, mentionCandidates]);
+  }, [activeMentionQuery, mentionCandidates]);
 
   function handleInsertMention(name: string) {
     setDraft((prev) =>
@@ -821,11 +857,23 @@ export function TaskFeedbackChat({
           onSelectEmoji={handleInsertEmoji}
           onSelectSticker={handleSendSticker}
         />
-        {filteredMentions.length > 0 && (
+        {(showMentionAllOption || filteredMentions.length > 0) && (
           <div className="flex flex-wrap items-center gap-1 bg-violet-50/70 border border-violet-200 rounded-xl px-2 py-1.5">
             <span className="text-[10px] font-bold text-violet-700 px-1">
               Tag (@):
             </span>
+            {showMentionAllOption && (
+              <button
+                type="button"
+                onClick={() => handleInsertMention(MENTION_ALL_TOKEN)}
+                className="rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 px-2 py-0.5 text-[11px] font-extrabold cursor-pointer inline-flex items-center gap-1"
+              >
+                <span>@all</span>
+                <span className="text-[10px] font-semibold text-amber-800">
+                  Mọi người ({mentionCandidates.length})
+                </span>
+              </button>
+            )}
             {filteredMentions.map((u) => (
               <button
                 key={u.id}

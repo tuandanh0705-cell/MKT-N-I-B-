@@ -73,8 +73,16 @@ export async function runScheduledReminder(
       where: {
         deletedAt: null,
         archivedAt: null,
-        status: { notIn: ["DRAFT", "PUBLISHED", "DONE"] },
+        status: { notIn: ["PUBLISHED", "DONE"] },
         AND: [
+          {
+            OR: [
+              { status: { notIn: ["DRAFT"] } },
+              { isMediaOrder: true },
+              { taskType: { in: ["MEDIA_IMAGE", "MEDIA_VIDEO"] } },
+              { isTrackingOnly: true },
+            ],
+          },
           { OR: [{ assigneeId: { not: null } }, { assignees: { some: {} } }] },
           {
             OR: [

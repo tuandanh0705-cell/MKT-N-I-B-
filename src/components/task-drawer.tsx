@@ -19,6 +19,7 @@ import {
   Pencil,
   PenLine,
   Pin,
+  Play,
   RotateCcw,
   Send,
   ShieldAlert,
@@ -636,6 +637,7 @@ function TaskDrawerInner({
               <TaskStatusBadge
                 status={task.status}
                 isTrackingOnly={isTrackingOnlyTask}
+                mediaMode={isMediaProduction}
               />
               {isTrackingOnlyTask && (
                 <span
@@ -974,6 +976,24 @@ function TaskDrawerInner({
                   </div>
 
                   <div className="flex flex-wrap gap-2">
+                    {task.status === "DRAFT" && (
+                      <button
+                        type="button"
+                        data-testid="drawer-start-work-btn"
+                        disabled={saving}
+                        onClick={() =>
+                          runPatch(
+                            { status: "IN_PROGRESS" },
+                            "Đã chuyển sang Đang làm!"
+                          )
+                        }
+                        className="rounded-xl bg-sky-500 hover:bg-sky-400 text-white px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Bắt đầu làm
+                      </button>
+                    )}
+
                     {currentUserRole === "LEADER" &&
                       task.status === "BRIEF_REVIEW" && (
                         <button

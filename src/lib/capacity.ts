@@ -56,8 +56,14 @@ export async function getAnonymizedTeamCapacity(
       where: {
         deletedAt: null,
         dailyKpiKey: null,
-        status: { notIn: ["DRAFT"] },
         AND: [
+          {
+            OR: [
+              { status: { notIn: ["DRAFT"] } },
+              { isMediaOrder: true },
+              { taskType: { in: ["MEDIA_IMAGE", "MEDIA_VIDEO"] } },
+            ],
+          },
           { OR: [{ assigneeId: { not: null } }, { assignees: { some: {} } }] },
           {
             OR: [
