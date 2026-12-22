@@ -21,6 +21,7 @@ import {
   formatVnDateTime,
   getVnDateString,
   getVnWeekBounds,
+  getVnWeekBoundsFromStart,
   shiftVnWeekStart,
 } from "@/lib/dates";
 import { PirateAvatar } from "@/components/pirate-art";
@@ -32,6 +33,7 @@ import {
 } from "@/components/schedule-meetings-section";
 import { ScheduleLeavesSection } from "@/components/schedule-leaves-section";
 import type { ScheduleLeaveLinks } from "@/lib/schedule-links";
+import type { WorkScheduleEntry } from "@/lib/work-schedule";
 import type {
   BirthdayMemberInfo,
   LeaveRequestItem,
@@ -45,6 +47,8 @@ export function ScheduleHubView({
   initialLeaves,
   initialMeetings,
   initialLeaveLinks,
+  initialWorkWeekStart,
+  initialWorkSchedules,
   teamMembers,
   todayBirthdays,
   upcomingBirthdays,
@@ -55,6 +59,8 @@ export function ScheduleHubView({
   initialLeaves: LeaveRequestItem[];
   initialMeetings: TeamMeetingItem[];
   initialLeaveLinks: ScheduleLeaveLinks;
+  initialWorkWeekStart: string;
+  initialWorkSchedules: WorkScheduleEntry[];
   teamMembers: ScheduleTeamMemberMinimal[];
   todayBirthdays: BirthdayMemberInfo[];
   upcomingBirthdays: BirthdayMemberInfo[];
@@ -110,6 +116,21 @@ export function ScheduleHubView({
       };
     });
   }, [weekStart, todayStr, meetings, leaves, teamMembers]);
+
+  const currentWeekBounds = useMemo(
+    () => getVnWeekBoundsFromStart(initialWorkWeekStart || todayStr),
+    [initialWorkWeekStart, todayStr]
+  );
+
+  const currentWeekLeavesCount = useMemo(
+    () =>
+      leaves.filter(
+        (l) =>
+          l.startDate <= currentWeekBounds.weekEndStr &&
+          l.endDate >= currentWeekBounds.weekStartStr
+      ).length,
+    [leaves, currentWeekBounds]
+  );
 
   const activeTodayLeaves = leaves.filter(
     (l) =>
@@ -168,7 +189,7 @@ export function ScheduleHubView({
               }`}
             >
               <CalendarOff className="w-4 h-4" />
-              Lịch Nghỉ / WFH ({leaves.length})
+              Lịch Nghỉ / WFH ({currentWeekLeavesCount})
             </button>
             <button
               type="button"
@@ -330,10 +351,13 @@ export function ScheduleHubView({
         <ScheduleLeavesSection
           currentUser={currentUser}
           todayStr={todayStr}
+          currentWeekStart={currentWeekBounds.weekStartStr}
+          currentWeekEnd={currentWeekBounds.weekEndStr}
           leaves={leaves}
           onLeavesChange={setLeaves}
           leaveLinks={leaveLinks}
           onLeaveLinksChange={setLeaveLinks}
+          initialWorkSchedules={initialWorkSchedules}
         />
       )}
 

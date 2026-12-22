@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   BookmarkPlus,
   CalendarCheck2,
@@ -17,14 +17,24 @@ import {
 } from "lucide-react";
 import type { AuthUser } from "@/lib/auth";
 import { LEAVE_STATUS_META, LEAVE_TYPE_META } from "@/lib/constants";
+import { formatVnFullDate, shiftVnWeekStart } from "@/lib/dates";
 import { isImeComposingKeyEvent } from "@/lib/ime";
 import type {
   ScheduleCustomLinkItem,
   ScheduleLeaveLinks,
   ScheduleLinkAccent,
 } from "@/lib/schedule-links";
+import {
+  DEFAULT_WEEKLY_SHIFTS,
+  type WeeklyShiftsMap,
+  type WorkScheduleEntry,
+} from "@/lib/work-schedule";
 import { PirateAvatar } from "@/components/pirate-art";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
+import {
+  ScheduleWorkRegisterForm,
+  ScheduleWorkTeamBoard,
+} from "@/components/schedule-work-register-card";
 import { useToast } from "@/components/toast-provider";
 import type { LeaveRequestItem } from "@/types/crm";
 import type { LeaveType } from "@/generated/prisma/client";
@@ -435,17 +445,23 @@ function LeaveQuickLinkCard({
 export function ScheduleLeavesSection({
   currentUser,
   todayStr,
+  currentWeekStart,
+  currentWeekEnd,
   leaves,
   onLeavesChange,
   leaveLinks,
   onLeaveLinksChange,
+  initialWorkSchedules,
 }: {
   currentUser: AuthUser;
   todayStr: string;
+  currentWeekStart: string;
+  currentWeekEnd: string;
   leaves: LeaveRequestItem[];
   onLeavesChange: React.Dispatch<React.SetStateAction<LeaveRequestItem[]>>;
   leaveLinks: ScheduleLeaveLinks;
   onLeaveLinksChange: React.Dispatch<React.SetStateAction<ScheduleLeaveLinks>>;
+  initialWorkSchedules: WorkScheduleEntry[];
 }) {
   const { showToast } = useToast();
   const [leaveType, setLeaveType] = useState<LeaveType>("FULL_DAY");
@@ -466,6 +482,149 @@ export function ScheduleLeavesSection({
   const [deleteCustomLinkTarget, setDeleteCustomLinkTarget] =
     useState<ScheduleCustomLinkItem | null>(null);
   const [deletingCustomLink, setDeletingCustomLink] = useState(false);
+
+  const nextWeekStart = useMemo(
+    () => shiftVnWeekStart(currentWeekStart, 1),
+    [currentWeekStart]
+  );
+  const [selectedWorkWeek, setSelectedWorkWeek] = useState(currentWeekStart);
+  const [workSchedulesByWeek, setWorkSchedulesByWeek] = useState<
+    Record<string, WorkScheduleEntry[]>
+  >(() => ({ [currentWeekStart]: initialWorkSchedules }));
+  const [loadingWorkWeek, setLoadingWorkWeek] = useState(false);
+
+  const initialMySchedule = initialWorkSchedules.find(
+    (s) => s.userId === currentUser.id
+  );
+  const [workShifts, setWorkShifts] = useState<WeeklyShiftsMap>(() =>
+    initialMySchedule
+      ? { ...initialMySchedule.shifts }
+      : { ...DEFAULT_WEEKLY_SHIFTS }
+  );
+  const [workNote, setWorkNote] = useState(() => initialMySchedule?.note ?? "");
+  const [savingWorkSchedule, setSavingWorkSchedule] = useState(false);
+  const [deleteWorkTarget, setDeleteWorkTarget] =
+    useState<WorkScheduleEntry | null>(null);
+  const [deletingWorkSchedule, setDeletingWorkSchedule] = useState(false);
+
+  const activeWeekWorkSchedules = useMemo(
+    () => workSchedulesByWeek[selectedWorkWeek] ?? [],
+    [workSchedulesByWeek, selectedWorkWeek]
+  );
+  const myActiveWeekSchedule = useMemo(
+    () => activeWeekWorkSchedules.find((s) => s.userId === currentUser.id) ?? null,
+    [activeWeekWorkSchedules, currentUser.id]
+  );
+
+  // Chỉ hiển thị các đơn nghỉ giao với tuần hiện tại (T2 -> CN của tuần này)
+  const currentWeekLeaves = useMemo(
+    () =>
+      leaves.filter(
+        (l) => l.startDate <= currentWeekEnd && l.endDate >= currentWeekStart
+      ),
+    [leaves, currentWeekStart, currentWeekEnd]
+  );
+
+  const currentWeekLabel = useMemo(() => {
+    const startShort = `${currentWeekStart.slice(8, 10)}/${currentWeekStart.slice(5, 7)}`;
+    const endFull = formatVnFullDate(`${currentWeekEnd}T12:00:00+07:00`);
+    return `${startShort} → ${endFull}`;
+  }, [currentWeekStart, currentWeekEnd]);
+
+  async function handleSelectWorkWeek(targetWeekStart: string) {
+    setSelectedWorkWeek(targetWeekStart);
+    const cached = workSchedulesByWeek[targetWeekStart];
+    if (cached) {
+      const mine = cached.find((s) => s.userId === currentUser.id);
+      setWorkShifts(mine ? { ...mine.shifts } : { ...DEFAULT_WEEKLY_SHIFTS });
+      setWorkNote(mine?.note ?? "");
+      return;
+    }
+
+    setLoadingWorkWeek(true);
+    try {
+      const res = await fetch(
+        `/api/work-schedules?weekStart=${encodeURIComponent(targetWeekStart)}`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const list: WorkScheduleEntry[] = Array.isArray(data.schedules)
+          ? data.schedules
+          : [];
+        setWorkSchedulesByWeek((prev) => ({
+          ...prev,
+          [targetWeekStart]: list,
+        }));
+        const mine = list.find((s) => s.userId === currentUser.id);
+        setWorkShifts(mine ? { ...mine.shifts } : { ...DEFAULT_WEEKLY_SHIFTS });
+        setWorkNote(mine?.note ?? "");
+      }
+    } finally {
+      setLoadingWorkWeek(false);
+    }
+  }
+
+  async function handleSubmitWorkSchedule(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingWorkSchedule(true);
+    try {
+      const res = await fetch("/api/work-schedules", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          weekStart: selectedWorkWeek,
+          shifts: workShifts,
+          note: workNote,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không lưu được lịch làm việc.", "error");
+        return;
+      }
+      const saved: WorkScheduleEntry = data.schedule;
+      setWorkSchedulesByWeek((prev) => {
+        const existing = prev[selectedWorkWeek] ?? [];
+        const filtered = existing.filter((s) => s.userId !== saved.userId);
+        const next = [...filtered, saved].sort((a, b) =>
+          a.user.name.localeCompare(b.user.name, "vi")
+        );
+        return { ...prev, [selectedWorkWeek]: next };
+      });
+      showToast("Đã lưu đăng ký lịch làm việc tuần!");
+    } catch {
+      showToast("Lỗi kết nối khi lưu lịch làm việc.", "error");
+    } finally {
+      setSavingWorkSchedule(false);
+    }
+  }
+
+  async function confirmDeleteWorkSchedule() {
+    if (!deleteWorkTarget) return;
+    setDeletingWorkSchedule(true);
+    try {
+      const res = await fetch(
+        `/api/work-schedules?weekStart=${encodeURIComponent(deleteWorkTarget.weekStart)}&userId=${encodeURIComponent(deleteWorkTarget.userId)}`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setWorkSchedulesByWeek((prev) => ({
+          ...prev,
+          [deleteWorkTarget.weekStart]: (
+            prev[deleteWorkTarget.weekStart] ?? []
+          ).filter((s) => s.userId !== deleteWorkTarget.userId),
+        }));
+        if (deleteWorkTarget.userId === currentUser.id) {
+          setWorkShifts({ ...DEFAULT_WEEKLY_SHIFTS });
+          setWorkNote("");
+        }
+        setDeleteWorkTarget(null);
+        showToast("Đã xóa đăng ký lịch làm việc.");
+      }
+    } finally {
+      setDeletingWorkSchedule(false);
+    }
+  }
 
   async function handleSubmitLeave(e: React.FormEvent) {
     e.preventDefault();
@@ -843,10 +1002,12 @@ export function ScheduleLeavesSection({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Hàng 2 form song song: Đăng Ký Lịch Nghỉ (trái) + Đăng Ký Lịch Làm Việc (phải) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
         <form
+          data-testid="leave-register-form"
           onSubmit={handleSubmitLeave}
-          className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+          className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
         >
           <h2 className="text-sm font-bold text-slate-900">
             🏖️ Đăng Ký Lịch Nghỉ / WFH / Công Tác
@@ -905,7 +1066,7 @@ export function ScheduleLeavesSection({
               Lý do / Người bàn giao tạm thời
             </label>
             <textarea
-              rows={2}
+              rows={3}
               value={leaveReason}
               onChange={(e) => setLeaveReason(e.target.value)}
               placeholder="VD: Xin nghỉ buổi sáng thi trên trường, các bài ngày mai đã hẹn giờ đăng sẵn..."
@@ -922,97 +1083,140 @@ export function ScheduleLeavesSection({
           </button>
         </form>
 
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-          <h2 className="text-sm font-bold text-slate-900">
-            📅 Lịch Nghỉ Toàn Team ({leaves.length})
-          </h2>
-          <div className="space-y-2.5 max-h-[500px] overflow-y-auto">
-            {leaves.length === 0 ? (
-              <p className="text-xs text-slate-400 italic py-8 text-center">
-                Chưa có ai đăng ký lịch nghỉ.
-              </p>
-            ) : (
-              leaves.map((l) => {
-                const typeMeta =
-                  LEAVE_TYPE_META[l.leaveType] || LEAVE_TYPE_META.FULL_DAY;
-                const statusMeta =
-                  LEAVE_STATUS_META[l.status] || LEAVE_STATUS_META.PENDING;
-                return (
-                  <div
-                    key={l.id}
-                    className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <PirateAvatar
-                        name={l.user.name}
-                        color={l.user.avatarColor}
-                        scope={l.user.departmentScope}
-                        pirateCharacter={l.user.pirateCharacter}
-                        size="md"
-                      />
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <strong className="text-slate-900">
-                            {l.user.name}
-                          </strong>
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${typeMeta.badgeClass}`}
-                          >
-                            {typeMeta.label}
-                          </span>
-                          <span
-                            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${statusMeta.colorClass}`}
-                          >
-                            {statusMeta.label}
-                          </span>
-                        </div>
-                        <div className="font-semibold text-slate-700">
-                          📆 {l.startDate}
-                          {l.endDate !== l.startDate ? ` → ${l.endDate}` : ""}
-                        </div>
-                        {l.reason && <p className="text-slate-600">{l.reason}</p>}
-                      </div>
-                    </div>
+        <ScheduleWorkRegisterForm
+          currentWeekStart={currentWeekStart}
+          nextWeekStart={nextWeekStart}
+          selectedWeekStart={selectedWorkWeek}
+          onSelectWeekStart={(w) => void handleSelectWorkWeek(w)}
+          shifts={workShifts}
+          onShiftsChange={setWorkShifts}
+          note={workNote}
+          onNoteChange={setWorkNote}
+          hasExistingForMe={Boolean(myActiveWeekSchedule)}
+          saving={savingWorkSchedule}
+          loadingWeek={loadingWorkWeek}
+          onSubmit={handleSubmitWorkSchedule}
+        />
+      </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {currentUser.role === "LEADER" &&
-                        l.status === "PENDING" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => reviewLeave(l.id, "APPROVED")}
-                              className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Check className="w-3 h-3" /> Duyệt
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => reviewLeave(l.id, "REJECTED")}
-                              className="rounded-lg border border-rose-200 bg-white text-rose-600 px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" /> Từ chối
-                            </button>
-                          </>
-                        )}
-                      {(currentUser.role === "LEADER" ||
-                        l.userId === currentUser.id) && (
-                        <button
-                          type="button"
-                          onClick={() => setDeleteLeaveTarget(l)}
-                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                          title="Xóa lịch nghỉ"
+      {/* Lịch Nghỉ Toàn Team nằm ngay bên dưới — chỉ hiển thị trong tuần hiện tại */}
+      <div
+        data-testid="team-leaves-current-week"
+        className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm font-bold text-slate-900">
+              📅 Lịch Nghỉ Toàn Team ({currentWeekLeaves.length})
+            </h2>
+            <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-800 px-2.5 py-0.5 text-[11px] font-bold">
+              Tuần hiện tại • {currentWeekLabel}
+            </span>
+          </div>
+          <span className="text-[11px] text-slate-400">
+            Chỉ hiển thị các đơn nghỉ trong tuần hiện tại
+          </span>
+        </div>
+
+        {currentWeekLeaves.length === 0 ? (
+          <p className="text-xs text-slate-400 italic py-6 text-center">
+            Tuần này ({currentWeekLabel}) chưa có ai đăng ký lịch nghỉ / WFH.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {currentWeekLeaves.map((l) => {
+              const typeMeta =
+                LEAVE_TYPE_META[l.leaveType] || LEAVE_TYPE_META.FULL_DAY;
+              const statusMeta =
+                LEAVE_STATUS_META[l.status] || LEAVE_STATUS_META.PENDING;
+              return (
+                <div
+                  key={l.id}
+                  data-testid={`leave-item-${l.id}`}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <PirateAvatar
+                      name={l.user.name}
+                      color={l.user.avatarColor}
+                      scope={l.user.departmentScope}
+                      pirateCharacter={l.user.pirateCharacter}
+                      size="md"
+                    />
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <strong className="text-slate-900">
+                          {l.user.name}
+                        </strong>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${typeMeta.badgeClass}`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                          {typeMeta.label}
+                        </span>
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${statusMeta.colorClass}`}
+                        >
+                          {statusMeta.label}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-slate-700">
+                        📆 {formatVnFullDate(`${l.startDate}T12:00:00+07:00`)}
+                        {l.endDate !== l.startDate
+                          ? ` → ${formatVnFullDate(`${l.endDate}T12:00:00+07:00`)}`
+                          : ""}
+                      </div>
+                      {l.reason && <p className="text-slate-600">{l.reason}</p>}
                     </div>
                   </div>
-                );
-              })
-            )}
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {currentUser.role === "LEADER" &&
+                      l.status === "PENDING" && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => reviewLeave(l.id, "APPROVED")}
+                            className="rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Check className="w-3 h-3" /> Duyệt
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => reviewLeave(l.id, "REJECTED")}
+                            className="rounded-lg border border-rose-200 bg-white text-rose-600 px-2.5 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" /> Từ chối
+                          </button>
+                        </>
+                      )}
+                    {(currentUser.role === "LEADER" ||
+                      l.userId === currentUser.id) && (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteLeaveTarget(l)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="Xóa lịch nghỉ"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        </div>
+        )}
       </div>
+
+      {/* Bảng tổng hợp Lịch Làm Việc Toàn Team theo tuần */}
+      <ScheduleWorkTeamBoard
+        currentUser={currentUser}
+        selectedWeekStart={selectedWorkWeek}
+        currentWeekStart={currentWeekStart}
+        schedules={activeWeekWorkSchedules}
+        loading={loadingWorkWeek}
+        onDeleteEntry={(entry) => setDeleteWorkTarget(entry)}
+      />
 
       <ConfirmDeleteModal
         open={Boolean(deleteLeaveTarget)}
@@ -1040,6 +1244,20 @@ export function ScheduleLeavesSection({
         loading={deletingCustomLink}
         onConfirm={confirmDeleteCustomLink}
         onCancel={() => setDeleteCustomLinkTarget(null)}
+      />
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteWorkTarget)}
+        itemName={
+          deleteWorkTarget
+            ? `Lịch làm việc tuần ${deleteWorkTarget.weekStart} của ${deleteWorkTarget.user.name}`
+            : ""
+        }
+        toneMode={currentUser.preferredTone}
+        permanentWarning
+        loading={deletingWorkSchedule}
+        onConfirm={confirmDeleteWorkSchedule}
+        onCancel={() => setDeleteWorkTarget(null)}
       />
     </div>
   );

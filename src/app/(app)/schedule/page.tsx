@@ -6,8 +6,9 @@ import {
   computeBirthdayInfo,
   ensureDailyBirthdayCelebrations,
 } from "@/lib/birthdays";
-import { getVnDateString } from "@/lib/dates";
+import { getVnDateString, getVnWeekBounds } from "@/lib/dates";
 import { getScheduleLeaveLinks } from "@/lib/schedule-links";
+import { getWeeklyWorkSchedules } from "@/lib/work-schedule-server";
 import { ScheduleHubView } from "@/components/schedule-hub-view";
 
 export default async function SchedulePage() {
@@ -15,9 +16,16 @@ export default async function SchedulePage() {
   if (!user) redirect("/login");
 
   const todayStr = getVnDateString();
+  const currentWeekStart = getVnWeekBounds().weekStartStr;
 
-  const [leaves, meetings, teamMembers, projects, initialLeaveLinks] =
-    await Promise.all([
+  const [
+    leaves,
+    meetings,
+    teamMembers,
+    projects,
+    initialLeaveLinks,
+    initialWorkSchedules,
+  ] = await Promise.all([
     prisma.leaveRequest.findMany({
       orderBy: [{ startDate: "desc" }, { createdAt: "desc" }],
       take: 80,
@@ -84,6 +92,7 @@ export default async function SchedulePage() {
       select: { id: true, slug: true, name: true, color: true },
     }),
     getScheduleLeaveLinks(),
+    getWeeklyWorkSchedules(currentWeekStart),
     ensureDailyBirthdayCelebrations().catch(() => {}),
   ]);
 
@@ -99,6 +108,8 @@ export default async function SchedulePage() {
       initialLeaves={leaves}
       initialMeetings={meetings}
       initialLeaveLinks={initialLeaveLinks}
+      initialWorkWeekStart={currentWeekStart}
+      initialWorkSchedules={initialWorkSchedules}
       teamMembers={teamMembers}
       todayBirthdays={todayBirthdays}
       upcomingBirthdays={upcomingBirthdays}
