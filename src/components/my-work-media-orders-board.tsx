@@ -171,7 +171,7 @@ export function MyWorkMediaOrdersBoard({
 }: MyWorkMediaOrdersBoardProps) {
   const isVideoSpecialist = currentUserScope === "MEDIA_VIDEO";
 
-  const [activeTab, setActiveTab] = useState<MediaBoardTab>("ALL");
+  const [activeTab, setActiveTab] = useState<MediaBoardTab>("IN_PROGRESS");
   const [onlyRevisionInProgress, setOnlyRevisionInProgress] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [requesterFilter, setRequesterFilter] = useState("ALL");

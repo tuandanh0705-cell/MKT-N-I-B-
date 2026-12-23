@@ -845,3 +845,86 @@ export async function runGeminiOutputQcCheck(
     },
   };
 }
+
+/**
+ * Viết lại nhẹ phần mở bài & câu kết để chống trùng lặp nội dung khi rải bài vào nhiều Group Facebook/Zalo.
+ * Trả về null nếu chưa cấu hình Gemini API Key hoặc gọi API không thành công (caller sẽ fallback về template).
+ */
+export async function generateSeedingOpenerVariantWithGemini(input: {
+  text: string;
+  toneLabel: string;
+  toneHint: string;
+  groupName?: string;
+  groupRuleNote?: string | null;
+  variantIndex?: number;
+}): Promise<{ text: string; model: string } | null> {
+  const { apiKey, model } = await resolveRawGeminiConfig();
+  if (!apiKey) return null;
+
+  const cleanText = input.text.trim().slice(0, 4500);
+  if (!cleanText) return null;
+
+  const prompt = [
+    "Bạn là chuyên viên Community Marketing chuyên viết bài seeding tự nhiên trong các Facebook Group tại Việt Nam.",
+    `Hãy viết lại nhẹ PHẦN MỞ BÀI (2-3 câu đầu) và CÂU KẾT kích thích bình luận của bài viết dưới đây theo phong cách: "${input.toneLabel}" (${input.toneHint}).`,
+    input.groupName ? `Tên Group dự kiến đăng: "${input.groupName}".` : "",
+    input.groupRuleNote ? `Lưu ý luật group: "${input.groupRuleNote}".` : "",
+    "YÊU CẦU BẮT BUỘC:",
+    "- Giữ nguyên 100% thông tin cốt lõi, con số, ưu điểm và thân bài gốc; chỉ đổi cách mở đầu, câu chuyển và câu kết cho tự nhiên như người thật chia sẻ trong Group để tránh Facebook đánh dấu trùng lặp spam.",
+    "- Không dùng giọng quảng cáo lộ liễu, không chèn thêm link lạ.",
+    `- Tạo biến thể mới mẻ (lần tạo #${(input.variantIndex ?? 0) + 1}).`,
+    "- CHỈ trả về duy nhất nội dung bài viết hoàn chỉnh bằng tiếng Việt, không kèm giải thích hay tiêu đề thừa.",
+    "",
+    "NỘI DUNG GỐC:",
+    cleanText,
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const candidateModels = Array.from(
+    new Set([model, ...FREE_FALLBACK_FLASH_MODELS])
+  ).slice(0, 3);
+
+  for (const candidate of candidateModels) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        candidate
+      )}:generateContent`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.85,
+            maxOutputTokens: 1800,
+          },
+        }),
+        signal: AbortSignal.timeout(12_000),
+      });
+
+      if (!res.ok) {
+        if (isTransientOrModelError(res.status)) continue;
+        return null;
+      }
+
+      const data = await res.json();
+      const parts: Array<{ text?: string }> =
+        data?.candidates?.[0]?.content?.parts ?? [];
+      const out = parts
+        .map((p) => p.text || "")
+        .join("")
+        .trim();
+      if (out.length >= 20) {
+        return { text: out, model: candidate };
+      }
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}

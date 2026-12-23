@@ -1701,6 +1701,7 @@ export function ProjectWorkspace({
             allProjectTasks={tasks}
             dispatches={groupBundle.dispatches}
             commentLogs={groupBundle.commentLogs}
+            commentTemplatesByColumn={groupBundle.commentTemplatesByColumn}
             users={users}
             currentUserId={currentUserId}
             loading={!groupBundleLoaded}

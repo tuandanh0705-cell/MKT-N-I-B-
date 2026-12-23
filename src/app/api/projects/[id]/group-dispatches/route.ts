@@ -4,7 +4,10 @@ import { canManageProject } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { getVnDateString } from "@/lib/dates";
 import { normalizeExternalUrl } from "@/lib/group-seeding";
-import { loadProjectGroupSeedingBundle } from "@/lib/group-seeding-server";
+import {
+  loadProjectGroupSeedingBundle,
+  saveProjectGroupCommentTemplates,
+} from "@/lib/group-seeding-server";
 import type { GroupDispatchStatus } from "@/generated/prisma/client";
 
 const VALID_DISPATCH_STATUSES = new Set<GroupDispatchStatus>([
@@ -65,6 +68,23 @@ export async function POST(
 
   try {
     const body = await request.json();
+
+    // 0. Lưu kịch bản Comment Seeding mẫu cho 1 cột bài viết (dùng chung cho mọi Group đăng bài đó)
+    if (body.mode === "SAVE_COMMENT_TEMPLATES") {
+      const columnKey = String(body.columnKey ?? "").trim();
+      if (!columnKey) {
+        return NextResponse.json(
+          { error: "Thiếu mã bài viết để lưu kịch bản comment mẫu." },
+          { status: 400 }
+        );
+      }
+      const rawTemplates: string[] = Array.isArray(body.templates)
+        ? body.templates.map((t: unknown) => String(t ?? ""))
+        : [];
+      await saveProjectGroupCommentTemplates(projectId, columnKey, rawTemplates);
+      const bundle = await loadProjectGroupSeedingBundle(projectId);
+      return NextResponse.json({ bundle }, { status: 200 });
+    }
 
     // 1. Log nhanh đi Comment Seeding (1 hoặc nhiều group FB cùng lúc)
     if (body.mode === "COMMENT_LOG") {
@@ -275,7 +295,10 @@ export async function POST(
         dispatchId = created.id;
       }
 
-      if (resolvedStatus === "PUBLISHED") {
+      if (
+        resolvedStatus === "PUBLISHED" ||
+        resolvedStatus === "WAITING_APPROVAL"
+      ) {
         await prisma.communityGroup.update({
           where: { id: groupId },
           data: { lastPostedAt: now },

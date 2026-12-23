@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   ChevronDown,
   ClipboardPaste,
+  Clock,
   Copy,
   Download,
   ExternalLink,
+  Flame,
   FolderPlus,
   Image as ImageIcon,
   Link2,
@@ -18,6 +21,7 @@ import {
   Minimize2,
   MoreHorizontal,
   PenLine,
+  Play,
   Plus,
   Search,
   Sparkles,
@@ -35,6 +39,7 @@ import {
 import {
   GroupMatrixCellDrawer,
   type MatrixPostColumn,
+  type SeedingRunnerControls,
 } from "@/components/group-matrix-cell-drawer";
 import { PlatformLogo } from "@/components/platform-logo";
 import { useToast } from "@/components/toast-provider";
@@ -44,6 +49,7 @@ import {
   GROUP_HEALTH_META,
   GROUP_TYPE_META,
   SAMPLE_COMMUNITY_GROUPS,
+  formatGroupPostRecency,
   formatMemberCount,
   type CommunityGroupHealthValue,
   type CommunityGroupItem,
@@ -64,6 +70,7 @@ interface GroupSeedingMatrixPanelProps {
   allProjectTasks: TaskItem[];
   dispatches: GroupDispatchItem[];
   commentLogs: GroupCommentLogItem[];
+  commentTemplatesByColumn?: Record<string, string[]>;
   users: SimpleUser[];
   currentUserId: string;
   loading?: boolean;
@@ -82,6 +89,7 @@ export function GroupSeedingMatrixPanel({
   allProjectTasks,
   dispatches,
   commentLogs,
+  commentTemplatesByColumn = {},
   users,
   currentUserId,
   loading = false,
@@ -102,6 +110,10 @@ export function GroupSeedingMatrixPanel({
   const [healthFilter, setHealthFilter] = useState<
     "ALL" | CommunityGroupHealthValue
   >("ALL");
+  const [dispatchFilter, setDispatchFilter] = useState<
+    "ALL" | "UNPOSTED" | "WAITING"
+  >("ALL");
+  const [unpostedColKey, setUnpostedColKey] = useState<string>("ANY");
 
   // Menu gọn "+ Group ▾"
   const [addGroupMenuOpen, setAddGroupMenuOpen] = useState(false);
@@ -157,6 +169,20 @@ export function GroupSeedingMatrixPanel({
     groupId: string;
     columnKey: string;
   } | null>(null);
+
+  // Chế độ Chạy Seeding liên tục (Lưu & tự nhảy sang Group kế tiếp)
+  const [runnerState, setRunnerState] = useState<{
+    mode: "SEED_POST" | "REVIEW_WAITING";
+    title: string;
+    queue: Array<{ groupId: string; columnKey: string }>;
+    currentIndex: number;
+    savedByIndex: Record<number, GroupDispatchStatusValue>;
+    skippedIndices: number[];
+    isCompleted: boolean;
+    stickyAccount: string;
+    stickyPicId: string;
+  } | null>(null);
+  const [lastUsedAccount, setLastUsedAccount] = useState("");
 
   useEffect(() => {
     if (!addGroupMenuOpen) return;
@@ -315,12 +341,97 @@ export function GroupSeedingMatrixPanel({
     return map;
   }, [commentLogs]);
 
+  const todayYmd = getVnDateString();
+
+  // Mục 6: Thanh đếm KPI Seeding trong ngày (tính live từ dispatches & commentLogs)
+  const seedingKpi = useMemo(() => {
+    let todayPublished = 0;
+    let todayWaiting = 0;
+    let totalPublished = 0;
+    let totalWaiting = 0;
+
+    for (const d of dispatches) {
+      if (d.status === "PUBLISHED") {
+        totalPublished += 1;
+        const refDate = d.publishedAt || d.updatedAt;
+        if (refDate && getVnDateString(new Date(refDate)) === todayYmd) {
+          todayPublished += 1;
+        }
+      } else if (d.status === "WAITING_APPROVAL") {
+        totalWaiting += 1;
+        if (d.updatedAt && getVnDateString(new Date(d.updatedAt)) === todayYmd) {
+          todayWaiting += 1;
+        }
+      }
+    }
+
+    let todayComments = 0;
+    let totalComments = 0;
+    for (const c of commentLogs) {
+      totalComments += c.commentCount;
+      if (c.loggedDate === todayYmd) {
+        todayComments += c.commentCount;
+      }
+    }
+
+    return {
+      todayPublished,
+      todayWaiting,
+      todayComments,
+      totalPublished,
+      totalWaiting,
+      totalComments,
+    };
+  }, [dispatches, commentLogs, todayYmd]);
+
+  const effectiveUnpostedColKey =
+    unpostedColKey === "ANY" ||
+    postColumns.some((c) => c.key === unpostedColKey)
+      ? unpostedColKey
+      : postColumns[0]?.key ?? "ANY";
+
+  const waitingGroupCount = useMemo(() => {
+    let count = 0;
+    for (const g of groups) {
+      const hasWaiting = postColumns.some(
+        (c) =>
+          dispatchByCellKey.get(`${g.id}__${c.key}`)?.status ===
+          "WAITING_APPROVAL"
+      );
+      if (hasWaiting) count += 1;
+    }
+    return count;
+  }, [groups, postColumns, dispatchByCellKey]);
+
   const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return groups.filter((g) => {
       if (typeFilter !== "ALL" && g.groupType !== typeFilter) return false;
       if (healthFilter !== "ALL" && g.healthStatus !== healthFilter)
         return false;
+
+      if (dispatchFilter === "WAITING") {
+        const hasWaiting = postColumns.some(
+          (c) =>
+            dispatchByCellKey.get(`${g.id}__${c.key}`)?.status ===
+            "WAITING_APPROVAL"
+        );
+        if (!hasWaiting) return false;
+      } else if (dispatchFilter === "UNPOSTED" && postColumns.length > 0) {
+        if (effectiveUnpostedColKey === "ANY") {
+          const hasAnyUnposted = postColumns.some((c) => {
+            const d = dispatchByCellKey.get(`${g.id}__${c.key}`);
+            return !d || d.status === "PENDING";
+          });
+          if (!hasAnyUnposted) return false;
+        } else {
+          const d = dispatchByCellKey.get(
+            `${g.id}__${effectiveUnpostedColKey}`
+          );
+          if (d && d.status !== "PENDING") return false;
+        }
+      }
+
       if (q) {
         const hay =
           `${g.name} ${g.category || ""} ${g.url || ""} ${g.ruleNote || ""}`.toLowerCase();
@@ -328,7 +439,16 @@ export function GroupSeedingMatrixPanel({
       }
       return true;
     });
-  }, [groups, searchQuery, typeFilter, healthFilter]);
+  }, [
+    groups,
+    searchQuery,
+    typeFilter,
+    healthFilter,
+    dispatchFilter,
+    effectiveUnpostedColKey,
+    postColumns,
+    dispatchByCellKey,
+  ]);
 
   const typeCounts = useMemo(() => {
     let fbAdmin = 0;
@@ -350,11 +470,63 @@ export function GroupSeedingMatrixPanel({
     filteredGroups.length > 0 &&
     filteredGroups.every((g) => selectedSet.has(g.id));
 
-  const activeGroup = activeCell
-    ? groups.find((g) => g.id === activeCell.groupId) ?? null
+  const recentAccounts = useMemo(() => {
+    const seen = new Map<string, { label: string; ts: number }>();
+    if (lastUsedAccount.trim()) {
+      seen.set(lastUsedAccount.trim().toLowerCase(), {
+        label: lastUsedAccount.trim(),
+        ts: Number.MAX_SAFE_INTEGER,
+      });
+    }
+    for (const d of dispatches) {
+      const acc = d.accountUsed?.trim();
+      if (!acc) continue;
+      const key = acc.toLowerCase();
+      const ts = new Date(d.updatedAt).getTime();
+      const prev = seen.get(key);
+      if (!prev || ts > prev.ts) {
+        seen.set(key, { label: acc, ts });
+      }
+    }
+    for (const c of commentLogs) {
+      const acc = c.accountUsed?.trim();
+      if (!acc) continue;
+      const key = acc.toLowerCase();
+      const ts = new Date(c.createdAt).getTime();
+      const prev = seen.get(key);
+      if (!prev || ts > prev.ts) {
+        seen.set(key, { label: acc, ts });
+      }
+    }
+    return Array.from(seen.values())
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 6)
+      .map((item) => item.label);
+  }, [dispatches, commentLogs, lastUsedAccount]);
+
+  const waitingApprovalQueue = useMemo(() => {
+    const items: Array<{ groupId: string; columnKey: string }> = [];
+    for (const col of postColumns) {
+      for (const g of filteredGroups) {
+        const d = dispatchByCellKey.get(`${g.id}__${col.key}`);
+        if (d?.status === "WAITING_APPROVAL") {
+          items.push({ groupId: g.id, columnKey: col.key });
+        }
+      }
+    }
+    return items;
+  }, [postColumns, filteredGroups, dispatchByCellKey]);
+
+  const effectiveCell =
+    runnerState && !runnerState.isCompleted
+      ? runnerState.queue[runnerState.currentIndex] ?? null
+      : activeCell;
+
+  const activeGroup = effectiveCell
+    ? groups.find((g) => g.id === effectiveCell.groupId) ?? null
     : null;
-  const activeColumn = activeCell
-    ? postColumns.find((c) => c.key === activeCell.columnKey) ?? null
+  const activeColumn = effectiveCell
+    ? postColumns.find((c) => c.key === effectiveCell.columnKey) ?? null
     : null;
   const activeDispatch =
     activeGroup && activeColumn
@@ -365,6 +537,238 @@ export function GroupSeedingMatrixPanel({
       ? commentsByCellKey.get(`${activeGroup.id}__task:${activeColumn.taskId}`) ??
         []
       : [];
+
+  const remainingInActiveColumnCount = useMemo(() => {
+    if (!activeColumn) return 0;
+    let count = 0;
+    for (const g of filteredGroups) {
+      if (g.healthStatus === "RESTRICTED" || g.healthStatus === "PAUSED") {
+        continue;
+      }
+      const d = dispatchByCellKey.get(`${g.id}__${activeColumn.key}`);
+      if (!d || d.status === "PENDING") count += 1;
+    }
+    return count;
+  }, [activeColumn, filteredGroups, dispatchByCellKey]);
+
+  function startPostSeedingRunner(
+    col: MatrixPostColumn,
+    options?: { onlyGroupIds?: string[]; startGroupId?: string }
+  ) {
+    const explicitSet =
+      options?.onlyGroupIds && options.onlyGroupIds.length > 0
+        ? new Set(options.onlyGroupIds)
+        : null;
+
+    const targetGroups = filteredGroups.filter((g) => {
+      if (explicitSet && !explicitSet.has(g.id)) return false;
+      if (!explicitSet && (g.healthStatus === "RESTRICTED" || g.healthStatus === "PAUSED")) {
+        return false;
+      }
+      const d = dispatchByCellKey.get(`${g.id}__${col.key}`);
+      return !d || d.status === "PENDING";
+    });
+
+    if (targetGroups.length === 0) {
+      // Nếu không còn group chưa đăng, kiểm tra có group đang Chờ duyệt của bài này không
+      const waitingItems = filteredGroups
+        .filter((g) => {
+          if (explicitSet && !explicitSet.has(g.id)) return false;
+          return (
+            dispatchByCellKey.get(`${g.id}__${col.key}`)?.status ===
+            "WAITING_APPROVAL"
+          );
+        })
+        .map((g) => ({ groupId: g.id, columnKey: col.key }));
+
+      if (waitingItems.length > 0) {
+        setActiveCell(null);
+        setRunnerState({
+          mode: "REVIEW_WAITING",
+          title: col.title,
+          queue: waitingItems,
+          currentIndex: 0,
+          savedByIndex: {},
+          skippedIndices: [],
+          isCompleted: false,
+          stickyAccount: lastUsedAccount || recentAccounts[0] || "",
+          stickyPicId: currentUserId,
+        });
+        showToast(
+          `Đã xong phần rải bài — mở soát ${waitingItems.length} group đang Chờ duyệt!`
+        );
+        return;
+      }
+
+      showToast(
+        "Tất cả group khả dụng trong bộ lọc hiện tại đã đăng bài này rồi!",
+        "info"
+      );
+      return;
+    }
+
+    let ordered = targetGroups;
+    if (options?.startGroupId) {
+      const idx = targetGroups.findIndex((g) => g.id === options.startGroupId);
+      if (idx > 0) {
+        ordered = [...targetGroups.slice(idx), ...targetGroups.slice(0, idx)];
+      }
+    }
+
+    const queue = ordered.map((g) => ({
+      groupId: g.id,
+      columnKey: col.key,
+    }));
+
+    setActiveCell(null);
+    setRunnerState({
+      mode: "SEED_POST",
+      title: col.title,
+      queue,
+      currentIndex: 0,
+      savedByIndex: {},
+      skippedIndices: [],
+      isCompleted: false,
+      stickyAccount: lastUsedAccount || recentAccounts[0] || "",
+      stickyPicId: currentUserId,
+    });
+  }
+
+  function startWaitingReviewRunner(col?: MatrixPostColumn) {
+    const queue = col
+      ? filteredGroups
+          .filter(
+            (g) =>
+              dispatchByCellKey.get(`${g.id}__${col.key}`)?.status ===
+              "WAITING_APPROVAL"
+          )
+          .map((g) => ({ groupId: g.id, columnKey: col.key }))
+      : waitingApprovalQueue;
+
+    if (queue.length === 0) {
+      showToast("Hiện không có bài nào đang ở trạng thái Chờ duyệt.", "info");
+      return;
+    }
+
+    setActiveCell(null);
+    setRunnerState({
+      mode: "REVIEW_WAITING",
+      title: col ? col.title : `Tất cả bài đang Chờ duyệt (${queue.length} ô)`,
+      queue,
+      currentIndex: 0,
+      savedByIndex: {},
+      skippedIndices: [],
+      isCompleted: false,
+      stickyAccount: lastUsedAccount || recentAccounts[0] || "",
+      stickyPicId: currentUserId,
+    });
+  }
+
+  const runnerControls: SeedingRunnerControls | null = useMemo(() => {
+    if (!runnerState) return null;
+    const savedStatuses = Object.values(runnerState.savedByIndex);
+    const publishedCount = savedStatuses.filter((s) => s === "PUBLISHED").length;
+    const waitingCount = savedStatuses.filter(
+      (s) => s === "WAITING_APPROVAL"
+    ).length;
+    const rejectedCount = savedStatuses.filter((s) => s === "REJECTED").length;
+    const skippedUnique = runnerState.skippedIndices.filter(
+      (idx) => runnerState.savedByIndex[idx] === undefined
+    );
+
+    return {
+      mode: runnerState.mode,
+      title: runnerState.title,
+      currentIndex: runnerState.currentIndex,
+      total: runnerState.queue.length,
+      savedCount: savedStatuses.length,
+      publishedCount,
+      waitingCount,
+      rejectedCount,
+      skippedCount: skippedUnique.length,
+      isCompleted: runnerState.isCompleted,
+      stickyAccount: runnerState.stickyAccount,
+      stickyPicId: runnerState.stickyPicId,
+      onPrev: () => {
+        setRunnerState((prev) => {
+          if (!prev || prev.currentIndex <= 0) return prev;
+          return {
+            ...prev,
+            isCompleted: false,
+            currentIndex: prev.currentIndex - 1,
+          };
+        });
+      },
+      onSkip: () => {
+        setRunnerState((prev) => {
+          if (!prev) return null;
+          const nextSkipped = prev.skippedIndices.includes(prev.currentIndex)
+            ? prev.skippedIndices
+            : [...prev.skippedIndices, prev.currentIndex];
+          const nextIdx = prev.currentIndex + 1;
+          if (nextIdx >= prev.queue.length) {
+            return {
+              ...prev,
+              skippedIndices: nextSkipped,
+              isCompleted: true,
+            };
+          }
+          return {
+            ...prev,
+            skippedIndices: nextSkipped,
+            currentIndex: nextIdx,
+          };
+        });
+      },
+      onSavedAdvance: ({ status: savedSt, accountUsed: acc, picId: savedPic }) => {
+        if (acc) setLastUsedAccount(acc);
+        setRunnerState((prev) => {
+          if (!prev) return null;
+          const nextSavedByIndex = {
+            ...prev.savedByIndex,
+            [prev.currentIndex]: savedSt,
+          };
+          const nextSkipped = prev.skippedIndices.filter(
+            (idx) => idx !== prev.currentIndex
+          );
+          const nextIdx = prev.currentIndex + 1;
+          return {
+            ...prev,
+            savedByIndex: nextSavedByIndex,
+            skippedIndices: nextSkipped,
+            stickyAccount: acc || prev.stickyAccount,
+            stickyPicId: savedPic || prev.stickyPicId,
+            currentIndex: nextIdx < prev.queue.length ? nextIdx : prev.currentIndex,
+            isCompleted: nextIdx >= prev.queue.length,
+          };
+        });
+      },
+      onRestartSkipped:
+        skippedUnique.length > 0
+          ? () => {
+              setRunnerState((prev) => {
+                if (!prev) return null;
+                const retryQueue = skippedUnique
+                  .map((i) => prev.queue[i])
+                  .filter(Boolean);
+                if (retryQueue.length === 0) return null;
+                return {
+                  ...prev,
+                  queue: retryQueue,
+                  currentIndex: 0,
+                  savedByIndex: {},
+                  skippedIndices: [],
+                  isCompleted: false,
+                };
+              });
+            }
+          : undefined,
+      onFinish: () => {
+        setRunnerState(null);
+        setActiveCell(null);
+      },
+    };
+  }, [runnerState]);
 
   // ---- Handlers (1-2 chạm) ----
   async function upsertCell(
@@ -715,81 +1119,66 @@ export function GroupSeedingMatrixPanel({
           : "space-y-3"
       }
     >
-      {/* 1 THANH CÔNG CỤ DUY NHẤT (Siêu gọn: Tìm + 4 Loại + Tình trạng | + Group ▾ · + Bài mới · Phóng to) */}
-      <div className="clay-card rounded-[22px] p-2.5 sm:p-3 space-y-2 shrink-0">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0">
-            <div className="relative w-full sm:w-48">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                data-testid="matrix-group-search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm group..."
-                className="w-full rounded-2xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs focus:border-teal-500 focus:outline-none"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1">
-              {(
-                [
-                  { key: "ALL", label: `Tất cả (${groups.length})` },
-                  { key: "FB_ADMIN", label: `FB Admin (${typeCounts.fbAdmin})` },
-                  {
-                    key: "FB_SEEDING",
-                    label: `FB Seeding (${typeCounts.fbSeeding})`,
-                  },
-                  { key: "ZALO", label: `Zalo (${typeCounts.zalo})` },
-                ] as const
-              ).map((pill) => {
-                const active = typeFilter === pill.key;
-                return (
-                  <button
-                    key={pill.key}
-                    type="button"
-                    data-testid={`matrix-type-filter-${pill.key}`}
-                    onClick={() => setTypeFilter(pill.key)}
-                    className={`rounded-full border px-2.5 py-1 text-[11px] font-extrabold cursor-pointer transition ${
-                      active
-                        ? pill.key === "ALL"
-                          ? "bg-slate-900 text-white border-slate-900"
-                          : GROUP_TYPE_META[pill.key].pillActiveClass
-                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
-                    }`}
-                  >
-                    {pill.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <FilterSelectDropdown
-              value={healthFilter}
-              onChange={(v) =>
-                setHealthFilter(v as "ALL" | CommunityGroupHealthValue)
-              }
-              ariaLabel="Lọc tình trạng group"
-              wrapperClassName="w-full sm:w-36 shrink-0"
-              buttonClassName="rounded-2xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
-              options={[
-                { value: "ALL", label: "Mọi tình trạng" },
-                { value: "HEALTHY", label: "Hoạt động tốt" },
-                { value: "WATCH", label: "Duyệt khó" },
-                { value: "RESTRICTED", label: "Bị chặn / Khóa" },
-                { value: "PAUSED", label: "Tạm dừng" },
-              ]}
-            />
+      {/* THANH CÔNG CỤ TINH GỌN 2 HÀNG PHẲNG: Hàng 1 (KPI Hôm nay + Nút hành động) | Hàng 2 (Tìm kiếm + Bộ lọc thẳng hàng) */}
+      <div className="clay-card rounded-[20px] px-3 py-2.5 space-y-2 shrink-0">
+        {/* Hàng 1: KPI Seeding Hôm nay gọn 1 dòng + Cụm nút hành động bên phải */}
+        <div
+          data-testid="seeding-daily-kpi-bar"
+          className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100"
+        >
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs min-w-0">
+            <span className="inline-flex items-center gap-1 font-extrabold text-slate-700">
+              <Flame className="w-3.5 h-3.5 text-orange-500 shrink-0" />
+              Hôm nay:
+            </span>
+            <span
+              data-testid="seeding-kpi-today-published"
+              className="font-extrabold text-emerald-700 tabular-nums"
+            >
+              {seedingKpi.todayPublished} lên
+            </span>
+            <span className="text-slate-300">·</span>
+            {waitingApprovalQueue.length > 0 ? (
+              <button
+                type="button"
+                data-testid="matrix-run-waiting-review-btn"
+                onClick={() => startWaitingReviewRunner()}
+                title="Bấm để mở chế độ Soát lần lượt các bài đang chờ Admin duyệt"
+                className="inline-flex items-center gap-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 px-2 py-0.5 text-[11px] font-extrabold tabular-nums cursor-pointer transition"
+              >
+                <Clock className="w-3 h-3 text-amber-600" />
+                <span data-testid="seeding-kpi-today-waiting">
+                  {seedingKpi.totalWaiting} chờ duyệt · Soát →
+                </span>
+              </button>
+            ) : (
+              <span
+                data-testid="seeding-kpi-today-waiting"
+                className="font-semibold text-slate-400 tabular-nums"
+              >
+                0 chờ duyệt
+              </span>
+            )}
+            <span className="text-slate-300">·</span>
+            <span
+              data-testid="seeding-kpi-today-comments"
+              className="font-extrabold text-violet-700 tabular-nums"
+            >
+              {seedingKpi.todayComments} cmt
+            </span>
+            <span className="hidden xl:inline text-slate-200">|</span>
+            <span className="hidden xl:inline text-[11px] font-medium text-slate-400 tabular-nums">
+              Tổng dự án: {seedingKpi.totalPublished} lên · {seedingKpi.totalComments} cmt
+            </span>
           </div>
 
-          {/* Chỉ 3 nút hành động gọn bên phải */}
           <div className="flex items-center gap-1.5 shrink-0">
             <div ref={addGroupMenuRef} className="relative">
               <button
                 type="button"
                 data-testid="matrix-add-group-menu-btn"
                 onClick={() => setAddGroupMenuOpen((v) => !v)}
-                className="clay-pill rounded-2xl px-3 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-blue-50 inline-flex items-center gap-1 cursor-pointer"
+                className="clay-pill rounded-xl px-2.5 py-1.5 text-xs font-extrabold text-slate-700 hover:bg-blue-50 inline-flex items-center gap-1 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5 text-teal-600" />
                 Group
@@ -854,7 +1243,7 @@ export function GroupSeedingMatrixPanel({
                 data-testid="matrix-pull-posts-btn"
                 onClick={onOpenPullFromProjects}
                 title="Lấy bài viết từ dự án khác (hoặc Fanpage cùng dự án) vào Group & Seeding"
-                className="clay-pill rounded-2xl px-3 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-50 border border-teal-200 inline-flex items-center gap-1 cursor-pointer"
+                className="clay-pill rounded-xl px-2.5 py-1.5 text-xs font-extrabold text-teal-800 hover:bg-teal-50 border border-teal-200 inline-flex items-center gap-1 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 text-teal-600" />
                 Lấy bài
@@ -865,7 +1254,7 @@ export function GroupSeedingMatrixPanel({
               type="button"
               data-testid="matrix-new-post-btn"
               onClick={onOpenCreatePost}
-              className="clay-btn-ocean rounded-2xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+              className="clay-btn-ocean rounded-xl px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
             >
               <PenLine className="w-3.5 h-3.5" />
               Bài mới
@@ -876,18 +1265,142 @@ export function GroupSeedingMatrixPanel({
               data-testid="matrix-fullscreen-btn"
               onClick={() => setFullscreen((v) => !v)}
               title={fullscreen ? "Thu gọn" : "Phóng to toàn màn hình"}
-              className="clay-pill rounded-2xl p-1.5 sm:px-2.5 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-blue-50 inline-flex items-center gap-1 cursor-pointer"
+              className="clay-pill rounded-xl p-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 hover:bg-blue-50 inline-flex items-center gap-1 cursor-pointer"
             >
               {fullscreen ? (
-                <>
-                  <Minimize2 className="w-3.5 h-3.5 text-blue-600" />
-                  <span className="hidden sm:inline">Thu gọn</span>
-                </>
+                <Minimize2 className="w-3.5 h-3.5 text-blue-600" />
               ) : (
                 <Maximize2 className="w-3.5 h-3.5 text-blue-600" />
               )}
             </button>
           </div>
+        </div>
+
+        {/* Hàng 2: Tìm kiếm + Lọc loại Group + Lọc trạng thái đăng + Tình trạng (gọn 1 hàng duy nhất) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-44 shrink-0">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              data-testid="matrix-group-search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm group..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white pl-8 pr-2.5 py-1.5 text-xs focus:border-teal-500 focus:outline-none transition"
+            />
+          </div>
+
+          <div className="inline-flex flex-wrap items-center rounded-xl bg-slate-100/85 p-0.5 gap-0.5">
+            {(
+              [
+                { key: "ALL", label: `Tất cả (${groups.length})` },
+                { key: "FB_ADMIN", label: `Admin (${typeCounts.fbAdmin})` },
+                { key: "FB_SEEDING", label: `Seeding (${typeCounts.fbSeeding})` },
+                { key: "ZALO", label: `Zalo (${typeCounts.zalo})` },
+              ] as const
+            ).map((pill) => {
+              const active = typeFilter === pill.key;
+              return (
+                <button
+                  key={pill.key}
+                  type="button"
+                  data-testid={`matrix-type-filter-${pill.key}`}
+                  onClick={() => setTypeFilter(pill.key)}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer transition ${
+                    active
+                      ? pill.key === "ALL"
+                        ? "bg-slate-900 text-white shadow-2xs"
+                        : `${GROUP_TYPE_META[pill.key].pillActiveClass} shadow-2xs`
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="inline-flex items-center rounded-xl bg-slate-100/85 p-0.5 gap-0.5">
+            {(
+              [
+                { id: "ALL", label: "Mọi ô" },
+                { id: "UNPOSTED", label: "Chưa đăng" },
+                {
+                  id: "WAITING",
+                  label:
+                    waitingGroupCount > 0
+                      ? `Chờ duyệt (${waitingGroupCount})`
+                      : "Chờ duyệt",
+                },
+              ] as const
+            ).map((opt) => {
+              const active = dispatchFilter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  data-testid={`matrix-dispatch-filter-${opt.id}`}
+                  onClick={() => {
+                    setDispatchFilter(opt.id);
+                    if (
+                      opt.id === "UNPOSTED" &&
+                      unpostedColKey === "ANY" &&
+                      postColumns.length > 0
+                    ) {
+                      setUnpostedColKey(postColumns[0].key);
+                    }
+                  }}
+                  className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer transition ${
+                    active
+                      ? opt.id === "WAITING"
+                        ? "bg-amber-500 text-white shadow-2xs"
+                        : opt.id === "UNPOSTED"
+                          ? "bg-teal-600 text-white shadow-2xs"
+                          : "bg-white text-slate-900 shadow-2xs"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {dispatchFilter === "UNPOSTED" && postColumns.length > 0 && (
+            <FilterSelectDropdown
+              value={effectiveUnpostedColKey}
+              onChange={setUnpostedColKey}
+              ariaLabel="Lọc chưa đăng theo bài viết"
+              compact
+              wrapperClassName="w-full sm:w-44 shrink-0"
+              buttonClassName="rounded-xl border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-extrabold text-teal-900"
+              options={[
+                { value: "ANY", label: "Còn sót bất kỳ bài nào" },
+                ...postColumns.map((c) => ({
+                  value: c.key,
+                  label: c.title,
+                })),
+              ]}
+            />
+          )}
+
+          <FilterSelectDropdown
+            value={healthFilter}
+            onChange={(v) =>
+              setHealthFilter(v as "ALL" | CommunityGroupHealthValue)
+            }
+            ariaLabel="Lọc tình trạng group"
+            compact
+            wrapperClassName="w-full sm:w-36 sm:ml-auto shrink-0"
+            buttonClassName="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
+            options={[
+              { value: "ALL", label: "Mọi tình trạng" },
+              { value: "HEALTHY", label: "Hoạt động tốt" },
+              { value: "WATCH", label: "Duyệt khó" },
+              { value: "RESTRICTED", label: "Bị chặn / Khóa" },
+              { value: "PAUSED", label: "Tạm dừng" },
+            ]}
+          />
         </div>
 
         {/* Thanh hành động hàng loạt — CHỈ HIỆN khi tick chọn >= 1 dòng Group */}
@@ -925,6 +1438,25 @@ export function GroupSeedingMatrixPanel({
                       label: c.title,
                     }))}
                   />
+                  <button
+                    type="button"
+                    data-testid="matrix-bulk-run-seeding-btn"
+                    disabled={bulkBusy}
+                    onClick={() => {
+                      const col = postColumns.find(
+                        (c) => c.key === effectiveBulkColKey
+                      );
+                      if (col) {
+                        startPostSeedingRunner(col, {
+                          onlyGroupIds: selectedGroupIds,
+                        });
+                      }
+                    }}
+                    className="rounded-xl bg-white hover:bg-teal-50 text-teal-800 px-3 py-1 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    Chạy seeding ({selectedGroupIds.length})
+                  </button>
                   <button
                     type="button"
                     data-testid="matrix-bulk-mark-published-btn"
@@ -1061,12 +1593,20 @@ export function GroupSeedingMatrixPanel({
                   {/* Các cột Bài viết gốc (1 cột gọn thoáng/bài) */}
                   {postColumns.map((col, idx) => {
                     let pubCount = 0;
+                    let remainingSeedCount = 0;
+                    let waitingColCount = 0;
                     for (const g of filteredGroups) {
-                      if (
-                        dispatchByCellKey.get(`${g.id}__${col.key}`)?.status ===
-                        "PUBLISHED"
-                      ) {
+                      const d = dispatchByCellKey.get(`${g.id}__${col.key}`);
+                      if (d?.status === "PUBLISHED") {
                         pubCount += 1;
+                      } else if (d?.status === "WAITING_APPROVAL") {
+                        waitingColCount += 1;
+                      } else if (
+                        (!d || d.status === "PENDING") &&
+                        g.healthStatus !== "RESTRICTED" &&
+                        g.healthStatus !== "PAUSED"
+                      ) {
+                        remainingSeedCount += 1;
                       }
                     }
 
@@ -1074,7 +1614,7 @@ export function GroupSeedingMatrixPanel({
                       <th
                         key={col.key}
                         data-testid={`matrix-col-header-${col.key}`}
-                        className={`border-r border-slate-200/80 px-3 py-2.5 text-left align-top min-w-[225px] max-w-[250px] ${
+                        className={`border-r border-slate-200/80 px-3 py-2.5 text-left align-top min-w-[235px] max-w-[260px] ${
                           idx % 2 === 0 ? "bg-[#F6FAFF]" : "bg-white"
                         }`}
                       >
@@ -1120,8 +1660,32 @@ export function GroupSeedingMatrixPanel({
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between gap-1.5 text-[10.5px]">
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
                             <div className="flex items-center gap-1">
+                              {remainingSeedCount > 0 ? (
+                                <button
+                                  type="button"
+                                  data-testid={`matrix-col-run-seeding-${col.key}`}
+                                  onClick={() => startPostSeedingRunner(col)}
+                                  title={`Chạy seeding liên tục qua ${remainingSeedCount} group chưa đăng bài này`}
+                                  className="rounded-lg bg-teal-600 hover:bg-teal-700 text-white px-2 py-0.5 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition"
+                                >
+                                  <Play className="w-2.5 h-2.5 fill-current" />
+                                  Chạy ({remainingSeedCount})
+                                </button>
+                              ) : waitingColCount > 0 ? (
+                                <button
+                                  type="button"
+                                  data-testid={`matrix-col-review-waiting-${col.key}`}
+                                  onClick={() => startWaitingReviewRunner(col)}
+                                  title={`Soát ${waitingColCount} group đang Chờ duyệt của bài này`}
+                                  className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2 py-0.5 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition"
+                                >
+                                  <Clock className="w-2.5 h-2.5" />
+                                  Soát ({waitingColCount})
+                                </button>
+                              ) : null}
+
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1134,7 +1698,7 @@ export function GroupSeedingMatrixPanel({
                                 className="rounded-lg bg-white hover:bg-teal-50 border border-slate-200 text-slate-600 hover:text-teal-800 px-2 py-0.5 font-bold inline-flex items-center gap-1 cursor-pointer"
                               >
                                 <Copy className="w-2.5 h-2.5" />
-                                Copy bài
+                                Copy
                               </button>
                               {col.deliverables.length > 0 && (
                                 <a
@@ -1156,7 +1720,7 @@ export function GroupSeedingMatrixPanel({
                                 onClick={() => onOpenPostEditor(col.taskId!)}
                                 className="text-[10.5px] font-bold text-slate-400 hover:text-teal-700 cursor-pointer"
                               >
-                                Sửa / Ảnh
+                                Sửa
                               </button>
                             )}
                           </div>
@@ -1221,6 +1785,10 @@ export function GroupSeedingMatrixPanel({
                 {filteredGroups.map((g) => {
                   const typeMeta = GROUP_TYPE_META[g.groupType];
                   const healthMeta = GROUP_HEALTH_META[g.healthStatus];
+                  const recency = formatGroupPostRecency(
+                    g.lastPostedAt,
+                    todayYmd
+                  );
                   const checked = selectedSet.has(g.id);
                   const healthBusy = busyKey === `health:${g.id}`;
 
@@ -1322,6 +1890,18 @@ export function GroupSeedingMatrixPanel({
                                 </span>
                               )}
 
+                              {/* Mục 4: Badge Lần cuối đăng (cảnh báo tránh spam dày) */}
+                              <span
+                                data-testid={`group-recency-${g.id}`}
+                                title={recency.tooltip}
+                                className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold inline-flex items-center gap-0.5 ${recency.badgeClass}`}
+                              >
+                                {recency.level === "TODAY" && (
+                                  <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
+                                )}
+                                {recency.label}
+                              </span>
+
                               {g.groupType !== "ZALO" && (
                                 <button
                                   type="button"
@@ -1360,8 +1940,8 @@ export function GroupSeedingMatrixPanel({
                         const isInlineLinkOpen =
                           inlineLinkCell?.cellKey === cellKey;
                         const isSelectedCell =
-                          activeCell?.groupId === g.id &&
-                          activeCell?.columnKey === col.key;
+                          effectiveCell?.groupId === g.id &&
+                          effectiveCell?.columnKey === col.key;
 
                         const hasContent = Boolean(d || cmtSum > 0);
                         const stMeta = d ? DISPATCH_STATUS_META[d.status] : null;
@@ -1743,17 +2323,36 @@ export function GroupSeedingMatrixPanel({
           document.body
         )}
 
-      {/* Side Drawer chi tiết 1 Ô (Group × Bài viết) */}
+      {/* Popup chi tiết Ô (Group × Bài viết) & Chế độ Chạy Seeding liên tục */}
       <GroupMatrixCellDrawer
-        open={Boolean(activeGroup && activeColumn)}
-        onClose={() => setActiveCell(null)}
+        open={Boolean(
+          runnerState?.isCompleted || (activeGroup && activeColumn)
+        )}
+        onClose={() => {
+          setRunnerState(null);
+          setActiveCell(null);
+        }}
         projectId={projectId}
         group={activeGroup}
         column={activeColumn}
         dispatch={activeDispatch}
         cellComments={activeCellComments}
+        commentTemplates={
+          activeColumn ? commentTemplatesByColumn[activeColumn.key] ?? [] : []
+        }
         users={users}
         currentUserId={currentUserId}
+        recentAccounts={recentAccounts}
+        runner={runnerControls}
+        remainingInColumnCount={remainingInActiveColumnCount}
+        onStartRunnerFromCell={
+          activeColumn && activeGroup
+            ? () =>
+                startPostSeedingRunner(activeColumn, {
+                  startGroupId: activeGroup.id,
+                })
+            : undefined
+        }
         onBundleChange={onBundleChange}
         onOpenPostEditor={onOpenPostEditor}
       />

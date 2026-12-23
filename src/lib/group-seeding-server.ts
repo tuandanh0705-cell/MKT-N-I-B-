@@ -19,10 +19,70 @@ const PIC_SELECT = {
   pirateCharacter: true,
 } as const;
 
+const COMMENT_TEMPLATES_KEY_PREFIX = "group_seeding_comment_scripts:";
+
+export function parseCommentTemplatesMap(
+  rawJson: string | null | undefined
+): Record<string, string[]> {
+  if (!rawJson) return {};
+  try {
+    const parsed = JSON.parse(rawJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return {};
+    }
+    const out: Record<string, string[]> = {};
+    for (const [k, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!k.trim() || !Array.isArray(val)) continue;
+      const cleaned = val
+        .map((x) => String(x ?? "").trim())
+        .filter(Boolean)
+        .slice(0, 15);
+      if (cleaned.length > 0) {
+        out[k.trim()] = cleaned;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveProjectGroupCommentTemplates(
+  projectId: string,
+  columnKey: string,
+  templates: string[]
+): Promise<Record<string, string[]>> {
+  const key = `${COMMENT_TEMPLATES_KEY_PREFIX}${projectId}`;
+  const existingRow = await prisma.appSetting.findUnique({ where: { key } });
+  const map = parseCommentTemplatesMap(existingRow?.value);
+  const cleanedKey = columnKey.trim().slice(0, 220);
+  const cleanedList = Array.from(
+    new Set(
+      templates
+        .map((t) => String(t ?? "").trim().slice(0, 500))
+        .filter(Boolean)
+    )
+  ).slice(0, 15);
+
+  if (cleanedList.length === 0) {
+    delete map[cleanedKey];
+  } else {
+    map[cleanedKey] = cleanedList;
+  }
+
+  await prisma.appSetting.upsert({
+    where: { key },
+    update: { value: JSON.stringify(map) },
+    create: { key, value: JSON.stringify(map) },
+  });
+
+  return map;
+}
+
 export async function loadProjectGroupSeedingBundle(
   projectId: string
 ): Promise<GroupSeedingBundle> {
-  const [allGroups, projectLinks, rawDispatches, rawCommentLogs] =
+  const [allGroups, projectLinks, rawDispatches, rawCommentLogs, templateSetting] =
     await Promise.all([
       prisma.communityGroup.findMany({
         orderBy: [{ groupType: "asc" }, { createdAt: "desc" }],
@@ -117,6 +177,9 @@ export async function loadProjectGroupSeedingBundle(
           },
         },
       }),
+      prisma.appSetting.findUnique({
+        where: { key: `${COMMENT_TEMPLATES_KEY_PREFIX}${projectId}` },
+      }),
     ]);
 
   const linkedSet = new Set(projectLinks.map((l) => l.groupId));
@@ -150,6 +213,7 @@ export async function loadProjectGroupSeedingBundle(
     return cur;
   };
 
+  const latestActivityByGroup = new Map<string, Date>();
   for (const d of rawDispatches) {
     const s = ensureStats(d.groupId);
     s.totalDispatches += 1;
@@ -157,6 +221,14 @@ export async function loadProjectGroupSeedingBundle(
     else if (d.status === "WAITING_APPROVAL") s.waitingDispatches += 1;
     else if (d.status === "PUBLISHED") s.publishedDispatches += 1;
     else if (d.status === "REJECTED") s.rejectedDispatches += 1;
+
+    if (d.status === "PUBLISHED" || d.status === "WAITING_APPROVAL") {
+      const candidate = d.publishedAt ?? d.updatedAt;
+      const curLatest = latestActivityByGroup.get(d.groupId);
+      if (!curLatest || candidate.getTime() > curLatest.getTime()) {
+        latestActivityByGroup.set(d.groupId, candidate);
+      }
+    }
   }
 
   for (const c of rawCommentLogs) {
@@ -168,6 +240,14 @@ export async function loadProjectGroupSeedingBundle(
   const sharedGroups: CommunityGroupItem[] = [];
 
   for (const g of allGroups) {
+    const latestFromDispatch = latestActivityByGroup.get(g.id) ?? null;
+    const effectiveLastPosted =
+      g.lastPostedAt && latestFromDispatch
+        ? g.lastPostedAt.getTime() >= latestFromDispatch.getTime()
+          ? g.lastPostedAt
+          : latestFromDispatch
+        : g.lastPostedAt ?? latestFromDispatch;
+
     const item: CommunityGroupItem = {
       id: g.id,
       name: g.name,
@@ -182,7 +262,9 @@ export async function loadProjectGroupSeedingBundle(
       zaloGroupId: g.zaloGroupId,
       picId: g.picId,
       pic: g.pic,
-      lastPostedAt: g.lastPostedAt ? g.lastPostedAt.toISOString() : null,
+      lastPostedAt: effectiveLastPosted
+        ? effectiveLastPosted.toISOString()
+        : null,
       createdAt: g.createdAt.toISOString(),
       updatedAt: g.updatedAt.toISOString(),
       projectCount: g._count.projectLinks,
@@ -294,10 +376,15 @@ export async function loadProjectGroupSeedingBundle(
     task: c.task,
   }));
 
+  const commentTemplatesByColumn = parseCommentTemplatesMap(
+    templateSetting?.value
+  );
+
   return {
     projectGroups,
     sharedGroups,
     dispatches,
     commentLogs,
+    commentTemplatesByColumn,
   };
 }
