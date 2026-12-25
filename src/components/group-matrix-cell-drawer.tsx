@@ -42,6 +42,7 @@ import {
   stripExternalLinksForComment,
   type CommunityGroupHealthValue,
   type CommunityGroupItem,
+  type CommunityGroupRuleValue,
   type GroupCommentLogItem,
   type GroupDispatchDeliverable,
   type GroupDispatchItem,
@@ -203,6 +204,7 @@ export function GroupMatrixCellDrawer({
   const [savingCell, setSavingCell] = useState(false);
   const [deletingCell, setDeletingCell] = useState(false);
   const [savingHealth, setSavingHealth] = useState(false);
+  const [savingRule, setSavingRule] = useState(false);
 
   // Mục 2: Xem phóng to ảnh & trạng thái copy/tải ảnh
   const [lightboxImg, setLightboxImg] = useState<{
@@ -641,6 +643,29 @@ export function GroupMatrixCellDrawer({
     showToast("Đã copy câu comment & điền sẵn vào ô ghi nhận!");
   }
 
+  async function handleQuickRuleChange(nextRule: CommunityGroupRuleValue) {
+    if (!group) return;
+    setSavingRule(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/groups`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupId: group.id, postingRule: nextRule }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không đổi được quy chế đăng.", "error");
+        return;
+      }
+      onBundleChange(data.bundle);
+      showToast(
+        `Đã chuyển "${group.name}" → ${GROUP_RULE_META[nextRule].shortLabel}`
+      );
+    } finally {
+      setSavingRule(false);
+    }
+  }
+
   async function handleQuickHealthChange(nextHealth: CommunityGroupHealthValue) {
     if (!group) return;
     setSavingHealth(true);
@@ -915,11 +940,24 @@ export function GroupMatrixCellDrawer({
                     ]}
                   />
                 </div>
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold ${ruleMeta.badgeClass}`}
-                >
-                  {ruleMeta.shortLabel}
-                </span>
+                <div className={savingRule ? "opacity-50 pointer-events-none" : ""}>
+                  <FilterSelectDropdown
+                    value={group.postingRule}
+                    onChange={(v) =>
+                      void handleQuickRuleChange(v as CommunityGroupRuleValue)
+                    }
+                    ariaLabel="Quy chế đăng bài của group"
+                    compact
+                    wrapperClassName="w-auto inline-block"
+                    buttonClassName={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-extrabold ${ruleMeta.badgeClass}`}
+                    options={[
+                      { value: "OPEN", label: "⚡ Đăng luôn" },
+                      { value: "APPROVAL_REQUIRED", label: "⏳ Chờ duyệt" },
+                      { value: "COMMENT_ONLY", label: "💬 Chỉ đi cmt" },
+                      { value: "ADMIN_ONLY", label: "🔒 Chỉ Admin" },
+                    ]}
+                  />
+                </div>
                 <span
                   data-testid="drawer-group-recency"
                   title={recency.tooltip}
@@ -1713,7 +1751,12 @@ export function GroupMatrixCellDrawer({
                 onClick={() =>
                   void saveCellWithStatus("WAITING_APPROVAL", true)
                 }
-                className="rounded-2xl bg-amber-500 hover:bg-amber-600 text-white px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                className={`rounded-2xl px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition ${
+                  runner.mode === "SEED_POST" &&
+                  group.postingRule === "APPROVAL_REQUIRED"
+                    ? "bg-amber-500 hover:bg-amber-600 text-white shadow-sm ring-2 ring-amber-300"
+                    : "bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900"
+                }`}
               >
                 <Clock className="w-3.5 h-3.5" />
                 {savingCell
@@ -1733,7 +1776,12 @@ export function GroupMatrixCellDrawer({
                 data-testid="runner-published-next-btn"
                 disabled={savingCell}
                 onClick={() => void saveCellWithStatus("PUBLISHED", true)}
-                className="rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-sm"
+                className={`rounded-2xl px-4 py-2 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition ${
+                  runner.mode === "REVIEW_WAITING" ||
+                  group.postingRule !== "APPROVAL_REQUIRED"
+                    ? "bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm ring-2 ring-emerald-200"
+                    : "bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800"
+                }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 {savingCell

@@ -7,6 +7,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   ClipboardPaste,
   Clock,
   Copy,
@@ -28,6 +29,7 @@ import {
   Table2,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
 import { ConfirmDeleteModal } from "@/components/confirm-delete-modal";
 import { FilterSelectDropdown } from "@/components/filter-select-dropdown";
@@ -47,12 +49,14 @@ import { getVnDateString } from "@/lib/dates";
 import {
   DISPATCH_STATUS_META,
   GROUP_HEALTH_META,
+  GROUP_RULE_META,
   GROUP_TYPE_META,
   SAMPLE_COMMUNITY_GROUPS,
   formatGroupPostRecency,
   formatMemberCount,
   type CommunityGroupHealthValue,
   type CommunityGroupItem,
+  type CommunityGroupRuleValue,
   type CommunityGroupTypeValue,
   type GroupCommentLogItem,
   type GroupDispatchDeliverable,
@@ -110,6 +114,12 @@ export function GroupSeedingMatrixPanel({
   const [healthFilter, setHealthFilter] = useState<
     "ALL" | CommunityGroupHealthValue
   >("ALL");
+  const [ruleFilter, setRuleFilter] = useState<
+    "ALL" | "OPEN" | "APPROVAL_REQUIRED" | "OTHER"
+  >("ALL");
+  const [collapsedSections, setCollapsedSections] = useState<
+    Record<string, boolean>
+  >({});
   const [dispatchFilter, setDispatchFilter] = useState<
     "ALL" | "UNPOSTED" | "WAITING"
   >("ALL");
@@ -158,6 +168,8 @@ export function GroupSeedingMatrixPanel({
   const [quickGroupName, setQuickGroupName] = useState("");
   const [quickGroupType, setQuickGroupType] =
     useState<CommunityGroupTypeValue>("FB_SEEDING");
+  const [quickGroupRule, setQuickGroupRule] =
+    useState<CommunityGroupRuleValue>("APPROVAL_REQUIRED");
   const [addingQuickGroup, setAddingQuickGroup] = useState(false);
 
   const [quickColOpen, setQuickColOpen] = useState(false);
@@ -409,6 +421,19 @@ export function GroupSeedingMatrixPanel({
       if (typeFilter !== "ALL" && g.groupType !== typeFilter) return false;
       if (healthFilter !== "ALL" && g.healthStatus !== healthFilter)
         return false;
+      if (ruleFilter === "OPEN" && g.postingRule !== "OPEN") return false;
+      if (
+        ruleFilter === "APPROVAL_REQUIRED" &&
+        g.postingRule !== "APPROVAL_REQUIRED"
+      ) {
+        return false;
+      }
+      if (
+        ruleFilter === "OTHER" &&
+        (g.postingRule === "OPEN" || g.postingRule === "APPROVAL_REQUIRED")
+      ) {
+        return false;
+      }
 
       if (dispatchFilter === "WAITING") {
         const hasWaiting = postColumns.some(
@@ -444,11 +469,35 @@ export function GroupSeedingMatrixPanel({
     searchQuery,
     typeFilter,
     healthFilter,
+    ruleFilter,
     dispatchFilter,
     effectiveUnpostedColKey,
     postColumns,
     dispatchByCellKey,
   ]);
+
+  const ruleCounts = useMemo(() => {
+    let open = 0;
+    let approval = 0;
+    let other = 0;
+    for (const g of groups) {
+      if (g.postingRule === "OPEN") open += 1;
+      else if (g.postingRule === "APPROVAL_REQUIRED") approval += 1;
+      else other += 1;
+    }
+    return { open, approval, other };
+  }, [groups]);
+
+  const groupedSections = useMemo(() => {
+    const openList = filteredGroups.filter((g) => g.postingRule === "OPEN");
+    const approvalList = filteredGroups.filter(
+      (g) => g.postingRule === "APPROVAL_REQUIRED"
+    );
+    const otherList = filteredGroups.filter(
+      (g) => g.postingRule !== "OPEN" && g.postingRule !== "APPROVAL_REQUIRED"
+    );
+    return { openList, approvalList, otherList };
+  }, [filteredGroups]);
 
   const typeCounts = useMemo(() => {
     let fbAdmin = 0;
@@ -466,9 +515,6 @@ export function GroupSeedingMatrixPanel({
     () => new Set(selectedGroupIds),
     [selectedGroupIds]
   );
-  const allFilteredSelected =
-    filteredGroups.length > 0 &&
-    filteredGroups.every((g) => selectedSet.has(g.id));
 
   const recentAccounts = useMemo(() => {
     const seen = new Map<string, { label: string; ts: number }>();
@@ -553,7 +599,12 @@ export function GroupSeedingMatrixPanel({
 
   function startPostSeedingRunner(
     col: MatrixPostColumn,
-    options?: { onlyGroupIds?: string[]; startGroupId?: string }
+    options?: {
+      onlyGroupIds?: string[];
+      startGroupId?: string;
+      allowRestricted?: boolean;
+      sectionLabel?: string;
+    }
   ) {
     const explicitSet =
       options?.onlyGroupIds && options.onlyGroupIds.length > 0
@@ -562,7 +613,10 @@ export function GroupSeedingMatrixPanel({
 
     const targetGroups = filteredGroups.filter((g) => {
       if (explicitSet && !explicitSet.has(g.id)) return false;
-      if (!explicitSet && (g.healthStatus === "RESTRICTED" || g.healthStatus === "PAUSED")) {
+      if (
+        !options?.allowRestricted &&
+        (g.healthStatus === "RESTRICTED" || g.healthStatus === "PAUSED")
+      ) {
         return false;
       }
       const d = dispatchByCellKey.get(`${g.id}__${col.key}`);
@@ -585,7 +639,9 @@ export function GroupSeedingMatrixPanel({
         setActiveCell(null);
         setRunnerState({
           mode: "REVIEW_WAITING",
-          title: col.title,
+          title: options?.sectionLabel
+            ? `${col.title} (${options.sectionLabel})`
+            : col.title,
           queue: waitingItems,
           currentIndex: 0,
           savedByIndex: {},
@@ -607,11 +663,16 @@ export function GroupSeedingMatrixPanel({
       return;
     }
 
-    let ordered = targetGroups;
+    // Tự ưu tiên chạy Group Đăng luôn (OPEN) trước -> rồi mới tới Group Chờ duyệt (APPROVAL_REQUIRED)
+    const rulePriority = (r: CommunityGroupRuleValue) =>
+      r === "OPEN" ? 0 : r === "APPROVAL_REQUIRED" ? 1 : 2;
+    let ordered = [...targetGroups].sort(
+      (a, b) => rulePriority(a.postingRule) - rulePriority(b.postingRule)
+    );
     if (options?.startGroupId) {
-      const idx = targetGroups.findIndex((g) => g.id === options.startGroupId);
+      const idx = ordered.findIndex((g) => g.id === options.startGroupId);
       if (idx > 0) {
-        ordered = [...targetGroups.slice(idx), ...targetGroups.slice(0, idx)];
+        ordered = [...ordered.slice(idx), ...ordered.slice(0, idx)];
       }
     }
 
@@ -623,7 +684,9 @@ export function GroupSeedingMatrixPanel({
     setActiveCell(null);
     setRunnerState({
       mode: "SEED_POST",
-      title: col.title,
+      title: options?.sectionLabel
+        ? `${col.title} (${options.sectionLabel})`
+        : col.title,
       queue,
       currentIndex: 0,
       savedByIndex: {},
@@ -816,6 +879,58 @@ export function GroupSeedingMatrixPanel({
     );
   }
 
+  async function handleQuickGroupRule(
+    group: CommunityGroupItem,
+    nextRule: CommunityGroupRuleValue
+  ) {
+    setBusyKey(`rule:${group.id}`);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/groups`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ groupId: group.id, postingRule: nextRule }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không đổi được quy chế đăng.", "error");
+        return;
+      }
+      onBundleChange(data.bundle);
+      showToast(
+        `${group.name} → ${GROUP_RULE_META[nextRule].shortLabel}`
+      );
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleBulkRule(nextRule: CommunityGroupRuleValue) {
+    if (selectedGroupIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await fetch(`/api/projects/${projectId}/groups`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          groupIds: selectedGroupIds,
+          postingRule: nextRule,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        showToast(data.error || "Không đổi quy chế hàng loạt được.", "error");
+        return;
+      }
+      onBundleChange(data.bundle);
+      setSelectedGroupIds([]);
+      showToast(
+        `Đã chuyển ${data.updatedCount} group → ${GROUP_RULE_META[nextRule].shortLabel}`
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   async function handleQuickGroupHealth(
     group: CommunityGroupItem,
     nextHealth: CommunityGroupHealthValue
@@ -850,8 +965,7 @@ export function GroupSeedingMatrixPanel({
         body: JSON.stringify({
           name: quickGroupName.trim(),
           groupType: quickGroupType,
-          postingRule:
-            quickGroupType === "FB_SEEDING" ? "APPROVAL_REQUIRED" : "OPEN",
+          postingRule: quickGroupRule,
           healthStatus: "HEALTHY",
           picId: currentUserId,
         }),
@@ -1099,15 +1213,838 @@ export function GroupSeedingMatrixPanel({
     );
   }
 
-  function toggleAllFiltered() {
-    if (allFilteredSelected) {
-      const vis = new Set(filteredGroups.map((g) => g.id));
+  function toggleSectionGroups(sectionGroups: CommunityGroupItem[]) {
+    const allSelected =
+      sectionGroups.length > 0 &&
+      sectionGroups.every((g) => selectedSet.has(g.id));
+    if (allSelected) {
+      const vis = new Set(sectionGroups.map((g) => g.id));
       setSelectedGroupIds((prev) => prev.filter((id) => !vis.has(id)));
     } else {
       setSelectedGroupIds((prev) =>
-        Array.from(new Set([...prev, ...filteredGroups.map((g) => g.id)]))
+        Array.from(new Set([...prev, ...sectionGroups.map((g) => g.id)]))
       );
     }
+  }
+
+  function renderMatrixSectionCard(opts: {
+    sectionKey: "OPEN" | "APPROVAL_REQUIRED" | "OTHER";
+    title: string;
+    subtitle: string;
+    sectionGroups: CommunityGroupItem[];
+    frameClass: string;
+    emptyFrameClass: string;
+    headerBgClass: string;
+    titleClass: string;
+    badgeClass: string;
+    theadBgClass: string;
+    leftBorderAccentClass: string;
+    runBtnClass: string;
+    icon: React.ReactNode;
+    emptyHint: string;
+    showAddColInHeader: boolean;
+  }) {
+    const {
+      sectionKey,
+      title,
+      subtitle,
+      sectionGroups,
+      frameClass,
+      emptyFrameClass,
+      headerBgClass,
+      titleClass,
+      badgeClass,
+      theadBgClass,
+      leftBorderAccentClass,
+      runBtnClass,
+      icon,
+      emptyHint,
+      showAddColInHeader,
+    } = opts;
+
+    const isCollapsed = Boolean(collapsedSections[sectionKey]);
+    const sectionAllSelected =
+      sectionGroups.length > 0 &&
+      sectionGroups.every((g) => selectedSet.has(g.id));
+    const sectionGroupIds = sectionGroups.map((g) => g.id);
+
+    // Tìm bài mới nhất còn group chưa đăng trong khung này để hiện nút "▶ Chạy khung này"
+    const primaryCol = postColumns[0] ?? null;
+    const primaryColRemaining = primaryCol
+      ? sectionGroups.filter((g) => {
+          if (g.healthStatus === "RESTRICTED" || g.healthStatus === "PAUSED") {
+            return false;
+          }
+          const d = dispatchByCellKey.get(`${g.id}__${primaryCol.key}`);
+          return !d || d.status === "PENDING";
+        }).length
+      : 0;
+
+    if (sectionGroups.length === 0) {
+      return (
+        <div
+          key={sectionKey}
+          data-testid={`matrix-section-${sectionKey}`}
+          className={`rounded-[20px] border-2 border-dashed px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs ${emptyFrameClass}`}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`inline-flex items-center gap-1.5 font-black ${titleClass}`}>
+              {icon}
+              {title}
+            </span>
+            <span className={`rounded-full px-2 py-0.5 text-[10.5px] font-black ${badgeClass}`}>
+              0
+            </span>
+            <span className="text-[11px] text-slate-500">{emptyHint}</span>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        key={sectionKey}
+        data-testid={`matrix-section-${sectionKey}`}
+        className={`rounded-[22px] border-2 bg-white shadow-sm overflow-hidden flex flex-col ${frameClass}`}
+      >
+        {/* Dải tiêu đề khung màu phân tách rõ ràng */}
+        <div
+          className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${headerBgClass}`}
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-black tracking-tight ${titleClass}`}
+            >
+              {icon}
+              {title}
+            </span>
+            <span
+              data-testid={`matrix-section-count-${sectionKey}`}
+              className={`rounded-full px-2 py-0.5 text-[10.5px] font-black tabular-nums ${badgeClass}`}
+            >
+              {sectionGroups.length} group
+            </span>
+            <span className="hidden md:inline text-[11px] font-medium text-slate-500">
+              • {subtitle}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {primaryCol && primaryColRemaining > 0 && (
+              <button
+                type="button"
+                data-testid={`section-run-${sectionKey}`}
+                onClick={() =>
+                  startPostSeedingRunner(primaryCol, {
+                    onlyGroupIds: sectionGroupIds,
+                    sectionLabel: title,
+                  })
+                }
+                title={`Chạy seeding liên tục cho bài "${primaryCol.title}" riêng trong khung ${title}`}
+                className={`rounded-xl px-2.5 py-1 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition ${runBtnClass}`}
+              >
+                <Play className="w-2.5 h-2.5 fill-current" />
+                Chạy nhóm này ({primaryColRemaining})
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                setCollapsedSections((prev) => ({
+                  ...prev,
+                  [sectionKey]: !prev[sectionKey],
+                }))
+              }
+              className="rounded-xl bg-white/80 hover:bg-white border border-slate-200/80 px-2 py-1 text-[11px] font-bold text-slate-600 inline-flex items-center gap-1 cursor-pointer transition"
+            >
+              {isCollapsed ? (
+                <>
+                  Mở rộng
+                  <ChevronDown className="w-3.5 h-3.5" />
+                </>
+              ) : (
+                <>
+                  Thu gọn
+                  <ChevronUp className="w-3.5 h-3.5" />
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {!isCollapsed && (
+          <div className="overflow-auto max-h-[54vh]">
+            <table className="w-max min-w-full border-collapse text-xs">
+              <thead className="sticky top-0 z-30">
+                <tr className={`border-b border-slate-200 ${theadBgClass}`}>
+                  <th
+                    className={`sticky left-0 z-40 border-r-2 border-slate-200/90 px-3.5 py-2.5 text-left align-middle w-[290px] min-w-[290px] max-w-[290px] ${theadBgClass}`}
+                  >
+                    <label className="inline-flex items-center gap-2 font-extrabold text-slate-800 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={sectionAllSelected}
+                        onChange={() => toggleSectionGroups(sectionGroups)}
+                        aria-label={`Chọn tất cả ${title}`}
+                        className="rounded border-slate-300 text-teal-600 cursor-pointer"
+                      />
+                      <span>GROUP ({sectionGroups.length})</span>
+                    </label>
+                  </th>
+
+                  {postColumns.map((col, idx) => {
+                    let pubCount = 0;
+                    let remainingSeedCount = 0;
+                    let waitingColCount = 0;
+                    for (const g of sectionGroups) {
+                      const d = dispatchByCellKey.get(`${g.id}__${col.key}`);
+                      if (d?.status === "PUBLISHED") {
+                        pubCount += 1;
+                      } else if (d?.status === "WAITING_APPROVAL") {
+                        waitingColCount += 1;
+                      } else if (
+                        (!d || d.status === "PENDING") &&
+                        g.healthStatus !== "RESTRICTED" &&
+                        g.healthStatus !== "PAUSED"
+                      ) {
+                        remainingSeedCount += 1;
+                      }
+                    }
+
+                    return (
+                      <th
+                        key={col.key}
+                        data-testid={`matrix-col-header-${sectionKey}-${col.key}`}
+                        className={`border-r border-slate-200/80 px-3 py-2 text-left align-top min-w-[235px] max-w-[260px] ${
+                          idx % 2 === 0 ? "bg-white/70" : "bg-white"
+                        }`}
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (col.taskId) onOpenPostEditor(col.taskId);
+                              }}
+                              title={
+                                col.taskId
+                                  ? `Bấm để sửa bài gốc & ấn phẩm: ${col.title}`
+                                  : col.title
+                              }
+                              className={`text-left font-extrabold text-slate-900 leading-snug line-clamp-1 ${
+                                col.taskId
+                                  ? "hover:text-teal-700 cursor-pointer"
+                                  : ""
+                              }`}
+                            >
+                              {col.title}
+                            </button>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${
+                                sectionGroups.length > 0 &&
+                                pubCount === sectionGroups.length
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-700"
+                              }`}
+                            >
+                              {pubCount}/{sectionGroups.length}
+                            </span>
+                          </div>
+
+                          {col.sourceLabel && (
+                            <div
+                              className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 px-2 py-0.5 text-[10px] font-bold max-w-full truncate"
+                              title={`Chuyển tiếp từ: ${col.sourceLabel}`}
+                            >
+                              <span className="shrink-0">↪</span>
+                              <span className="truncate">{col.sourceLabel}</span>
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
+                            <div className="flex items-center gap-1">
+                              {remainingSeedCount > 0 ? (
+                                <button
+                                  type="button"
+                                  data-testid={`matrix-col-run-seeding-${sectionKey}-${col.key}`}
+                                  onClick={() =>
+                                    startPostSeedingRunner(col, {
+                                      onlyGroupIds: sectionGroupIds,
+                                      sectionLabel: title,
+                                    })
+                                  }
+                                  title={`Chạy seeding liên tục qua ${remainingSeedCount} group chưa đăng trong khung ${title}`}
+                                  className={`rounded-lg px-2 py-0.5 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition ${runBtnClass}`}
+                                >
+                                  <Play className="w-2.5 h-2.5 fill-current" />
+                                  Chạy ({remainingSeedCount})
+                                </button>
+                              ) : waitingColCount > 0 ? (
+                                <button
+                                  type="button"
+                                  data-testid={`matrix-col-review-waiting-${sectionKey}-${col.key}`}
+                                  onClick={() => startWaitingReviewRunner(col)}
+                                  title={`Soát ${waitingColCount} group đang Chờ duyệt của bài này`}
+                                  className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2 py-0.5 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition"
+                                >
+                                  <Clock className="w-2.5 h-2.5" />
+                                  Soát ({waitingColCount})
+                                </button>
+                              ) : null}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const txt = (
+                                    col.caption || col.title
+                                  ).trim();
+                                  void navigator.clipboard.writeText(txt);
+                                  showToast(`Đã copy "${col.title}"!`);
+                                }}
+                                className="rounded-lg bg-white hover:bg-teal-50 border border-slate-200 text-slate-600 hover:text-teal-800 px-2 py-0.5 font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <Copy className="w-2.5 h-2.5" />
+                                Copy
+                              </button>
+                              {col.deliverables.length > 0 && (
+                                <a
+                                  href={col.deliverables[0].url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-1.5 py-0.5 font-bold inline-flex items-center gap-0.5"
+                                  title="Mở ấn phẩm đính kèm"
+                                >
+                                  <ImageIcon className="w-2.5 h-2.5" />
+                                  {col.deliverables.length}
+                                </a>
+                              )}
+                            </div>
+
+                            {col.taskId && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenPostEditor(col.taskId!)}
+                                className="text-[10.5px] font-bold text-slate-400 hover:text-teal-700 cursor-pointer"
+                              >
+                                Sửa
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </th>
+                    );
+                  })}
+
+                  {showAddColInHeader ? (
+                    <th className="bg-[#F9FBFF] px-3 py-2 text-left align-middle min-w-[165px]">
+                      {quickColOpen ? (
+                        <form
+                          onSubmit={handleQuickAddPostColumn}
+                          className="space-y-1.5"
+                        >
+                          <input
+                            type="text"
+                            autoFocus
+                            data-testid="matrix-quick-col-input"
+                            value={quickColTitle}
+                            onChange={(e) => setQuickColTitle(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Escape") setQuickColOpen(false);
+                            }}
+                            placeholder="Tiêu đề bài mới..."
+                            className="w-full rounded-xl border border-teal-400 bg-white px-2.5 py-1 text-xs font-semibold focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="submit"
+                              data-testid="matrix-quick-col-submit"
+                              disabled={addingQuickCol || !quickColTitle.trim()}
+                              className="rounded-lg bg-teal-600 text-white px-2.5 py-1 text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                            >
+                              {addingQuickCol ? "..." : "Thêm"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setQuickColOpen(false)}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-500 cursor-pointer"
+                            >
+                              Hủy
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          data-testid="matrix-quick-col-open-btn"
+                          onClick={() => setQuickColOpen(true)}
+                          className="w-full rounded-xl border border-dashed border-slate-300 hover:border-teal-400 bg-white hover:bg-teal-50/60 text-slate-500 hover:text-teal-800 px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          Thêm cột bài
+                        </button>
+                      )}
+                    </th>
+                  ) : (
+                    <th className="bg-white/50 min-w-[40px]" />
+                  )}
+                </tr>
+              </thead>
+
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {sectionGroups.map((g) => {
+                  const typeMeta = GROUP_TYPE_META[g.groupType];
+                  const healthMeta = GROUP_HEALTH_META[g.healthStatus];
+                  const ruleMeta = GROUP_RULE_META[g.postingRule];
+                  const recency = formatGroupPostRecency(
+                    g.lastPostedAt,
+                    todayYmd
+                  );
+                  const checked = selectedSet.has(g.id);
+                  const healthBusy = busyKey === `health:${g.id}`;
+                  const ruleBusy = busyKey === `rule:${g.id}`;
+
+                  return (
+                    <tr
+                      key={g.id}
+                      data-testid={`matrix-row-${g.id}`}
+                      className={`transition ${
+                        checked ? "bg-teal-50/35" : "hover:bg-blue-50/15"
+                      }`}
+                    >
+                      <td
+                        className={`sticky left-0 z-20 border-l-4 ${leftBorderAccentClass} border-r-2 border-slate-200/90 px-3 py-2.5 align-middle shadow-[4px_0_10px_-6px_rgba(15,23,42,0.1)] ${
+                          checked ? "bg-[#EFFCF9]" : "bg-white"
+                        }`}
+                      >
+                        <div className="flex items-start gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleGroupCheck(g.id)}
+                            aria-label={`Chọn ${g.name}`}
+                            className="mt-1 rounded border-slate-300 text-teal-600 cursor-pointer shrink-0"
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-1">
+                              <PlatformLogo
+                                platform={typeMeta.platformIcon}
+                                size="xs"
+                              />
+                              <button
+                                type="button"
+                                data-testid={`group-edit-name-${g.id}`}
+                                onClick={() =>
+                                  setGroupEditorState({ open: true, group: g })
+                                }
+                                title="Bấm để sửa thông tin, luật hoặc gỡ group"
+                                className="font-extrabold text-slate-900 hover:text-teal-700 text-left truncate cursor-pointer"
+                              >
+                                {g.name}
+                              </button>
+                              {g.url && (
+                                <a
+                                  href={g.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  title="Mở Group"
+                                  className="text-blue-500 hover:text-blue-700 p-0.5 shrink-0"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                </a>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1">
+                              <span
+                                className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${typeMeta.badgeClass}`}
+                              >
+                                {typeMeta.shortLabel}
+                              </span>
+
+                              {/* Đổi quy chế Đăng luôn / Chờ duyệt 1 chạm */}
+                              <div
+                                className={
+                                  ruleBusy ? "opacity-50 pointer-events-none" : ""
+                                }
+                              >
+                                <FilterSelectDropdown
+                                  value={g.postingRule}
+                                  onChange={(v) =>
+                                    void handleQuickGroupRule(
+                                      g,
+                                      v as CommunityGroupRuleValue
+                                    )
+                                  }
+                                  ariaLabel={`Quy chế đăng ${g.name}`}
+                                  compact
+                                  wrapperClassName="w-auto inline-block"
+                                  buttonClassName={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${ruleMeta.badgeClass}`}
+                                  options={[
+                                    { value: "OPEN", label: "⚡ Đăng luôn" },
+                                    {
+                                      value: "APPROVAL_REQUIRED",
+                                      label: "⏳ Chờ duyệt",
+                                    },
+                                    {
+                                      value: "COMMENT_ONLY",
+                                      label: "💬 Chỉ cmt",
+                                    },
+                                    {
+                                      value: "ADMIN_ONLY",
+                                      label: "🔒 Chỉ Admin",
+                                    },
+                                  ]}
+                                />
+                              </div>
+
+                              <div
+                                className={
+                                  healthBusy
+                                    ? "opacity-50 pointer-events-none"
+                                    : ""
+                                }
+                              >
+                                <FilterSelectDropdown
+                                  value={g.healthStatus}
+                                  onChange={(v) =>
+                                    void handleQuickGroupHealth(
+                                      g,
+                                      v as CommunityGroupHealthValue
+                                    )
+                                  }
+                                  ariaLabel={`Tình trạng ${g.name}`}
+                                  compact
+                                  wrapperClassName="w-auto inline-block"
+                                  leadingIcon={
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${healthMeta.dotClass}`}
+                                    />
+                                  }
+                                  buttonClassName={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold ${healthMeta.badgeClass}`}
+                                  options={[
+                                    { value: "HEALTHY", label: "Tốt" },
+                                    { value: "WATCH", label: "Duyệt khó" },
+                                    { value: "RESTRICTED", label: "Bị chặn" },
+                                    { value: "PAUSED", label: "Tạm dừng" },
+                                  ]}
+                                />
+                              </div>
+
+                              {g.memberCount > 0 && (
+                                <span className="text-[10px] font-semibold text-slate-400">
+                                  {formatMemberCount(g.memberCount)}
+                                </span>
+                              )}
+
+                              <span
+                                data-testid={`group-recency-${g.id}`}
+                                title={recency.tooltip}
+                                className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold inline-flex items-center gap-0.5 ${recency.badgeClass}`}
+                              >
+                                {recency.level === "TODAY" && (
+                                  <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
+                                )}
+                                {recency.label}
+                              </span>
+
+                              {g.groupType !== "ZALO" && (
+                                <button
+                                  type="button"
+                                  data-testid={`group-row-cmt-btn-${g.id}`}
+                                  onClick={(e) => openRowCommentPopover(e, g)}
+                                  title="Ghi nhanh Comment Seeding theo ngày (2 chạm)"
+                                  className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold inline-flex items-center gap-0.5 cursor-pointer transition ${
+                                    g.stats.totalComments > 0
+                                      ? "bg-violet-50 hover:bg-violet-100 border-violet-200 text-violet-700"
+                                      : "bg-slate-50 hover:bg-violet-50 border-slate-200 text-slate-400 hover:text-violet-700"
+                                  }`}
+                                >
+                                  <MessageCircle className="w-2.5 h-2.5" />
+                                  {g.stats.totalComments}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      {postColumns.map((col, colIdx) => {
+                        const cellKey = `${g.id}__${col.key}`;
+                        const d = dispatchByCellKey.get(cellKey) ?? null;
+                        const cellCmts = col.taskId
+                          ? commentsByCellKey.get(
+                              `${g.id}__task:${col.taskId}`
+                            ) ?? []
+                          : [];
+                        const cmtSum = cellCmts.reduce(
+                          (acc, c) => acc + c.commentCount,
+                          0
+                        );
+                        const isBusy = busyKey === cellKey;
+                        const isInlineLinkOpen =
+                          inlineLinkCell?.cellKey === cellKey;
+                        const isSelectedCell =
+                          effectiveCell?.groupId === g.id &&
+                          effectiveCell?.columnKey === col.key;
+
+                        const hasContent = Boolean(d || cmtSum > 0);
+                        const stMeta = d ? DISPATCH_STATUS_META[d.status] : null;
+
+                        return (
+                          <td
+                            key={col.key}
+                            data-testid={`matrix-cell-${g.id}-${col.key}`}
+                            className={`group/cell border-r border-slate-100 px-2.5 py-2 align-middle ${
+                              isSelectedCell
+                                ? "bg-teal-50/70 ring-2 ring-inset ring-teal-400"
+                                : colIdx % 2 === 0
+                                  ? "bg-[#FCFDFE]"
+                                  : "bg-white"
+                            } ${isBusy ? "opacity-50 pointer-events-none" : ""}`}
+                          >
+                            {!hasContent && !isInlineLinkOpen ? (
+                              <div className="relative min-h-[46px] flex items-center justify-center">
+                                <button
+                                  type="button"
+                                  data-testid={`cell-empty-open-${g.id}-${col.key}`}
+                                  onClick={() =>
+                                    setActiveCell({
+                                      groupId: g.id,
+                                      columnKey: col.key,
+                                    })
+                                  }
+                                  title="Bấm để đăng bài, dán link, sửa mở bài hoặc ghi cmt"
+                                  className="rounded-xl border border-dashed border-slate-300/90 hover:border-teal-400 bg-white hover:bg-teal-50 text-slate-400 hover:text-teal-700 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-0.5 opacity-45 group-hover/cell:opacity-100 cursor-pointer transition"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  data-testid={`cell-empty-quick-pub-${g.id}-${col.key}`}
+                                  onClick={() =>
+                                    void upsertCell(
+                                      g.id,
+                                      col,
+                                      {
+                                        status:
+                                          g.postingRule === "APPROVAL_REQUIRED"
+                                            ? "WAITING_APPROVAL"
+                                            : "PUBLISHED",
+                                      },
+                                      g.postingRule === "APPROVAL_REQUIRED"
+                                        ? `${g.name} → Chờ duyệt!`
+                                        : `${g.name} → Đã lên bài!`
+                                    )
+                                  }
+                                  title={
+                                    g.postingRule === "APPROVAL_REQUIRED"
+                                      ? "Đánh dấu Chờ duyệt ngay (1 chạm)"
+                                      : "Đánh dấu Đã lên bài ngay (1 chạm)"
+                                  }
+                                  className={`absolute right-0.5 opacity-0 pointer-events-none group-hover/cell:opacity-100 group-hover/cell:pointer-events-auto inline-flex items-center gap-0.5 rounded-xl border px-2 py-1 text-[10px] font-extrabold cursor-pointer transition ${
+                                    g.postingRule === "APPROVAL_REQUIRED"
+                                      ? "bg-amber-50 hover:bg-amber-100 border-amber-200 text-amber-800"
+                                      : "bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-700"
+                                  }`}
+                                >
+                                  {g.postingRule === "APPROVAL_REQUIRED" ? (
+                                    <>
+                                      <Clock className="w-3 h-3" />
+                                      Chờ duyệt
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Check className="w-3 h-3" />
+                                      Đã lên
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5 min-h-[46px] flex flex-col justify-center">
+                                <div className="flex items-center justify-between gap-1">
+                                  <FilterSelectDropdown
+                                    value={d?.status ?? "PENDING"}
+                                    onChange={(v) =>
+                                      void upsertCell(
+                                        g.id,
+                                        col,
+                                        { status: v },
+                                        `${g.name} → ${
+                                          DISPATCH_STATUS_META[
+                                            v as GroupDispatchStatusValue
+                                          ].shortLabel
+                                        }`
+                                      )
+                                    }
+                                    ariaLabel={`Trạng thái ${g.name}`}
+                                    compact
+                                    wrapperClassName="w-auto inline-block"
+                                    leadingIcon={
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                          stMeta?.dotClass ?? "bg-slate-400"
+                                        }`}
+                                      />
+                                    }
+                                    buttonClassName={`rounded-xl border px-2 py-0.5 text-[10.5px] font-extrabold ${
+                                      stMeta?.badgeClass ??
+                                      DISPATCH_STATUS_META.PENDING.badgeClass
+                                    }`}
+                                    options={[
+                                      { value: "PENDING", label: "Chưa đăng" },
+                                      {
+                                        value: "WAITING_APPROVAL",
+                                        label: "Chờ duyệt",
+                                      },
+                                      { value: "PUBLISHED", label: "Đã lên" },
+                                      { value: "REJECTED", label: "Bị xóa" },
+                                    ]}
+                                  />
+
+                                  <div className="flex items-center gap-0.5 shrink-0">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleCopyCellAndOpen(g, col, d)
+                                      }
+                                      title="Copy nội dung & mở Group"
+                                      className="p-1 rounded-lg text-slate-400 hover:text-teal-700 hover:bg-teal-50 cursor-pointer"
+                                    >
+                                      <Copy className="w-3 h-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      data-testid={`cell-open-drawer-${g.id}-${col.key}`}
+                                      onClick={() =>
+                                        setActiveCell({
+                                          groupId: g.id,
+                                          columnKey: col.key,
+                                        })
+                                      }
+                                      title="Chỉnh mở bài, xem ấn phẩm, nick & cmt"
+                                      className="p-1 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
+                                    >
+                                      <MoreHorizontal className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {isInlineLinkOpen ? (
+                                  <div className="flex items-center gap-1">
+                                    <input
+                                      type="text"
+                                      autoFocus
+                                      data-testid={`cell-inline-link-input-${g.id}-${col.key}`}
+                                      value={inlineLinkCell.value}
+                                      onChange={(e) =>
+                                        setInlineLinkCell((prev) =>
+                                          prev
+                                            ? { ...prev, value: e.target.value }
+                                            : null
+                                        )
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (e.key === "Enter") {
+                                          e.preventDefault();
+                                          void handleSaveInlineLink();
+                                        } else if (e.key === "Escape") {
+                                          setInlineLinkCell(null);
+                                        }
+                                      }}
+                                      placeholder="Dán link + Enter..."
+                                      className="w-full rounded-lg border border-teal-400 bg-white px-2 py-0.5 text-[10.5px] focus:outline-none"
+                                    />
+                                    <button
+                                      type="button"
+                                      data-testid={`cell-inline-link-save-${g.id}-${col.key}`}
+                                      onClick={() => void handleSaveInlineLink()}
+                                      className="p-1 rounded-lg bg-teal-600 text-white cursor-pointer shrink-0"
+                                    >
+                                      <Check className="w-3 h-3" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                                    {d?.publishedUrl ? (
+                                      <a
+                                        href={d.publishedUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        data-testid={`cell-link-open-${g.id}-${col.key}`}
+                                        className="inline-flex items-center gap-0.5 font-extrabold text-emerald-700 hover:underline"
+                                      >
+                                        <Link2 className="w-3 h-3 shrink-0" />
+                                        Xem bài
+                                      </a>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        data-testid={`cell-add-link-${g.id}-${col.key}`}
+                                        onClick={() =>
+                                          setInlineLinkCell({
+                                            cellKey,
+                                            groupId: g.id,
+                                            col,
+                                            value: d?.publishedUrl || "",
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-0.5 font-bold text-slate-400 hover:text-teal-700 cursor-pointer"
+                                      >
+                                        <Link2 className="w-3 h-3" />
+                                        Dán link
+                                      </button>
+                                    )}
+
+                                    {d?.taskId && d.customContent && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setActiveCell({
+                                            groupId: g.id,
+                                            columnKey: col.key,
+                                          })
+                                        }
+                                        title={d.customContent}
+                                        className="rounded-md bg-violet-50 text-violet-700 border border-violet-200 px-1 py-0.5 text-[9.5px] font-extrabold cursor-pointer"
+                                      >
+                                        ✏️ Customize
+                                      </button>
+                                    )}
+
+                                    {cmtSum > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setActiveCell({
+                                            groupId: g.id,
+                                            columnKey: col.key,
+                                          })
+                                        }
+                                        className="rounded-md bg-violet-100 text-violet-800 px-1.5 py-0.5 text-[9.5px] font-black cursor-pointer"
+                                      >
+                                        💬 +{cmtSum}
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        );
+                      })}
+
+                      <td className="bg-slate-50/20" />
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
   }
 
   const content = (
@@ -1384,23 +2321,60 @@ export function GroupSeedingMatrixPanel({
             />
           )}
 
-          <FilterSelectDropdown
-            value={healthFilter}
-            onChange={(v) =>
-              setHealthFilter(v as "ALL" | CommunityGroupHealthValue)
-            }
-            ariaLabel="Lọc tình trạng group"
-            compact
-            wrapperClassName="w-full sm:w-36 sm:ml-auto shrink-0"
-            buttonClassName="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
-            options={[
-              { value: "ALL", label: "Mọi tình trạng" },
-              { value: "HEALTHY", label: "Hoạt động tốt" },
-              { value: "WATCH", label: "Duyệt khó" },
-              { value: "RESTRICTED", label: "Bị chặn / Khóa" },
-              { value: "PAUSED", label: "Tạm dừng" },
-            ]}
-          />
+          <div className="flex items-center gap-1.5 sm:ml-auto shrink-0">
+            <FilterSelectDropdown
+              value={ruleFilter}
+              onChange={(v) =>
+                setRuleFilter(
+                  v as "ALL" | "OPEN" | "APPROVAL_REQUIRED" | "OTHER"
+                )
+              }
+              ariaLabel="Lọc quy chế đăng bài"
+              compact
+              wrapperClassName="w-auto shrink-0"
+              buttonClassName={`rounded-xl border px-2.5 py-1 text-[11px] font-extrabold ${
+                ruleFilter === "OPEN"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                  : ruleFilter === "APPROVAL_REQUIRED"
+                    ? "border-amber-300 bg-amber-50 text-amber-800"
+                    : "border-slate-200 bg-white text-slate-700"
+              }`}
+              options={[
+                { value: "ALL", label: "Mọi quy chế" },
+                { value: "OPEN", label: `⚡ Đăng luôn (${ruleCounts.open})` },
+                {
+                  value: "APPROVAL_REQUIRED",
+                  label: `⏳ Chờ duyệt (${ruleCounts.approval})`,
+                },
+                ...(ruleCounts.other > 0
+                  ? [
+                      {
+                        value: "OTHER",
+                        label: `💬 Chỉ cmt / Admin (${ruleCounts.other})`,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+
+            <FilterSelectDropdown
+              value={healthFilter}
+              onChange={(v) =>
+                setHealthFilter(v as "ALL" | CommunityGroupHealthValue)
+              }
+              ariaLabel="Lọc tình trạng group"
+              compact
+              wrapperClassName="w-auto shrink-0"
+              buttonClassName="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700"
+              options={[
+                { value: "ALL", label: "Mọi tình trạng" },
+                { value: "HEALTHY", label: "Hoạt động tốt" },
+                { value: "WATCH", label: "Duyệt khó" },
+                { value: "RESTRICTED", label: "Bị chặn / Khóa" },
+                { value: "PAUSED", label: "Tạm dừng" },
+              ]}
+            />
+          </div>
         </div>
 
         {/* Thanh hành động hàng loạt — CHỈ HIỆN khi tick chọn >= 1 dòng Group */}
@@ -1449,6 +2423,7 @@ export function GroupSeedingMatrixPanel({
                       if (col) {
                         startPostSeedingRunner(col, {
                           onlyGroupIds: selectedGroupIds,
+                          allowRestricted: true,
                         });
                       }
                     }}
@@ -1479,6 +2454,26 @@ export function GroupSeedingMatrixPanel({
                   </button>
                 </>
               )}
+
+              <FilterSelectDropdown
+                value=""
+                onChange={(v) => {
+                  if (!v) return;
+                  void handleBulkRule(v as CommunityGroupRuleValue);
+                }}
+                ariaLabel="Đổi quy chế đăng"
+                compact
+                wrapperClassName="w-auto inline-block"
+                buttonClassName="rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white px-2.5 py-1 text-xs font-bold"
+                chevronClassName="text-white/80"
+                options={[
+                  { value: "", label: "Đổi quy chế..." },
+                  { value: "OPEN", label: "⚡ Đăng luôn" },
+                  { value: "APPROVAL_REQUIRED", label: "⏳ Chờ duyệt" },
+                  { value: "COMMENT_ONLY", label: "💬 Chỉ đi cmt" },
+                  { value: "ADMIN_ONLY", label: "🔒 Chỉ Admin" },
+                ]}
+              />
 
               <FilterSelectDropdown
                 value=""
@@ -1564,663 +2559,145 @@ export function GroupSeedingMatrixPanel({
         </div>
       ) : (
         <div
-          className={`clay-card rounded-[24px] overflow-hidden flex flex-col ${
-            fullscreen ? "flex-1 min-h-0" : ""
+          className={`space-y-3.5 ${
+            fullscreen ? "flex-1 min-h-0 overflow-y-auto pr-0.5" : ""
           }`}
         >
-          <div
-            className={`overflow-auto ${
-              fullscreen ? "flex-1" : "max-h-[74vh]"
-            }`}
-          >
-            <table className="w-max min-w-full border-collapse text-xs">
-              <thead className="sticky top-0 z-30">
-                <tr className="bg-[#F2F7FF] border-b border-slate-200">
-                  {/* Cột trái cố định: GROUP */}
-                  <th className="sticky left-0 z-40 bg-[#F2F7FF] border-r-2 border-slate-200/90 px-3.5 py-3 text-left align-middle w-[270px] min-w-[270px] max-w-[270px]">
-                    <label className="inline-flex items-center gap-2 font-extrabold text-slate-800 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={allFilteredSelected}
-                        onChange={toggleAllFiltered}
-                        aria-label="Chọn tất cả group"
-                        className="rounded border-slate-300 text-teal-600 cursor-pointer"
-                      />
-                      <span>GROUP ({filteredGroups.length})</span>
-                    </label>
-                  </th>
+          {/* KHUNG MÀU 1 (Xanh lá): GROUP ĐĂNG LUÔN */}
+          {(ruleFilter === "ALL" || ruleFilter === "OPEN") &&
+            renderMatrixSectionCard({
+              sectionKey: "OPEN",
+              title: "Group Đăng Luôn",
+              subtitle: "Đăng xong lên ngay, có link liền",
+              sectionGroups: groupedSections.openList,
+              frameClass: "border-emerald-300/95",
+              emptyFrameClass: "border-emerald-200 bg-emerald-50/25",
+              headerBgClass:
+                "bg-gradient-to-r from-emerald-50 via-teal-50/70 to-emerald-50/30 border-emerald-200/80",
+              titleClass: "text-emerald-900",
+              badgeClass:
+                "bg-emerald-100 text-emerald-800 border border-emerald-200",
+              theadBgClass: "bg-emerald-50/45",
+              leftBorderAccentClass: "border-l-emerald-500",
+              runBtnClass: "bg-emerald-600 hover:bg-emerald-700 text-white",
+              icon: <Zap className="w-4 h-4 text-emerald-600 fill-emerald-200" />,
+              emptyHint:
+                "Chưa có group Đăng luôn khớp bộ lọc — đổi quy chế trên dòng group hoặc thêm mới bên dưới.",
+              showAddColInHeader: true,
+            })}
 
-                  {/* Các cột Bài viết gốc (1 cột gọn thoáng/bài) */}
-                  {postColumns.map((col, idx) => {
-                    let pubCount = 0;
-                    let remainingSeedCount = 0;
-                    let waitingColCount = 0;
-                    for (const g of filteredGroups) {
-                      const d = dispatchByCellKey.get(`${g.id}__${col.key}`);
-                      if (d?.status === "PUBLISHED") {
-                        pubCount += 1;
-                      } else if (d?.status === "WAITING_APPROVAL") {
-                        waitingColCount += 1;
-                      } else if (
-                        (!d || d.status === "PENDING") &&
-                        g.healthStatus !== "RESTRICTED" &&
-                        g.healthStatus !== "PAUSED"
-                      ) {
-                        remainingSeedCount += 1;
-                      }
-                    }
+          {/* KHUNG MÀU 2 (Vàng cam): GROUP CHỜ DUYỆT */}
+          {(ruleFilter === "ALL" || ruleFilter === "APPROVAL_REQUIRED") &&
+            renderMatrixSectionCard({
+              sectionKey: "APPROVAL_REQUIRED",
+              title: "Group Chờ Duyệt",
+              subtitle: "Cần gửi sớm để chờ Admin nhóm phê duyệt",
+              sectionGroups: groupedSections.approvalList,
+              frameClass: "border-amber-300/95",
+              emptyFrameClass: "border-amber-200 bg-amber-50/25",
+              headerBgClass:
+                "bg-gradient-to-r from-amber-50 via-orange-50/60 to-amber-50/30 border-amber-200/80",
+              titleClass: "text-amber-900",
+              badgeClass:
+                "bg-amber-100 text-amber-800 border border-amber-200",
+              theadBgClass: "bg-amber-50/45",
+              leftBorderAccentClass: "border-l-amber-500",
+              runBtnClass: "bg-amber-500 hover:bg-amber-600 text-white",
+              icon: <Clock className="w-4 h-4 text-amber-600" />,
+              emptyHint:
+                "Chưa có group Chờ duyệt khớp bộ lọc — đổi quy chế trên dòng group hoặc thêm mới bên dưới.",
+              showAddColInHeader:
+                ruleFilter === "APPROVAL_REQUIRED" ||
+                groupedSections.openList.length === 0,
+            })}
 
-                    return (
-                      <th
-                        key={col.key}
-                        data-testid={`matrix-col-header-${col.key}`}
-                        className={`border-r border-slate-200/80 px-3 py-2.5 text-left align-top min-w-[235px] max-w-[260px] ${
-                          idx % 2 === 0 ? "bg-[#F6FAFF]" : "bg-white"
-                        }`}
-                      >
-                        <div className="space-y-1.5">
-                          <div className="flex items-start justify-between gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (col.taskId) onOpenPostEditor(col.taskId);
-                              }}
-                              title={
-                                col.taskId
-                                  ? `Bấm để sửa bài gốc & ấn phẩm: ${col.title}`
-                                  : col.title
-                              }
-                              className={`text-left font-extrabold text-slate-900 leading-snug line-clamp-1 ${
-                                col.taskId
-                                  ? "hover:text-teal-700 cursor-pointer"
-                                  : ""
-                              }`}
-                            >
-                              {col.title}
-                            </button>
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${
-                                filteredGroups.length > 0 &&
-                                pubCount === filteredGroups.length
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-slate-100 text-slate-700"
-                              }`}
-                            >
-                              {pubCount}/{filteredGroups.length}
-                            </span>
-                          </div>
+          {/* KHUNG PHỤ (Tím — chỉ hiện khi có group Chỉ cmt / Chỉ Admin) */}
+          {(ruleFilter === "ALL" || ruleFilter === "OTHER") &&
+            groupedSections.otherList.length > 0 &&
+            renderMatrixSectionCard({
+              sectionKey: "OTHER",
+              title: "Group Chỉ Cmt / Chỉ Admin",
+              subtitle: "Nhóm chủ yếu đi comment seeding hoặc chỉ QTV đăng",
+              sectionGroups: groupedSections.otherList,
+              frameClass: "border-violet-200/95",
+              emptyFrameClass: "border-violet-200 bg-violet-50/20",
+              headerBgClass:
+                "bg-gradient-to-r from-violet-50 via-purple-50/50 to-white border-violet-200/80",
+              titleClass: "text-violet-900",
+              badgeClass:
+                "bg-violet-100 text-violet-800 border border-violet-200",
+              theadBgClass: "bg-violet-50/40",
+              leftBorderAccentClass: "border-l-violet-400",
+              runBtnClass: "bg-violet-600 hover:bg-violet-700 text-white",
+              icon: <MessageCircle className="w-4 h-4 text-violet-600" />,
+              emptyHint: "",
+              showAddColInHeader: ruleFilter === "OTHER",
+            })}
 
-                          {col.sourceLabel && (
-                            <div
-                              className="inline-flex items-center gap-1 rounded-full bg-teal-50 border border-teal-200/80 text-teal-800 px-2 py-0.5 text-[10px] font-bold max-w-full truncate"
-                              title={`Chuyển tiếp từ: ${col.sourceLabel}`}
-                            >
-                              <span className="shrink-0">↪</span>
-                              <span className="truncate">{col.sourceLabel}</span>
-                            </div>
-                          )}
-
-                          <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px]">
-                            <div className="flex items-center gap-1">
-                              {remainingSeedCount > 0 ? (
-                                <button
-                                  type="button"
-                                  data-testid={`matrix-col-run-seeding-${col.key}`}
-                                  onClick={() => startPostSeedingRunner(col)}
-                                  title={`Chạy seeding liên tục qua ${remainingSeedCount} group chưa đăng bài này`}
-                                  className="rounded-lg bg-teal-600 hover:bg-teal-700 text-white px-2 py-0.5 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition"
-                                >
-                                  <Play className="w-2.5 h-2.5 fill-current" />
-                                  Chạy ({remainingSeedCount})
-                                </button>
-                              ) : waitingColCount > 0 ? (
-                                <button
-                                  type="button"
-                                  data-testid={`matrix-col-review-waiting-${col.key}`}
-                                  onClick={() => startWaitingReviewRunner(col)}
-                                  title={`Soát ${waitingColCount} group đang Chờ duyệt của bài này`}
-                                  className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2 py-0.5 font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs transition"
-                                >
-                                  <Clock className="w-2.5 h-2.5" />
-                                  Soát ({waitingColCount})
-                                </button>
-                              ) : null}
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const txt = (
-                                    col.caption || col.title
-                                  ).trim();
-                                  void navigator.clipboard.writeText(txt);
-                                  showToast(`Đã copy "${col.title}"!`);
-                                }}
-                                className="rounded-lg bg-white hover:bg-teal-50 border border-slate-200 text-slate-600 hover:text-teal-800 px-2 py-0.5 font-bold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Copy className="w-2.5 h-2.5" />
-                                Copy
-                              </button>
-                              {col.deliverables.length > 0 && (
-                                <a
-                                  href={col.deliverables[0].url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 px-1.5 py-0.5 font-bold inline-flex items-center gap-0.5"
-                                  title="Mở ấn phẩm đính kèm"
-                                >
-                                  <ImageIcon className="w-2.5 h-2.5" />
-                                  {col.deliverables.length}
-                                </a>
-                              )}
-                            </div>
-
-                            {col.taskId && (
-                              <button
-                                type="button"
-                                onClick={() => onOpenPostEditor(col.taskId!)}
-                                className="text-[10.5px] font-bold text-slate-400 hover:text-teal-700 cursor-pointer"
-                              >
-                                Sửa
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </th>
-                    );
-                  })}
-
-                  {/* Cột cuối: + Thêm cột bài nhanh */}
-                  <th className="bg-[#F9FBFF] px-3 py-2.5 text-left align-middle min-w-[165px]">
-                    {quickColOpen ? (
-                      <form
-                        onSubmit={handleQuickAddPostColumn}
-                        className="space-y-1.5"
-                      >
-                        <input
-                          type="text"
-                          autoFocus
-                          data-testid="matrix-quick-col-input"
-                          value={quickColTitle}
-                          onChange={(e) => setQuickColTitle(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Escape") setQuickColOpen(false);
-                          }}
-                          placeholder="Tiêu đề bài mới..."
-                          className="w-full rounded-xl border border-teal-400 bg-white px-2.5 py-1 text-xs font-semibold focus:outline-none"
-                        />
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="submit"
-                            data-testid="matrix-quick-col-submit"
-                            disabled={addingQuickCol || !quickColTitle.trim()}
-                            className="rounded-lg bg-teal-600 text-white px-2.5 py-1 text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
-                          >
-                            {addingQuickCol ? "..." : "Thêm"}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setQuickColOpen(false)}
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] text-slate-500 cursor-pointer"
-                          >
-                            Hủy
-                          </button>
-                        </div>
-                      </form>
-                    ) : (
-                      <button
-                        type="button"
-                        data-testid="matrix-quick-col-open-btn"
-                        onClick={() => setQuickColOpen(true)}
-                        className="w-full rounded-xl border border-dashed border-slate-300 hover:border-teal-400 bg-white hover:bg-teal-50/60 text-slate-500 hover:text-teal-800 px-3 py-2 text-xs font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer transition"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        Thêm cột bài
-                      </button>
-                    )}
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {filteredGroups.map((g) => {
-                  const typeMeta = GROUP_TYPE_META[g.groupType];
-                  const healthMeta = GROUP_HEALTH_META[g.healthStatus];
-                  const recency = formatGroupPostRecency(
-                    g.lastPostedAt,
-                    todayYmd
+          {/* Thanh Thêm nhanh 1 Group (chọn sẵn Đăng luôn / Chờ duyệt) */}
+          <div className="clay-card rounded-[18px] px-3.5 py-2.5">
+            <form
+              onSubmit={handleQuickAddGroup}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <input
+                type="text"
+                data-testid="matrix-quick-group-name-input"
+                value={quickGroupName}
+                onChange={(e) => setQuickGroupName(e.target.value)}
+                placeholder="+ Thêm nhanh Group mới (nhập tên + Enter)..."
+                className="flex-1 min-w-[220px] max-w-sm rounded-xl border border-slate-200 bg-slate-50/70 focus:bg-white px-3 py-1.5 text-xs font-semibold focus:border-teal-500 focus:outline-none"
+              />
+              <FilterSelectDropdown
+                value={quickGroupType}
+                onChange={(v) => {
+                  const nextType = v as CommunityGroupTypeValue;
+                  setQuickGroupType(nextType);
+                  setQuickGroupRule(
+                    nextType === "FB_SEEDING" ? "APPROVAL_REQUIRED" : "OPEN"
                   );
-                  const checked = selectedSet.has(g.id);
-                  const healthBusy = busyKey === `health:${g.id}`;
-
-                  return (
-                    <tr
-                      key={g.id}
-                      data-testid={`matrix-row-${g.id}`}
-                      className={`transition ${
-                        checked ? "bg-teal-50/35" : "hover:bg-blue-50/15"
-                      }`}
-                    >
-                      {/* CỘT TRÁI CỐ ĐỊNH: Bấm tên để sửa Group, bấm chấm để đổi tình trạng, bấm 💬 để ghi cmt */}
-                      <td
-                        className={`sticky left-0 z-20 border-r-2 border-slate-200/90 px-3.5 py-2.5 align-middle shadow-[4px_0_10px_-6px_rgba(15,23,42,0.1)] ${
-                          checked ? "bg-[#EFFCF9]" : "bg-white"
-                        }`}
-                      >
-                        <div className="flex items-start gap-2">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleGroupCheck(g.id)}
-                            aria-label={`Chọn ${g.name}`}
-                            className="mt-1 rounded border-slate-300 text-teal-600 cursor-pointer shrink-0"
-                          />
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex items-center gap-1">
-                              <PlatformLogo
-                                platform={typeMeta.platformIcon}
-                                size="xs"
-                              />
-                              <button
-                                type="button"
-                                data-testid={`group-edit-name-${g.id}`}
-                                onClick={() =>
-                                  setGroupEditorState({ open: true, group: g })
-                                }
-                                title="Bấm để sửa thông tin, luật hoặc gỡ group"
-                                className="font-extrabold text-slate-900 hover:text-teal-700 text-left truncate cursor-pointer"
-                              >
-                                {g.name}
-                              </button>
-                              {g.url && (
-                                <a
-                                  href={g.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  title="Mở Group"
-                                  className="text-blue-500 hover:text-blue-700 p-0.5 shrink-0"
-                                >
-                                  <ExternalLink className="w-3 h-3" />
-                                </a>
-                              )}
-                            </div>
-
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span
-                                className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold ${typeMeta.badgeClass}`}
-                              >
-                                {typeMeta.shortLabel}
-                              </span>
-
-                              <div
-                                className={
-                                  healthBusy
-                                    ? "opacity-50 pointer-events-none"
-                                    : ""
-                                }
-                              >
-                                <FilterSelectDropdown
-                                  value={g.healthStatus}
-                                  onChange={(v) =>
-                                    void handleQuickGroupHealth(
-                                      g,
-                                      v as CommunityGroupHealthValue
-                                    )
-                                  }
-                                  ariaLabel={`Tình trạng ${g.name}`}
-                                  compact
-                                  wrapperClassName="w-auto inline-block"
-                                  leadingIcon={
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${healthMeta.dotClass}`}
-                                    />
-                                  }
-                                  buttonClassName={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold ${healthMeta.badgeClass}`}
-                                  options={[
-                                    { value: "HEALTHY", label: "Tốt" },
-                                    { value: "WATCH", label: "Duyệt khó" },
-                                    { value: "RESTRICTED", label: "Bị chặn" },
-                                    { value: "PAUSED", label: "Tạm dừng" },
-                                  ]}
-                                />
-                              </div>
-
-                              {g.memberCount > 0 && (
-                                <span className="text-[10px] font-semibold text-slate-400">
-                                  {formatMemberCount(g.memberCount)}
-                                </span>
-                              )}
-
-                              {/* Mục 4: Badge Lần cuối đăng (cảnh báo tránh spam dày) */}
-                              <span
-                                data-testid={`group-recency-${g.id}`}
-                                title={recency.tooltip}
-                                className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-bold inline-flex items-center gap-0.5 ${recency.badgeClass}`}
-                              >
-                                {recency.level === "TODAY" && (
-                                  <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
-                                )}
-                                {recency.label}
-                              </span>
-
-                              {g.groupType !== "ZALO" && (
-                                <button
-                                  type="button"
-                                  data-testid={`group-row-cmt-btn-${g.id}`}
-                                  onClick={(e) => openRowCommentPopover(e, g)}
-                                  title="Ghi nhanh Comment Seeding theo ngày (2 chạm)"
-                                  className={`rounded-full border px-1.5 py-0.5 text-[9.5px] font-extrabold inline-flex items-center gap-0.5 cursor-pointer transition ${
-                                    g.stats.totalComments > 0
-                                      ? "bg-violet-50 hover:bg-violet-100 border-violet-200 text-violet-700"
-                                      : "bg-slate-50 hover:bg-violet-50 border-slate-200 text-slate-400 hover:text-violet-700"
-                                  }`}
-                                >
-                                  <MessageCircle className="w-2.5 h-2.5" />
-                                  {g.stats.totalComments}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* CÁC Ô GIAO NHAU (Group × Bài viết) — Siêu thoáng, 1-2 chạm */}
-                      {postColumns.map((col, colIdx) => {
-                        const cellKey = `${g.id}__${col.key}`;
-                        const d = dispatchByCellKey.get(cellKey) ?? null;
-                        const cellCmts = col.taskId
-                          ? commentsByCellKey.get(
-                              `${g.id}__task:${col.taskId}`
-                            ) ?? []
-                          : [];
-                        const cmtSum = cellCmts.reduce(
-                          (acc, c) => acc + c.commentCount,
-                          0
-                        );
-                        const isBusy = busyKey === cellKey;
-                        const isInlineLinkOpen =
-                          inlineLinkCell?.cellKey === cellKey;
-                        const isSelectedCell =
-                          effectiveCell?.groupId === g.id &&
-                          effectiveCell?.columnKey === col.key;
-
-                        const hasContent = Boolean(d || cmtSum > 0);
-                        const stMeta = d ? DISPATCH_STATUS_META[d.status] : null;
-
-                        return (
-                          <td
-                            key={col.key}
-                            data-testid={`matrix-cell-${g.id}-${col.key}`}
-                            className={`group/cell border-r border-slate-100 px-2.5 py-2 align-middle ${
-                              isSelectedCell
-                                ? "bg-teal-50/70 ring-2 ring-inset ring-teal-400"
-                                : colIdx % 2 === 0
-                                  ? "bg-[#FCFDFE]"
-                                  : "bg-white"
-                            } ${isBusy ? "opacity-50 pointer-events-none" : ""}`}
-                          >
-                            {!hasContent && !isInlineLinkOpen ? (
-                              /* Ô TRỐNG SẠCH: Nút + cố định giữa (không nhảy vị trí khi hover), nút ✓ Đã lên hiện mượt bên phải */
-                              <div className="relative min-h-[46px] flex items-center justify-center">
-                                <button
-                                  type="button"
-                                  data-testid={`cell-empty-open-${g.id}-${col.key}`}
-                                  onClick={() =>
-                                    setActiveCell({
-                                      groupId: g.id,
-                                      columnKey: col.key,
-                                    })
-                                  }
-                                  title="Bấm để đăng bài, dán link, sửa mở bài hoặc ghi cmt"
-                                  className="rounded-xl border border-dashed border-slate-300/90 hover:border-teal-400 bg-white hover:bg-teal-50 text-slate-400 hover:text-teal-700 px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-0.5 opacity-45 group-hover/cell:opacity-100 cursor-pointer transition"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  data-testid={`cell-empty-quick-pub-${g.id}-${col.key}`}
-                                  onClick={() =>
-                                    void upsertCell(
-                                      g.id,
-                                      col,
-                                      { status: "PUBLISHED" },
-                                      `${g.name} → Đã lên bài!`
-                                    )
-                                  }
-                                  title="Đánh dấu Đã lên bài ngay (1 chạm)"
-                                  className="absolute right-0.5 opacity-0 pointer-events-none group-hover/cell:opacity-100 group-hover/cell:pointer-events-auto inline-flex items-center gap-0.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 px-2 py-1 text-[10px] font-extrabold cursor-pointer transition"
-                                >
-                                  <Check className="w-3 h-3" />
-                                  Đã lên
-                                </button>
-                              </div>
-                            ) : (
-                              /* Ô ĐÃ CÓ DỮ LIỆU: Gọn 2 dòng sắc nét */
-                              <div className="space-y-1.5 min-h-[46px] flex flex-col justify-center">
-                                {/* Dòng 1: Trạng thái 1 chạm + Copy + Mở chi tiết */}
-                                <div className="flex items-center justify-between gap-1">
-                                  <FilterSelectDropdown
-                                    value={d?.status ?? "PENDING"}
-                                    onChange={(v) =>
-                                      void upsertCell(
-                                        g.id,
-                                        col,
-                                        { status: v },
-                                        `${g.name} → ${
-                                          DISPATCH_STATUS_META[
-                                            v as GroupDispatchStatusValue
-                                          ].shortLabel
-                                        }`
-                                      )
-                                    }
-                                    ariaLabel={`Trạng thái ${g.name}`}
-                                    compact
-                                    wrapperClassName="w-auto inline-block"
-                                    leadingIcon={
-                                      <span
-                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                          stMeta?.dotClass ?? "bg-slate-400"
-                                        }`}
-                                      />
-                                    }
-                                    buttonClassName={`rounded-xl border px-2 py-0.5 text-[10.5px] font-extrabold ${
-                                      stMeta?.badgeClass ??
-                                      DISPATCH_STATUS_META.PENDING.badgeClass
-                                    }`}
-                                    options={[
-                                      { value: "PENDING", label: "Chưa đăng" },
-                                      {
-                                        value: "WAITING_APPROVAL",
-                                        label: "Chờ duyệt",
-                                      },
-                                      { value: "PUBLISHED", label: "Đã lên" },
-                                      { value: "REJECTED", label: "Bị xóa" },
-                                    ]}
-                                  />
-
-                                  <div className="flex items-center gap-0.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        void handleCopyCellAndOpen(g, col, d)
-                                      }
-                                      title="Copy nội dung & mở Group"
-                                      className="p-1 rounded-lg text-slate-400 hover:text-teal-700 hover:bg-teal-50 cursor-pointer"
-                                    >
-                                      <Copy className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      data-testid={`cell-open-drawer-${g.id}-${col.key}`}
-                                      onClick={() =>
-                                        setActiveCell({
-                                          groupId: g.id,
-                                          columnKey: col.key,
-                                        })
-                                      }
-                                      title="Chỉnh mở bài, xem ấn phẩm, nick & cmt"
-                                      className="p-1 rounded-lg text-slate-400 hover:text-blue-700 hover:bg-blue-50 cursor-pointer"
-                                    >
-                                      <MoreHorizontal className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                {/* Dòng 2: Dán link 2 chạm ngay trong ô + tag Mở bài / Cmt */}
-                                {isInlineLinkOpen ? (
-                                  <div className="flex items-center gap-1">
-                                    <input
-                                      type="text"
-                                      autoFocus
-                                      data-testid={`cell-inline-link-input-${g.id}-${col.key}`}
-                                      value={inlineLinkCell.value}
-                                      onChange={(e) =>
-                                        setInlineLinkCell((prev) =>
-                                          prev
-                                            ? { ...prev, value: e.target.value }
-                                            : null
-                                        )
-                                      }
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") {
-                                          e.preventDefault();
-                                          void handleSaveInlineLink();
-                                        } else if (e.key === "Escape") {
-                                          setInlineLinkCell(null);
-                                        }
-                                      }}
-                                      placeholder="Dán link + Enter..."
-                                      className="w-full rounded-lg border border-teal-400 bg-white px-2 py-0.5 text-[10.5px] focus:outline-none"
-                                    />
-                                    <button
-                                      type="button"
-                                      data-testid={`cell-inline-link-save-${g.id}-${col.key}`}
-                                      onClick={() => void handleSaveInlineLink()}
-                                      className="p-1 rounded-lg bg-teal-600 text-white cursor-pointer shrink-0"
-                                    >
-                                      <Check className="w-3 h-3" />
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                                    {d?.publishedUrl ? (
-                                      <a
-                                        href={d.publishedUrl}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        data-testid={`cell-link-open-${g.id}-${col.key}`}
-                                        className="inline-flex items-center gap-0.5 font-extrabold text-emerald-700 hover:underline"
-                                      >
-                                        <Link2 className="w-3 h-3 shrink-0" />
-                                        Xem bài
-                                      </a>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        data-testid={`cell-add-link-${g.id}-${col.key}`}
-                                        onClick={() =>
-                                          setInlineLinkCell({
-                                            cellKey,
-                                            groupId: g.id,
-                                            col,
-                                            value: d?.publishedUrl || "",
-                                          })
-                                        }
-                                        className="inline-flex items-center gap-0.5 font-bold text-slate-400 hover:text-teal-700 cursor-pointer"
-                                      >
-                                        <Link2 className="w-3 h-3" />
-                                        Dán link
-                                      </button>
-                                    )}
-
-                                    {d?.taskId && d.customContent && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setActiveCell({
-                                            groupId: g.id,
-                                            columnKey: col.key,
-                                          })
-                                        }
-                                        title={d.customContent}
-                                        className="rounded-md bg-violet-50 text-violet-700 border border-violet-200 px-1 py-0.5 text-[9.5px] font-extrabold cursor-pointer"
-                                      >
-                                        ✏️ Customize
-                                      </button>
-                                    )}
-
-                                    {cmtSum > 0 && (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setActiveCell({
-                                            groupId: g.id,
-                                            columnKey: col.key,
-                                          })
-                                        }
-                                        className="rounded-md bg-violet-100 text-violet-800 px-1.5 py-0.5 text-[9.5px] font-black cursor-pointer"
-                                      >
-                                        💬 +{cmtSum}
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                        );
-                      })}
-
-                      <td className="bg-slate-50/20" />
-                    </tr>
-                  );
-                })}
-
-                {/* DÒNG CUỐI: Thêm nhanh 1 Group ngay chân bảng */}
-                <tr className="bg-[#F9FBFF] border-t border-slate-200/80">
-                  <td
-                    colSpan={1 + postColumns.length + 1}
-                    className="px-3.5 py-2"
-                  >
-                    <form
-                      onSubmit={handleQuickAddGroup}
-                      className="sticky left-3.5 inline-flex flex-wrap items-center gap-2 max-w-[92vw]"
-                    >
-                      <input
-                        type="text"
-                        data-testid="matrix-quick-group-name-input"
-                        value={quickGroupName}
-                        onChange={(e) => setQuickGroupName(e.target.value)}
-                        placeholder="+ Thêm nhanh Group (nhập tên + Enter)..."
-                        className="w-60 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold focus:border-teal-500 focus:outline-none"
-                      />
-                      <FilterSelectDropdown
-                        value={quickGroupType}
-                        onChange={(v) =>
-                          setQuickGroupType(v as CommunityGroupTypeValue)
-                        }
-                        ariaLabel="Loại group"
-                        compact
-                        wrapperClassName="w-auto inline-block"
-                        buttonClassName="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-700"
-                        options={[
-                          { value: "FB_ADMIN", label: "FB Admin" },
-                          { value: "FB_SEEDING", label: "FB Seeding" },
-                          { value: "ZALO", label: "Zalo" },
-                        ]}
-                      />
-                      <button
-                        type="submit"
-                        data-testid="matrix-quick-group-submit"
-                        disabled={addingQuickGroup || !quickGroupName.trim()}
-                        className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3 py-1 text-xs font-extrabold cursor-pointer disabled:opacity-40"
-                      >
-                        {addingQuickGroup ? "..." : "Thêm"}
-                      </button>
-                    </form>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
+                }}
+                ariaLabel="Loại group"
+                compact
+                wrapperClassName="w-auto inline-block"
+                buttonClassName="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                options={[
+                  { value: "FB_ADMIN", label: "FB Admin" },
+                  { value: "FB_SEEDING", label: "FB Seeding" },
+                  { value: "ZALO", label: "Zalo" },
+                ]}
+              />
+              <FilterSelectDropdown
+                value={quickGroupRule}
+                onChange={(v) =>
+                  setQuickGroupRule(v as CommunityGroupRuleValue)
+                }
+                ariaLabel="Quy chế đăng bài"
+                compact
+                wrapperClassName="w-auto inline-block"
+                buttonClassName={`rounded-xl border px-2.5 py-1.5 text-xs font-extrabold ${
+                  quickGroupRule === "OPEN"
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-800"
+                    : quickGroupRule === "APPROVAL_REQUIRED"
+                      ? "border-amber-300 bg-amber-50 text-amber-800"
+                      : "border-slate-200 bg-white text-slate-700"
+                }`}
+                options={[
+                  { value: "OPEN", label: "⚡ Đăng luôn" },
+                  { value: "APPROVAL_REQUIRED", label: "⏳ Chờ duyệt" },
+                  { value: "COMMENT_ONLY", label: "💬 Chỉ đi cmt" },
+                  { value: "ADMIN_ONLY", label: "🔒 Chỉ Admin" },
+                ]}
+              />
+              <button
+                type="submit"
+                data-testid="matrix-quick-group-submit"
+                disabled={addingQuickGroup || !quickGroupName.trim()}
+                className="rounded-xl bg-teal-600 hover:bg-teal-700 text-white px-3.5 py-1.5 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+              >
+                {addingQuickGroup ? "..." : "+ Thêm Group"}
+              </button>
+            </form>
           </div>
         </div>
       )}

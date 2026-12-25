@@ -219,14 +219,14 @@ export const GROUP_RULE_META: Record<
   }
 > = {
   OPEN: {
-    label: "Tự do đăng bài",
-    shortLabel: "Tự do đăng",
-    badgeClass: "bg-emerald-50/70 text-emerald-700 border-emerald-200",
+    label: "Đăng luôn (Tự do đăng)",
+    shortLabel: "Đăng luôn",
+    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
   },
   APPROVAL_REQUIRED: {
     label: "Chờ Admin duyệt",
     shortLabel: "Chờ duyệt",
-    badgeClass: "bg-amber-50/80 text-amber-800 border-amber-200",
+    badgeClass: "bg-amber-50 text-amber-800 border-amber-200",
   },
   COMMENT_ONLY: {
     label: "Chỉ đi cmt seeding",
