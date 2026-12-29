@@ -11,6 +11,7 @@ import { getUserPendingMandatoryCourses } from "@/lib/knowledge-data";
 import {
   SIMPLE_PROJECT_SELECT,
   TASK_CARD_INCLUDE,
+  TASK_WITH_RECENT_COMMENTS_INCLUDE,
   sanitizeTasksAssets,
 } from "@/lib/task-queries";
 import { MyWorkView } from "@/components/my-work-view";
@@ -69,7 +70,9 @@ export default async function MyWorkPage({
             ],
           },
       orderBy: [{ dueAt: "asc" }, { scheduledPublishAt: "asc" }, { createdAt: "desc" }],
-      include: TASK_CARD_INCLUDE,
+      include: isMediaProduction
+        ? TASK_WITH_RECENT_COMMENTS_INCLUDE
+        : TASK_CARD_INCLUDE,
     }),
     prisma.project.findMany({
       where: buildProjectVisibilityWhere(user),

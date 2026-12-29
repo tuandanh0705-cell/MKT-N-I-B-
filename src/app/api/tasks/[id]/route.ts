@@ -123,6 +123,23 @@ export async function PATCH(
           project: { select: { slug: true } },
         },
       },
+      childTasks: {
+        where: {
+          deletedAt: null,
+          OR: [
+            { isMediaOrder: true },
+            { taskType: { in: ["MEDIA_IMAGE", "MEDIA_VIDEO"] } },
+          ],
+        },
+        orderBy: { createdAt: "desc" },
+        select: {
+          id: true,
+          code: true,
+          title: true,
+          assigneeId: true,
+          assignees: { select: { userId: true } },
+        },
+      },
     },
   });
   if (!existing || existing.deletedAt) {
@@ -1449,22 +1466,68 @@ export async function PATCH(
         },
       });
 
+      const childTaskByMediaUid = new Map<
+        string,
+        { id: string; code: string; title: string }
+      >();
+      for (const child of existing.childTasks) {
+        const childAssignees = [
+          child.assigneeId,
+          ...child.assignees.map((a) => a.userId),
+        ].filter((uid): uid is string => Boolean(uid));
+        for (const uid of childAssignees) {
+          if (!childTaskByMediaUid.has(uid)) {
+            childTaskByMediaUid.set(uid, {
+              id: child.id,
+              code: child.code,
+              title: child.title,
+            });
+          }
+        }
+      }
+
+      const parentPicIds: string[] = [];
+      if (existing.parentTask) {
+        const pSet = new Set<string>(
+          [
+            existing.parentTask.assigneeId,
+            ...existing.parentTask.assignees.map((a) => a.userId),
+          ].filter((uid): uid is string => Boolean(uid))
+        );
+        if (pSet.size === 0 && existing.parentTask.requesterId) {
+          pSet.add(existing.parentTask.requesterId);
+        }
+        parentPicIds.push(...pSet);
+      }
+
       const recipients = new Set(
         (isLeaderAction
-          ? [...existingAssigneeIds, existing.requesterId]
+          ? [
+              ...existingAssigneeIds,
+              existing.requesterId,
+              ...parentPicIds,
+              ...childTaskByMediaUid.keys(),
+            ]
           : [...existingAssigneeIds]
         ).filter((uid): uid is string => Boolean(uid) && uid !== user.id)
       );
       for (const rid of recipients) {
+        const linkedChild = !existingAssigneeIds.has(rid)
+          ? childTaskByMediaUid.get(rid)
+          : undefined;
         sideEffectJobs.push(
           createNotification({
             userId: rid,
             type: "REVISION_REQUESTED",
-            title: `🔧 Cần sửa (${nextRevCount}/${existing.maxRevisions}): ${existing.code}`,
+            title: linkedChild
+              ? `🔧 Cần sửa (${nextRevCount}/${existing.maxRevisions}): ${existing.code} (đơn ${linkedChild.code})`
+              : `🔧 Cần sửa (${nextRevCount}/${existing.maxRevisions}): ${existing.code}`,
             message: `${isLeaderAction ? "Leader" : user.name} phản hồi "${existing.title}": ${feedbackNote}`,
-            linkUrl: existingAssigneeIds.has(rid)
-              ? `/my-work?taskId=${id}&openChat=1`
-              : buildTaskAppUrl(id, existing.project.slug, { openChat: true }),
+            linkUrl: linkedChild
+              ? `/my-work?taskId=${linkedChild.id}&openChat=1`
+              : existingAssigneeIds.has(rid)
+                ? `/my-work?taskId=${id}&openChat=1`
+                : buildTaskAppUrl(id, existing.project.slug, { openChat: true }),
             sendEmailNow: true,
             actionLabel: "Xem feedback & sửa ngay",
           })

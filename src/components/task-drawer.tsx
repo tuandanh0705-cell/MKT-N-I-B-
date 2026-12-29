@@ -518,9 +518,36 @@ function TaskDrawerInner({
   }
 
   const subtasksList = task ? normalizeSubtasks(task.subtasksJson) : [];
+  const parentFeedbackComments = task?.parentTask?.comments
+    ? [...task.parentTask.comments].sort(
+        (a, b) =>
+          new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+      )
+    : [];
   const commentCount = task
-    ? task.comments?.length ?? task._count?.comments ?? 0
+    ? (task.comments?.length ?? task._count?.comments ?? 0) +
+      parentFeedbackComments.length
     : 0;
+  const latestFeedbackEntry = (() => {
+    if (!task) return null;
+    const own = (task.comments ?? []).map((c) => ({
+      ...c,
+      fromParentCode: undefined as string | undefined,
+    }));
+    const fromParent = parentFeedbackComments.map((c) => ({
+      ...c,
+      fromParentCode: task.parentTask?.code,
+    }));
+    const merged = [...own, ...fromParent].sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    if (merged.length === 0) return null;
+    if (task.status === "REVISION_NEEDED") {
+      return merged.find((c) => c.author?.role === "LEADER") ?? merged[0];
+    }
+    return merged[0];
+  })();
   const isMediaProduction = isMediaProductionUser(
     currentUserRole,
     currentUserScope
@@ -1233,6 +1260,32 @@ function TaskDrawerInner({
                           ? `Chọn lỗi vi phạm QC (${selectedQcFlags.length} lỗi):`
                           : `Phản hồi vòng 1 trả Media sửa (${selectedQcFlags.length} mục QC — không làm phiền Leader):`}
                       </div>
+                      {currentUserRole === "LEADER" &&
+                        isMediaBriefTask &&
+                        getTaskAssignees(task).length === 0 && (
+                          <div className="rounded-lg bg-amber-500/20 border border-amber-400/60 px-2.5 py-1.5 text-[11px] text-amber-100">
+                            ⚠️ Đơn Media này chưa gán PIC thực hiện — hãy chọn PIC Media để bạn ấy nhận được thông báo feedback này.
+                          </div>
+                        )}
+                      {currentUserRole === "LEADER" &&
+                        childMediaOrders.some(
+                          (c) =>
+                            Boolean(c.assignee) ||
+                            (c.assignees?.length ?? 0) > 0
+                        ) && (
+                          <div className="rounded-lg bg-emerald-500/15 border border-emerald-400/50 px-2.5 py-1.5 text-[11px] text-emerald-100">
+                            📣 Feedback &amp; yêu cầu sửa sẽ gửi đồng thời tới Nhân sự phụ trách và PIC Media của đơn liên kết (
+                            {Array.from(
+                              new Set(
+                                childMediaOrders.flatMap((c) => [
+                                  ...(c.assignee ? [c.assignee.name] : []),
+                                  ...(c.assignees?.map((a) => a.user.name) ?? []),
+                                ])
+                              )
+                            ).join(", ")}
+                            ).
+                          </div>
+                        )}
                       <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
                         {qcCriteria.map((c) => {
                           const checked = selectedQcFlags.includes(c.code);
@@ -1459,6 +1512,63 @@ function TaskDrawerInner({
                       </span>
                     </div>
                   )}
+
+                  {/* Khung nổi bật hiển thị Feedback mới nhất từ Leader / Người Order ngay tại tab Thông tin & Brief */}
+                  {latestFeedbackEntry &&
+                    (task.status === "REVISION_NEEDED" ||
+                      latestFeedbackEntry.author?.role === "LEADER" ||
+                      isMediaBriefTask) && (
+                      <div
+                        data-testid="drawer-overview-feedback-banner"
+                        className={`rounded-2xl border p-3.5 space-y-1.5 text-xs ${
+                          task.status === "REVISION_NEEDED" ||
+                          latestFeedbackEntry.author?.role === "LEADER"
+                            ? "bg-rose-50 border-rose-200 text-rose-950"
+                            : "bg-sky-50/80 border-sky-200 text-sky-950"
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
+                            <MessageSquare
+                              className={`w-4 h-4 shrink-0 ${
+                                task.status === "REVISION_NEEDED" ||
+                                latestFeedbackEntry.author?.role === "LEADER"
+                                  ? "text-rose-600"
+                                  : "text-sky-600"
+                              }`}
+                            />
+                            <span>
+                              {latestFeedbackEntry.author?.role === "LEADER"
+                                ? `Feedback mới nhất từ Leader (${latestFeedbackEntry.author.name})`
+                                : `Feedback mới nhất từ ${latestFeedbackEntry.author?.name || "Nhân sự"}`}
+                            </span>
+                            {latestFeedbackEntry.fromParentCode && (
+                              <span className="rounded-md bg-white border border-current/20 px-1.5 py-0.5 text-[10px] font-bold">
+                                Từ bài gốc {latestFeedbackEntry.fromParentCode}
+                              </span>
+                            )}
+                            <span className="text-[11px] font-semibold opacity-70">
+                              • {formatVnDateTime(latestFeedbackEntry.createdAt)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("CHAT")}
+                            className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold cursor-pointer transition ${
+                              task.status === "REVISION_NEEDED" ||
+                              latestFeedbackEntry.author?.role === "LEADER"
+                                ? "bg-rose-600 hover:bg-rose-700 text-white"
+                                : "bg-sky-600 hover:bg-sky-700 text-white"
+                            }`}
+                          >
+                            Mở Chat &amp; Phản hồi ({commentCount}) →
+                          </button>
+                        </div>
+                        <p className="text-xs leading-relaxed whitespace-pre-line">
+                          {latestFeedbackEntry.content}
+                        </p>
+                      </div>
+                    )}
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-amber-50/60 rounded-xl p-3.5 border border-amber-200/80 text-xs">
                     <div>
@@ -1942,32 +2052,89 @@ function TaskDrawerInner({
 
               {/* TAB 2: CHAT & FEEDBACK TRỰC TIẾP TRONG TASK */}
               {effectiveTab === "CHAT" && (
-                <TaskFeedbackChat
-                  taskId={task.id}
-                  taskCode={task.code}
-                  initialComments={task.comments ?? []}
-                  hasInitialSnapshot
-                  users={users}
-                  currentUserId={effectiveUserId}
-                  currentUserRole={currentUserRole}
-                  maxHeightClass={useCenteredPopup ? "max-h-[54vh]" : "max-h-[420px]"}
-                  onCommentsChanged={(nextComments) => {
-                    const prevCount =
-                      task.comments?.length ?? task._count?.comments ?? 0;
-                    const updatedTask: TaskItem = {
-                      ...task,
-                      comments: nextComments,
-                      _count: {
-                        comments: nextComments.length,
-                        activityLogs: task._count?.activityLogs,
-                      },
-                    };
-                    setTask(updatedTask);
-                    if (nextComments.length !== prevCount) {
-                      onUpdated(updatedTask);
-                    }
-                  }}
-                />
+                <div className="space-y-3">
+                  {parentFeedbackComments.length > 0 && task.parentTask && (
+                    <div
+                      data-testid="drawer-parent-feedback-box"
+                      className="rounded-2xl border border-amber-200 bg-amber-50/70 p-3 space-y-2 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-extrabold text-amber-950 flex items-center gap-1.5">
+                          <MessageSquare className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          Feedback từ bài viết gốc [{task.parentTask.code}] —{" "}
+                          {task.parentTask.title} ({parentFeedbackComments.length})
+                        </span>
+                      </div>
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                        {parentFeedbackComments.map((pc) => (
+                          <div
+                            key={pc.id}
+                            className={`rounded-xl border px-3 py-2 space-y-1 ${
+                              pc.author?.role === "LEADER"
+                                ? "bg-rose-50/90 border-rose-200"
+                                : "bg-white border-amber-200/80"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                              <span className="font-extrabold text-slate-900 inline-flex items-center gap-1.5">
+                                {pc.author?.name || "Nhân sự"}
+                                {pc.author?.role === "LEADER" && (
+                                  <span className="rounded bg-rose-600 text-white px-1.5 py-0.2 text-[9.5px] font-black">
+                                    Leader
+                                  </span>
+                                )}
+                              </span>
+                              <span className="text-[10.5px] text-slate-400">
+                                {formatVnDateTime(pc.createdAt)}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-800 whitespace-pre-line leading-relaxed">
+                              {pc.content}
+                            </p>
+                            {pc.attachmentUrl && (
+                              <a
+                                href={pc.attachmentUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:underline"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                                Xem ảnh / link đính kèm
+                              </a>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <TaskFeedbackChat
+                    taskId={task.id}
+                    taskCode={task.code}
+                    initialComments={task.comments ?? []}
+                    hasInitialSnapshot
+                    users={users}
+                    currentUserId={effectiveUserId}
+                    currentUserRole={currentUserRole}
+                    maxHeightClass={useCenteredPopup ? "max-h-[54vh]" : "max-h-[420px]"}
+                    onCommentsChanged={(nextComments) => {
+                      const prevCount =
+                        task.comments?.length ?? task._count?.comments ?? 0;
+                      const updatedTask: TaskItem = {
+                        ...task,
+                        comments: nextComments,
+                        _count: {
+                          comments: nextComments.length,
+                          activityLogs: task._count?.activityLogs,
+                        },
+                      };
+                      setTask(updatedTask);
+                      if (nextComments.length !== prevCount) {
+                        onUpdated(updatedTask);
+                      }
+                    }}
+                  />
+                </div>
               )}
 
               {/* TAB 3: OUTPUT & AI CHECK (Ẩn hoàn toàn với Phiếu giao việc theo dõi) */}

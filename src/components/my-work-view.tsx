@@ -182,9 +182,7 @@ export function MyWorkView({
     `${initialTaskId ?? ""}:${initialOpenChat ? "1" : "0"}`
   );
   const [activeTaskId, setActiveTaskId] = useState<string | null>(
-    initialTaskId && initialTasks.some((t) => t.id === initialTaskId)
-      ? initialTaskId
-      : null
+    initialTaskId ? initialTaskId : null
   );
   const [drawerInitialTab, setDrawerInitialTab] = useState<DrawerTab | undefined>(
     initialTaskId && initialOpenChat ? "CHAT" : undefined
@@ -193,7 +191,7 @@ export function MyWorkView({
   const currentDeepLinkKey = `${initialTaskId ?? ""}:${initialOpenChat ? "1" : "0"}`;
   if (prevDeepLinkKey !== currentDeepLinkKey) {
     setPrevDeepLinkKey(currentDeepLinkKey);
-    if (initialTaskId && tasks.some((t) => t.id === initialTaskId)) {
+    if (initialTaskId) {
       setActiveTaskId(initialTaskId);
       setDrawerInitialTab(initialOpenChat ? "CHAT" : undefined);
     }

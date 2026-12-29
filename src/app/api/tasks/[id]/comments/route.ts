@@ -1,4 +1,4 @@
-import { after, NextResponse } from "next/server";
+import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { buildTaskAppUrl } from "@/lib/constants";
@@ -154,55 +154,98 @@ export async function POST(
       select: TASK_COMMENT_LIGHT_SELECT,
     });
 
-    // Gửi thông báo & Web Push chạy nền sau khi đã trả HTTP 201 (phản hồi tức thì)
-    after(async () => {
-      try {
-        const [task, priorCommenters, activeUsers] = await Promise.all([
-          prisma.task.findUnique({
-            where: { id: taskId },
-            select: {
-              code: true,
-              title: true,
-              status: true,
-              taskType: true,
-              isMediaOrder: true,
-              assigneeId: true,
-              assignees: { select: { userId: true } },
-              requesterId: true,
-              requester: { select: { id: true, role: true } },
-              reviewerId: true,
-              project: { select: { slug: true } },
-              parentTask: {
-                select: {
-                  id: true,
-                  assigneeId: true,
-                  requesterId: true,
-                  assignees: { select: { userId: true } },
-                },
+    // Ghi thông báo DB trực tiếp (đảm bảo không bao giờ rơi thông báo trên serverless; Email/WebPush vẫn chạy nền qua after() trong createNotification)
+    try {
+      const [task, priorCommenters, activeUsers] = await Promise.all([
+        prisma.task.findUnique({
+          where: { id: taskId },
+          select: {
+            code: true,
+            title: true,
+            status: true,
+            taskType: true,
+            isMediaOrder: true,
+            assigneeId: true,
+            assignees: { select: { userId: true } },
+            requesterId: true,
+            requester: { select: { id: true, role: true } },
+            reviewerId: true,
+            project: { select: { slug: true } },
+            parentTask: {
+              select: {
+                id: true,
+                assigneeId: true,
+                requesterId: true,
+                reviewerId: true,
+                assignees: { select: { userId: true } },
               },
             },
-          }),
-          prisma.taskComment.findMany({
-            where: { taskId },
-            distinct: ["authorId"],
-            select: { authorId: true },
-          }),
-          prisma.user.findMany({
-            where: { isActive: true },
-            select: { id: true, name: true, role: true, departmentScope: true },
-          }),
-        ]);
+            childTasks: {
+              where: {
+                deletedAt: null,
+                OR: [
+                  { isMediaOrder: true },
+                  { taskType: { in: ["MEDIA_IMAGE", "MEDIA_VIDEO"] } },
+                ],
+              },
+              orderBy: { createdAt: "desc" },
+              select: {
+                id: true,
+                code: true,
+                title: true,
+                assigneeId: true,
+                assignees: { select: { userId: true } },
+              },
+            },
+          },
+        }),
+        prisma.taskComment.findMany({
+          where: { taskId },
+          distinct: ["authorId"],
+          select: { authorId: true },
+        }),
+        prisma.user.findMany({
+          where: { isActive: true },
+          select: { id: true, name: true, role: true, departmentScope: true },
+        }),
+      ]);
 
-        if (!task) return;
+      if (task) {
+        const directAssigneeIds = new Set<string>(
+          [
+            task.assigneeId,
+            ...task.assignees.map((a) => a.userId),
+          ].filter((uid): uid is string => Boolean(uid))
+        );
+        const childTaskByMediaUid = new Map<
+          string,
+          { id: string; code: string; title: string }
+        >();
+        for (const child of task.childTasks) {
+          const childAssignees = [
+            child.assigneeId,
+            ...child.assignees.map((a) => a.userId),
+          ].filter((uid): uid is string => Boolean(uid));
+          for (const uid of childAssignees) {
+            if (!childTaskByMediaUid.has(uid)) {
+              childTaskByMediaUid.set(uid, {
+                id: child.id,
+                code: child.code,
+                title: child.title,
+              });
+            }
+          }
+        }
 
         const round1ReviewerIds = getRound1ReviewerIds(task);
         const targets = new Set<string>();
         for (const uid of [
-          task.assigneeId,
-          ...task.assignees.map((a) => a.userId),
+          ...directAssigneeIds,
           task.requesterId,
           task.reviewerId,
+          task.parentTask?.reviewerId,
           ...round1ReviewerIds,
+          ...childTaskByMediaUid.keys(),
           ...priorCommenters.map((c) => c.authorId),
         ]) {
           if (uid && uid !== user.id) targets.add(uid);
@@ -254,34 +297,45 @@ export async function POST(
             .map((u) => u.id)
         );
 
-        await Promise.all(
+        await Promise.allSettled(
           Array.from(targets).map((tid) => {
-            const linkUrl =
-              leaderIds.has(tid) &&
-              (task.status === "WAITING_APPROVAL" ||
-                task.status === "BRIEF_REVIEW" ||
-                task.status === "REVISION_NEEDED")
+            const linkedChild = !directAssigneeIds.has(tid)
+              ? childTaskByMediaUid.get(tid)
+              : undefined;
+
+            const linkUrl = linkedChild
+              ? `/my-work?taskId=${linkedChild.id}&openChat=1`
+              : leaderIds.has(tid) &&
+                  (task.status === "WAITING_APPROVAL" ||
+                    task.status === "BRIEF_REVIEW" ||
+                    task.status === "REVISION_NEEDED")
                 ? `/outputs?taskId=${taskId}`
                 : mediaProdIds.has(tid)
                   ? `/my-work?taskId=${taskId}&openChat=1`
-                  : buildTaskAppUrl(taskId, task.project.slug, { openChat: true });
+                  : buildTaskAppUrl(taskId, task.project.slug, {
+                      openChat: true,
+                    });
+
+            const notifTitle = taggedAll
+              ? `📢 ${user.name} đã @all trên ${task.code}`
+              : linkedChild
+                ? `💬 Feedback mới trên ${task.code} (đơn ${linkedChild.code})`
+                : `💬 Feedback mới trên ${task.code}`;
 
             return createNotification({
               userId: tid,
               type: "CHAT_MESSAGE",
-              title: taggedAll
-                ? `📢 ${user.name} đã @all trên ${task.code}`
-                : `💬 Feedback mới trên ${task.code}`,
+              title: notifTitle,
               message: `${user.name}: ${preview}`,
               linkUrl,
               actionLabel: "Mở task & phản hồi",
             });
           })
         );
-      } catch (bgErr) {
-        console.error("Background task comment notify error:", bgErr);
       }
-    });
+    } catch (bgErr) {
+      console.error("Task comment notify error:", bgErr);
+    }
 
     return NextResponse.json({ comment }, { status: 201 });
   } catch (err) {

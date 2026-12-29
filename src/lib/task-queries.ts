@@ -127,10 +127,21 @@ export const TASK_CARD_INCLUDE = {
 } satisfies Prisma.TaskInclude;
 
 /**
- * Phiên bản `TASK_CARD_INCLUDE` kèm thêm 5 bình luận gần nhất (dùng cho Outputs Hub & Review).
+ * Phiên bản `TASK_CARD_INCLUDE` kèm thêm 5 bình luận gần nhất của chính task
+ * và 3 bình luận gần nhất của bài viết gốc `parentTask` (dùng cho Outputs Hub, Review & Nhật Ký Media).
  */
 export const TASK_WITH_RECENT_COMMENTS_INCLUDE = {
   ...TASK_CARD_INCLUDE,
+  parentTask: {
+    select: {
+      ...TASK_CARD_INCLUDE.parentTask.select,
+      comments: {
+        orderBy: { createdAt: "desc" },
+        take: 3,
+        select: TASK_COMMENT_LIGHT_SELECT,
+      },
+    },
+  },
   comments: {
     orderBy: { createdAt: "desc" },
     take: 5,
@@ -165,6 +176,11 @@ export const TASK_DETAIL_INCLUDE = {
       assets: {
         orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { version: "asc" }],
         select: ASSET_LINK_DETAIL_SELECT,
+      },
+      comments: {
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        select: TASK_COMMENT_LIGHT_SELECT,
       },
     },
   },
@@ -255,6 +271,7 @@ export function sanitizeTaskAssets<
     parentTask?: {
       id?: string;
       assets?: Array<{ id: string; url: string }>;
+      comments?: Array<{ id: string; attachmentUrl?: string | null }>;
     } | null;
   },
 >(task: T): T {
@@ -277,18 +294,53 @@ export function sanitizeTaskAssets<
   }
 
   let nextParentTask = task.parentTask;
-  if (task.parentTask?.assets && task.parentTask.assets.length > 0) {
-    let parentAssetsChanged = false;
-    const mapped = task.parentTask.assets.map((a) => {
-      const rewritten = rewriteInlineAssetUrl(a.id, a.url);
-      if (rewritten !== a.url) {
-        parentAssetsChanged = true;
-        return { ...a, url: rewritten };
+  if (task.parentTask) {
+    let parentChanged = false;
+    let nextParentAssets = task.parentTask.assets;
+    if (task.parentTask.assets && task.parentTask.assets.length > 0) {
+      let parentAssetsChanged = false;
+      const mapped = task.parentTask.assets.map((a) => {
+        const rewritten = rewriteInlineAssetUrl(a.id, a.url);
+        if (rewritten !== a.url) {
+          parentAssetsChanged = true;
+          return { ...a, url: rewritten };
+        }
+        return a;
+      });
+      if (parentAssetsChanged) {
+        nextParentAssets = mapped;
+        parentChanged = true;
       }
-      return a;
-    });
-    if (parentAssetsChanged) {
-      nextParentTask = { ...task.parentTask, assets: mapped };
+    }
+
+    let nextParentComments = task.parentTask.comments;
+    if (task.parentTask.comments && task.parentTask.comments.length > 0) {
+      let parentCommentsChanged = false;
+      const mapped = task.parentTask.comments.map((c) => {
+        if (!c.attachmentUrl) return c;
+        const rewritten = rewriteInlineCommentAttachmentUrl(c.id, c.attachmentUrl);
+        if (rewritten !== c.attachmentUrl) {
+          parentCommentsChanged = true;
+          return { ...c, attachmentUrl: rewritten };
+        }
+        return c;
+      });
+      if (parentCommentsChanged) {
+        nextParentComments = mapped;
+        parentChanged = true;
+      }
+    }
+
+    if (parentChanged) {
+      nextParentTask = {
+        ...task.parentTask,
+        ...(nextParentAssets !== task.parentTask.assets
+          ? { assets: nextParentAssets }
+          : {}),
+        ...(nextParentComments !== task.parentTask.comments
+          ? { comments: nextParentComments }
+          : {}),
+      };
       changed = true;
     }
   }
@@ -327,6 +379,7 @@ export function sanitizeTasksAssets<
     parentTask?: {
       id?: string;
       assets?: Array<{ id: string; url: string }>;
+      comments?: Array<{ id: string; attachmentUrl?: string | null }>;
     } | null;
   },
 >(tasks: T[]): T[] {

@@ -29,7 +29,7 @@ import {
 } from "@/lib/inline-media";
 import { getAssetDomainLabel } from "@/lib/output-helpers";
 import { getQcCriteriaForTaskType } from "@/lib/qc-standards";
-import { formatTaskAssigneesLabel } from "@/lib/task-assignees";
+import { formatTaskAssigneesLabel, getTaskAssignees } from "@/lib/task-assignees";
 import { canUserReviewRound1 } from "@/lib/workflow";
 import type {
   GeminiConfigInfo,
@@ -651,6 +651,24 @@ export function OutputInspectorQcPanel({
 
           {showRevisionForm && (
             <div className="space-y-2.5 pt-2 border-t border-amber-200">
+              {(task.isMediaOrder ||
+                task.taskType === "MEDIA_IMAGE" ||
+                task.taskType === "MEDIA_VIDEO") &&
+                getTaskAssignees(task).length === 0 && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-100/70 px-2.5 py-1.5 text-[11px] font-bold text-amber-950">
+                    ⚠️ Đơn Media này chưa gán PIC thực hiện — hãy chọn PIC Media để bạn ấy nhận được thông báo feedback này.
+                  </div>
+                )}
+              {(task.childTasks ?? []).some(
+                (c) =>
+                  c.isMediaOrder ||
+                  c.taskType === "MEDIA_IMAGE" ||
+                  c.taskType === "MEDIA_VIDEO"
+              ) && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900">
+                  📣 Yêu cầu sửa sẽ thông báo đồng thời tới cả Nhân sự phụ trách &amp; PIC Media của đơn liên kết.
+                </div>
+              )}
               <div className="text-[11px] font-bold text-slate-700">
                 Chọn nhanh tiêu chí cần chỉnh sửa:
               </div>

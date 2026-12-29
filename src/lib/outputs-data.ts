@@ -36,7 +36,18 @@ export async function getOutputsWorkspaceData(user: AuthUser) {
               dailyKpiKey: null,
               OR: [
                 {
-                  status: { in: ["APPROVED_FINAL", "PUBLISHED", "DONE"] },
+                  status: {
+                    in: [
+                      "BRIEF_REVIEW",
+                      "IN_PROGRESS",
+                      "REQUESTER_REVIEW",
+                      "WAITING_APPROVAL",
+                      "REVISION_NEEDED",
+                      "APPROVED_FINAL",
+                      "PUBLISHED",
+                      "DONE",
+                    ],
+                  },
                   OR: [
                     { assigneeId: user.id },
                     { assignees: { some: { userId: user.id } } },

@@ -180,6 +180,7 @@ export interface TaskItem {
     fbPostLayout?: string;
     project?: { slug: string };
     assets?: AssetLinkItem[];
+    comments?: TaskCommentItem[];
   } | null;
   sourceTaskId?: string | null;
   sourceTask?: {

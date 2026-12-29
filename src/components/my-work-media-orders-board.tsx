@@ -151,6 +151,48 @@ function getOrderReferenceAssets(task: TaskItem) {
   return splitMediaOrderAssets(task).orderReferenceAssets;
 }
 
+function getLatestMediaFeedback(task: TaskItem): {
+  id: string;
+  content: string;
+  authorName: string;
+  authorRole?: string;
+  createdAt: string | Date;
+  fromParentCode?: string;
+  totalCount: number;
+} | null {
+  const ownComments = task.comments ?? [];
+  const parentComments = task.parentTask?.comments ?? [];
+  const combined = [
+    ...ownComments.map((c) => ({ ...c, fromParentCode: undefined as string | undefined })),
+    ...parentComments.map((c) => ({
+      ...c,
+      fromParentCode: task.parentTask?.code,
+    })),
+  ].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+
+  const ownCount = Math.max(task._count?.comments ?? 0, ownComments.length);
+  const totalCount = ownCount + parentComments.length;
+  if (combined.length === 0) return null;
+
+  // Khi đơn đang Cần sửa, ưu tiên hiển thị feedback mới nhất từ Leader / Người Order (hoặc comment mới nhất)
+  const preferred =
+    task.status === "REVISION_NEEDED"
+      ? combined.find((c) => c.author?.role === "LEADER") ?? combined[0]
+      : combined[0];
+
+  return {
+    id: preferred.id,
+    content: preferred.content,
+    authorName: preferred.author?.name || "Nhân sự",
+    authorRole: preferred.author?.role,
+    createdAt: preferred.createdAt,
+    fromParentCode: preferred.fromParentCode,
+    totalCount,
+  };
+}
+
 const TAB_LABEL_MAP: Record<MediaBoardTab, string> = {
   ALL: "Tất cả",
   TODO: "Chưa làm",
@@ -985,7 +1027,15 @@ export function MyWorkMediaOrdersBoard({
             const deliverableAssets = getDeliverableAssets(t);
             const latestDeliverable =
               deliverableAssets[deliverableAssets.length - 1] ?? null;
-            const commentCount = t._count?.comments ?? t.comments?.length ?? 0;
+            const latestFeedback = getLatestMediaFeedback(t);
+            const commentCount =
+              latestFeedback?.totalCount ??
+              (t._count?.comments ?? t.comments?.length ?? 0);
+            const isLeaderOrRevisionFeedback = Boolean(
+              latestFeedback &&
+                (t.status === "REVISION_NEEDED" ||
+                  latestFeedback.authorRole === "LEADER")
+            );
 
             const bucket = getMediaTaskBucket(t.status);
             const leftAccent =
@@ -1196,6 +1246,57 @@ export function MyWorkMediaOrdersBoard({
                       {t.description}
                     </p>
                   ) : null}
+
+                  {/* Hiển thị trực diện Feedback mới nhất từ Leader / Người Order (kể cả từ bài gốc) */}
+                  {latestFeedback && (
+                    <div
+                      data-testid={`media-card-feedback-banner-${t.code}`}
+                      className={`rounded-xl border px-3 py-2 text-xs space-y-1 ${
+                        isLeaderOrRevisionFeedback
+                          ? "bg-rose-50/90 border-rose-200 text-rose-950"
+                          : "bg-sky-50/75 border-sky-200 text-sky-950"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 font-extrabold">
+                          <MessageSquare
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isLeaderOrRevisionFeedback
+                                ? "text-rose-600"
+                                : "text-sky-600"
+                            }`}
+                          />
+                          <span>
+                            {latestFeedback.authorRole === "LEADER"
+                              ? `Feedback từ Leader (${latestFeedback.authorName})`
+                              : `Feedback từ ${latestFeedback.authorName}`}
+                          </span>
+                          {latestFeedback.fromParentCode && (
+                            <span className="rounded-md bg-white/90 border border-current/20 px-1.5 py-0.5 text-[10px] font-bold">
+                              Bài gốc {latestFeedback.fromParentCode}
+                            </span>
+                          )}
+                          <span className="text-[10.5px] font-semibold opacity-70">
+                            • {formatVnDateTime(latestFeedback.createdAt)}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onOpenTask(t.id, true, "CHAT")}
+                          className={`text-[11px] font-extrabold underline cursor-pointer ${
+                            isLeaderOrRevisionFeedback
+                              ? "text-rose-700 hover:text-rose-900"
+                              : "text-sky-700 hover:text-sky-900"
+                          }`}
+                        >
+                          Xem &amp; phản hồi →
+                        </button>
+                      </div>
+                      <p className="text-xs leading-relaxed line-clamp-2 whitespace-pre-line opacity-95">
+                        {latestFeedback.content}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Hàng đáy: Deadline + Nút thao tác nhanh */}
@@ -1251,15 +1352,23 @@ export function MyWorkMediaOrdersBoard({
                       type="button"
                       onClick={() => onOpenTask(t.id, true, "CHAT")}
                       className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer ${
-                        commentCount > 0
-                          ? "border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800"
-                          : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+                        isLeaderOrRevisionFeedback
+                          ? "border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-800"
+                          : commentCount > 0
+                            ? "border-sky-200 bg-sky-50 hover:bg-sky-100 text-sky-800"
+                            : "border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
                       }`}
                     >
                       <MessageSquare className="w-3.5 h-3.5" />
                       <span>Feedback</span>
                       {commentCount > 0 && (
-                        <span className="rounded-full bg-sky-600 text-white px-1.5 py-0.2 text-[10px] font-extrabold">
+                        <span
+                          className={`rounded-full text-white px-1.5 py-0.2 text-[10px] font-extrabold ${
+                            isLeaderOrRevisionFeedback
+                              ? "bg-rose-600"
+                              : "bg-sky-600"
+                          }`}
+                        >
                           {commentCount}
                         </span>
                       )}
@@ -1301,8 +1410,10 @@ export function MyWorkMediaOrdersBoard({
                   t.taskType === "MEDIA_VIDEO"
                     ? getTaskPrimaryVideoKind(t.mediaBriefItemsJson)
                     : null;
+                const latestFeedback = getLatestMediaFeedback(t);
                 const commentCount =
-                  t._count?.comments ?? t.comments?.length ?? 0;
+                  latestFeedback?.totalCount ??
+                  (t._count?.comments ?? t.comments?.length ?? 0);
 
                 return (
                   <tr
