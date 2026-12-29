@@ -15,7 +15,7 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-const MAX_TIKTOK_SHEETS = 30;
+const MAX_TIKTOK_SHEETS = 50;
 
 function readOverviewObj(raw: unknown): Record<string, unknown> {
   if (raw && typeof raw === "object" && !Array.isArray(raw)) {
@@ -125,7 +125,7 @@ export async function POST(request: Request, context: RouteContext) {
     } else {
       targetSheet = {
         id: makeTikTokGoogleSheetId(),
-        title: customTitle || `Kịch bản Sheet ${existing.length + 1}`,
+        title: customTitle || `File Sheet ${existing.length + 1}`,
         url: parsed.data.canonicalUrl,
         spreadsheetId: parsed.data.spreadsheetId,
         gid: parsed.data.gid,

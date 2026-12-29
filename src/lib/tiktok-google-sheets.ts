@@ -195,7 +195,7 @@ export function normalizeTikTokGoogleSheets(
 
     const title =
       String(r.title ?? "").trim().slice(0, 120) ||
-      `Sheet kịch bản ${out.length + 1}`;
+      `File Sheet ${out.length + 1}`;
 
     out.push({
       id,

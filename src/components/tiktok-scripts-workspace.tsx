@@ -303,6 +303,62 @@ export function TikTokScriptsWorkspace({
     }
   }
 
+  async function handlePasteSheetUrls(
+    e: React.ClipboardEvent<HTMLInputElement>
+  ) {
+    if (editingSheetId || submittingSheet) return;
+    const rawText = e.clipboardData.getData("text") || "";
+    const lines = rawText
+      .split(/[\r\n]+/)
+      .map((l) => l.trim())
+      .filter((l) => /^https?:\/\//i.test(l) || /^docs\.google\.com\//i.test(l));
+
+    if (lines.length < 2) return;
+
+    e.preventDefault();
+    setSubmittingSheet(true);
+    try {
+      let addedCount = 0;
+      let latestList: TikTokGoogleSheetItem[] | null = null;
+      let latestSheetId = "";
+      let latestOverview: unknown = undefined;
+
+      for (const link of lines) {
+        const res = await fetch(`/api/projects/${project.id}/tiktok-sheets`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: link }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          addedCount += 1;
+          if (Array.isArray(data.sheets)) latestList = data.sheets;
+          if (data.sheet?.id) latestSheetId = data.sheet.id;
+          if (data.overviewJson !== undefined) latestOverview = data.overviewJson;
+        }
+      }
+
+      if (latestList) setGoogleSheets(latestList);
+      if (latestSheetId) setActiveGoogleSheetId(latestSheetId);
+      if (latestOverview !== undefined) {
+        onProjectOverviewUpdated?.(latestOverview);
+      }
+      setSheetUrlInput("");
+      setSheetTitleInput("");
+      setReloadNonce((n) => n + 1);
+
+      if (addedCount > 0) {
+        showToast(`Đã gắn thêm ${addedCount} file Google Sheet!`);
+      } else {
+        showToast("Không gắn được link nào từ nội dung vừa dán.", "error");
+      }
+    } catch {
+      showToast("Lỗi kết nối khi gắn nhiều link Google Sheet.", "error");
+    } finally {
+      setSubmittingSheet(false);
+    }
+  }
+
   async function handleDeleteGoogleSheet(sheet: TikTokGoogleSheetItem) {
     if (deletingSheetId) return;
     setDeletingSheetId(sheet.id);
@@ -429,6 +485,21 @@ export function TikTokScriptsWorkspace({
             </div>
           );
         })}
+
+        {!inFullscreen && (
+          <button
+            type="button"
+            data-testid="tt-gsheet-add-more-tab-btn"
+            onClick={() => {
+              cancelEditGoogleSheet();
+              window.setTimeout(() => urlInputRef.current?.focus(), 20);
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-dashed border-emerald-400 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-900 px-2.5 py-1.5 text-xs font-bold shrink-0 cursor-pointer transition"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm sheet
+          </button>
+        )}
       </div>
     );
   }
@@ -777,14 +848,12 @@ export function TikTokScriptsWorkspace({
               <div className="space-y-0.5 min-w-0">
                 <h2 className="text-base font-extrabold text-slate-900 flex items-center gap-2 flex-wrap">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>
-                    Kịch bản chi tiết TikTok — Multi-sheet (
-                    {googleSheets.length} sheet đang gắn)
-                  </span>
+                  <span>Quản lý file</span>
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Dán link Google Sheet để hiển thị y hệt &amp; chỉnh sửa đồng bộ
-                  2 chiều tức thì với các phòng ban ngay trong phần mềm.
+                  Gắn 1 hoặc nhiều link Google Sheet để hiển thị y hệt &amp;
+                  chỉnh sửa đồng bộ 2 chiều tức thì với các phòng ban ngay trong
+                  phần mềm.
                 </p>
               </div>
 
@@ -858,7 +927,8 @@ export function TikTokScriptsWorkspace({
                   data-testid="tt-gsheet-url-input"
                   value={sheetUrlInput}
                   onChange={(e) => setSheetUrlInput(e.target.value)}
-                  placeholder="Dán link Google Sheet vào đây (https://docs.google.com/spreadsheets/d/.../edit)..."
+                  onPaste={(e) => void handlePasteSheetUrls(e)}
+                  placeholder="Dán 1 hoặc nhiều link Google Sheet (https://docs.google.com/spreadsheets/d/.../edit)..."
                   className="w-full rounded-xl border border-emerald-200 bg-emerald-50/35 focus:bg-white focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 transition"
                 />
               </div>
@@ -868,7 +938,7 @@ export function TikTokScriptsWorkspace({
                 data-testid="tt-gsheet-title-input"
                 value={sheetTitleInput}
                 onChange={(e) => setSheetTitleInput(e.target.value)}
-                placeholder="Tên gợi nhớ (VD: Kịch bản T12)"
+                placeholder="Tên file / sheet (VD: Kịch bản T12)"
                 className="w-full sm:w-52 rounded-xl border border-slate-200 bg-white focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-200 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
               />
 
@@ -886,7 +956,7 @@ export function TikTokScriptsWorkspace({
                 ) : (
                   <>
                     <Plus className="w-3.5 h-3.5" />
-                    {submittingSheet ? "Đang gắn..." : "Gắn Sheet"}
+                    {submittingSheet ? "Đang gắn..." : "Thêm Sheet"}
                   </>
                 )}
               </button>
