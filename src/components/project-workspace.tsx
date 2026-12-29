@@ -335,6 +335,7 @@ export function ProjectWorkspace({
     parentLabel?: string;
     parentAssetsCount?: number;
     mediaBriefItems?: MediaBriefItem[];
+    briefUrl?: string;
   }>({});
   const isTikTokContentTask = (t: TaskItem | null | undefined): boolean => {
     if (!t || !isContentTaskItem(t)) return false;
@@ -1661,6 +1662,22 @@ export function ProjectWorkspace({
           openSheetTaskIds={openScriptSheetIds}
           onChangeOpenSheetTaskIds={setOpenScriptSheetIds}
           onTaskUpdated={handleTaskUpdated}
+          onProjectOverviewUpdated={(nextOverviewJson) => {
+            setProject((prev) => ({
+              ...prev,
+              overviewJson: nextOverviewJson,
+            }));
+          }}
+          onOrderFromGoogleSheet={(sheet) => {
+            setMatrixDefaults({
+              title: `[Quay TikTok] ${sheet.title}`,
+              taskType: "MEDIA_VIDEO",
+              orderMode: "MEDIA",
+              videoKind: "SHOOT_AND_EDIT",
+              briefUrl: sheet.url,
+            });
+            setCreateOpen(true);
+          }}
           onCreateNewEpisode={() => {
             setTiktokCreatePrefill({});
             setViewMode("CONTENT_CALENDAR");
@@ -1828,7 +1845,7 @@ export function ProjectWorkspace({
       )}
 
       <CreateTaskModal
-        key={`${project.id}-${matrixDefaults.pillar || ""}-${matrixDefaults.week || 0}-${matrixDefaults.title || ""}-${matrixDefaults.taskType || ""}-${matrixDefaults.orderMode || ""}-${matrixDefaults.videoKind || ""}-${matrixDefaults.outsideDepartment ? "ext" : "int"}-${matrixDefaults.parentTaskId || ""}-${matrixDefaults.mediaBriefItems?.length || 0}`}
+        key={`${project.id}-${matrixDefaults.pillar || ""}-${matrixDefaults.week || 0}-${matrixDefaults.title || ""}-${matrixDefaults.taskType || ""}-${matrixDefaults.orderMode || ""}-${matrixDefaults.videoKind || ""}-${matrixDefaults.outsideDepartment ? "ext" : "int"}-${matrixDefaults.parentTaskId || ""}-${matrixDefaults.mediaBriefItems?.length || 0}-${matrixDefaults.briefUrl || ""}`}
         open={createOpen}
         onClose={() => {
           setCreateOpen(false);
@@ -1856,6 +1873,7 @@ export function ProjectWorkspace({
         defaultParentLabel={matrixDefaults.parentLabel}
         defaultParentAssetsCount={matrixDefaults.parentAssetsCount}
         defaultMediaBriefItems={matrixDefaults.mediaBriefItems}
+        defaultBriefUrl={matrixDefaults.briefUrl}
         onCreated={(newTask) => {
           if (newTask.project.id === project.id) {
             setTasks((prev) => [newTask, ...prev]);

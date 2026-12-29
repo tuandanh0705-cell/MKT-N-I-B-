@@ -75,6 +75,7 @@ interface CreateTaskModalProps {
   defaultParentLabel?: string;
   defaultParentAssetsCount?: number;
   defaultMediaBriefItems?: MediaBriefItem[];
+  defaultBriefUrl?: string;
   onCreated: (task: TaskItem) => void;
 }
 
@@ -138,6 +139,7 @@ export function CreateTaskModal({
   defaultParentLabel,
   defaultParentAssetsCount = 0,
   defaultMediaBriefItems,
+  defaultBriefUrl,
   onCreated,
 }: CreateTaskModalProps) {
   const { showToast } = useToast();
@@ -223,7 +225,7 @@ export function CreateTaskModal({
       ? getCompliantD7DateTimeLocal(17, 30)
       : getPresetDateTimeLocal(initialIsMedia ? 2 : 0, 17, 30)
   );
-  const [briefLinkUrl, setBriefLinkUrl] = useState("");
+  const [briefLinkUrl, setBriefLinkUrl] = useState(defaultBriefUrl || "");
   const [draftDemoItems, setDraftDemoItems] = useState<DraftDemoImageItem[]>([]);
   const [description, setDescription] = useState("");
 
