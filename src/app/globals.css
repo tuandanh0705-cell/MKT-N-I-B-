@@ -364,13 +364,57 @@ a,
   background: #60a5fa;
 }
 
+@page {
+  size: A4 landscape;
+  margin: 10mm 11mm;
+}
+
 @media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  html,
   body {
     background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 11px !important;
+    overflow: visible !important;
   }
-  .clay-shell,
-  .clay-card {
+  .clay-shell {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
     box-shadow: none !important;
-    border-color: #e2e8f0 !important;
+  }
+  .clay-card,
+  .clay-hero,
+  .clay-kpi-sky,
+  .clay-kpi-peach,
+  .clay-kpi-sun,
+  .clay-kpi-lavender,
+  .clay-kpi-mint {
+    box-shadow: none !important;
+    border-color: #cbd5e1 !important;
+  }
+  .report-print-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+  .report-print-table {
+    width: 100% !important;
+    overflow: visible !important;
+  }
+  .report-print-table table {
+    font-size: 10px !important;
+  }
+  .report-print-table thead {
+    display: table-header-group;
+  }
+  .report-print-table tr {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 }
