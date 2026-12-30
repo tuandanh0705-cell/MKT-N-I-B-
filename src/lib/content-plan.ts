@@ -566,12 +566,19 @@ export function parseShortVnDateToIso(raw: string, fallbackYear: number): string
   const cleaned = raw.trim();
   if (!cleaned) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(cleaned)) {
-    return `${cleaned}T09:00:00+07:00`;
+    const [, mm, dd] = cleaned.split("-").map(Number);
+    if (mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31) {
+      return `${cleaned}T09:00:00+07:00`;
+    }
+    return null;
   }
-  const m = cleaned.match(/^(\d{1,2})[\/\-](\d{1,2})(?:[\/\-](\d{2,4}))?$/);
+  const m = cleaned.match(/^(\d{1,2})[\/\-\.](\d{1,2})(?:[\/\-\.](\d{2,4}))?$/);
   if (!m) return null;
-  const day = m[1].padStart(2, "0");
-  const month = m[2].padStart(2, "0");
+  const dayNum = Number(m[1]);
+  const monthNum = Number(m[2]);
+  if (dayNum < 1 || dayNum > 31 || monthNum < 1 || monthNum > 12) return null;
+  const day = String(dayNum).padStart(2, "0");
+  const month = String(monthNum).padStart(2, "0");
   let year = fallbackYear;
   if (m[3]) {
     year = m[3].length === 2 ? Number(`20${m[3]}`) : Number(m[3]);
@@ -588,54 +595,361 @@ export interface ParsedSheetTimelineRow {
   format: string;
   mediaDueIso: string | null;
   contentDueIso: string | null;
+  statusRaw?: string;
   productLink: string;
 }
 
 /**
+ * Tách dữ liệu TSV chuẩn RFC-4180 (Google Sheets / Excel):
+ * Giữ nguyên toàn bộ dấu xuống dòng (`\n`), dấu Tab (`\t`) và dấu ngoặc kép thoát (`""`) nằm bên trong 1 ô được bọc `"..."`,
+ * tránh tình trạng 1 ô Bài viết nhiều dòng bị xé thành nhiều bài viết giả.
+ */
+export function parseQuotedTsvMatrix(rawTsv: string): string[][] {
+  const rows: string[][] = [];
+  let currentRow: string[] = [];
+  let currentCell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < rawTsv.length; i += 1) {
+    const ch = rawTsv[i];
+
+    if (inQuotes) {
+      if (ch === '"') {
+        if (rawTsv[i + 1] === '"') {
+          currentCell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else if (ch === "\r") {
+        if (rawTsv[i + 1] === "\n") {
+          i += 1;
+        }
+        currentCell += "\n";
+      } else {
+        currentCell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"' && currentCell.length === 0) {
+      inQuotes = true;
+    } else if (ch === "\t") {
+      currentRow.push(currentCell);
+      currentCell = "";
+    } else if (ch === "\r") {
+      if (rawTsv[i + 1] === "\n") {
+        i += 1;
+      }
+      currentRow.push(currentCell);
+      rows.push(currentRow);
+      currentRow = [];
+      currentCell = "";
+    } else if (ch === "\n") {
+      currentRow.push(currentCell);
+      rows.push(currentRow);
+      currentRow = [];
+      currentCell = "";
+    } else {
+      currentCell += ch;
+    }
+  }
+
+  if (currentCell.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentCell);
+    rows.push(currentRow);
+  }
+
+  return rows
+    .map((r) => r.map((c) => c.trim()))
+    .filter((r) => r.some((c) => c.length > 0));
+}
+
+function normalizeHeaderToken(cell: string): string {
+  return cell
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+}
+
+interface DetectedSheetColumns {
+  headerRowIndex: number;
+  publishDateCol: number;
+  fixPublishDateCol: number;
+  routeCol: number;
+  titleCol: number;
+  platformCol: number;
+  captionCol: number;
+  formatCol: number;
+  mediaDueCol: number;
+  contentDueCol: number;
+  statusCol: number;
+  productLinkCol: number;
+}
+
+function detectHeaderColumns(matrix: string[][]): DetectedSheetColumns | null {
+  const scanLimit = Math.min(matrix.length, 6);
+  for (let rIdx = 0; rIdx < scanLimit; rIdx += 1) {
+    const row = matrix[rIdx];
+    let publishDateCol = -1;
+    let fixPublishDateCol = -1;
+    let routeCol = -1;
+    let titleCol = -1;
+    let platformCol = -1;
+    let captionCol = -1;
+    let formatCol = -1;
+    let mediaDueCol = -1;
+    let contentDueCol = -1;
+    let statusCol = -1;
+    let productLinkCol = -1;
+    let matchedCount = 0;
+
+    row.forEach((rawCell, cIdx) => {
+      const h = normalizeHeaderToken(rawCell);
+      if (!h) return;
+
+      if (
+        fixPublishDateCol === -1 &&
+        ((h.includes("FIX") && h.includes("NGAY")) ||
+          h === "FIX NGAY DANG" ||
+          h === "NGAY CHOT")
+      ) {
+        fixPublishDateCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        publishDateCol === -1 &&
+        (h === "NGAY DANG" ||
+          h === "NGAY" ||
+          h.startsWith("NGAY DANG") ||
+          h === "LICH DANG")
+      ) {
+        publishDateCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        routeCol === -1 &&
+        (h.includes("TUYEN") || h === "GOC" || h === "NHOM NOI DUNG")
+      ) {
+        routeCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        titleCol === -1 &&
+        (h === "NOI DUNG" ||
+          h === "IDEA" ||
+          h === "TIEU DE" ||
+          h === "CHU DE" ||
+          h === "Y TUONG")
+      ) {
+        titleCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        platformCol === -1 &&
+        (h.includes("NEN TANG") || h === "KENH" || h === "PLATFORM")
+      ) {
+        platformCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        captionCol === -1 &&
+        (h === "BAI VIET" ||
+          h.includes("BAI VIET") ||
+          h === "CAPTION" ||
+          h.includes("KICH BAN"))
+      ) {
+        captionCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        formatCol === -1 &&
+        (h === "FORMAT" || h === "DINH DANG" || h === "LOAI")
+      ) {
+        formatCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        mediaDueCol === -1 &&
+        h.includes("DEADLINE") &&
+        (h.includes("ANH") || h.includes("MEDIA") || h.includes("AN PHAM") || h.includes("DESIGN"))
+      ) {
+        mediaDueCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        contentDueCol === -1 &&
+        h.includes("DEADLINE") &&
+        (h.includes("CONTENT") || h.includes("BAI") || h.includes("VIET"))
+      ) {
+        contentDueCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        statusCol === -1 &&
+        (h.includes("TINH TRANG") || h.includes("TRANG THAI") || h === "STATUS")
+      ) {
+        statusCol = cIdx;
+        matchedCount += 1;
+      } else if (
+        productLinkCol === -1 &&
+        (h.includes("LINK SP") || h.includes("LINK SAN PHAM") || h.includes("PRODUCT"))
+      ) {
+        productLinkCol = cIdx;
+        matchedCount += 1;
+      }
+    });
+
+    if (matchedCount >= 3 && (titleCol !== -1 || captionCol !== -1)) {
+      return {
+        headerRowIndex: rIdx,
+        publishDateCol,
+        fixPublishDateCol,
+        routeCol,
+        titleCol,
+        platformCol,
+        captionCol,
+        formatCol,
+        mediaDueCol,
+        contentDueCol,
+        statusCol,
+        productLinkCol,
+      };
+    }
+  }
+  return null;
+}
+
+/**
  * Parse các dòng copy từ Google Sheet TIMELINE ĐĂNG BÀI (phân tách bằng Tab):
- * Thứ tự cột chuẩn: Ngày đăng | Tuyến nội dung | Nội dung | Nền tảng | Bài viết | Format | Deadline ảnh | Deadline content | Tình trạng | Link sản phẩm
+ * - Hỗ trợ ô nhiều dòng được Google Sheets bọc dấu ngoặc kép `"..."` (KHÔNG xé lẻ 1 bài thành nhiều bài).
+ * - Hỗ trợ cả mẫu chuẩn 10 cột (`Ngày đăng | Tuyến | Nội dung | Nền tảng | Bài viết | Format | Deadline ảnh | Deadline content | Tình trạng | Link SP`)
+ *   LẪN mẫu có thêm cột `FIX NGÀY ĐĂNG` (`Ngày đăng | Fix ngày đăng | Tuyến | Nội dung | Nền tảng | Bài viết | Format | Deadline ảnh | Deadline content | Tình trạng | Link SP`),
+ *   cả khi copy kèm dòng tiêu đề hoặc chỉ copy các dòng dữ liệu!
  */
 export function parseGoogleSheetTimelineTsv(
   rawTsv: string,
   fallbackYear: number = new Date().getFullYear()
 ): ParsedSheetTimelineRow[] {
-  const lines = rawTsv
-    .split(/\r?\n/)
-    .map((l) => l.trimEnd())
-    .filter((l) => l.trim().length > 0);
+  const matrix = parseQuotedTsvMatrix(rawTsv);
+  if (matrix.length === 0) return [];
 
+  const detectedHeader = detectHeaderColumns(matrix);
+  const startRowIdx = detectedHeader ? detectedHeader.headerRowIndex + 1 : 0;
+
+  // Khi người dùng chỉ copy các dòng dữ liệu (không copy dòng header):
+  // Tự động nhận diện mẫu có thêm cột `FIX NGÀY ĐĂNG` ở cột thứ 2 (cols[1] là ngày hợp lệ & cols[2] không phải ngày)
+  let hasFixDateColumn = false;
+  if (!detectedHeader) {
+    for (const cols of matrix) {
+      if (cols.length < 4) continue;
+      const col1Date = parseShortVnDateToIso(cols[1] || "", fallbackYear);
+      const col2Date = parseShortVnDateToIso(cols[2] || "", fallbackYear);
+      if (col1Date && !col2Date) {
+        hasFixDateColumn = true;
+        break;
+      }
+    }
+  }
+
+  const hasMultiColumnRows = matrix.some((r) => r.length >= 3);
   const rows: ParsedSheetTimelineRow[] = [];
-  for (const line of lines) {
-    const cols = line.split("\t").map((c) => c.trim());
-    // Bỏ qua dòng header nếu copy dính tiêu đề Sheet
-    if (
-      cols[0]?.toUpperCase().includes("NGÀY ĐĂNG") ||
-      cols[2]?.toUpperCase() === "NỘI DUNG"
-    ) {
+
+  for (let rIdx = startRowIdx; rIdx < matrix.length; rIdx += 1) {
+    const cols = matrix[rIdx];
+
+    // Bỏ qua các dòng tiêu đề phụ / ghi chú đầu sheet chỉ có 1 ô duy nhất khi phần còn lại là bảng nhiều cột
+    if (hasMultiColumnRows && cols.filter((c) => c.length > 0).length <= 1) {
       continue;
     }
-    const publishDateIso = parseShortVnDateToIso(cols[0] || "", fallbackYear);
-    const route = cols[1] || "";
-    const title = (cols[2] || cols[4] || "").replace(/^-\s*/, "").slice(0, 220);
+
+    const pick = (idx: number): string =>
+      idx >= 0 && idx < cols.length ? cols[idx] || "" : "";
+
+    let publishDateIso: string | null = null;
+    let route = "";
+    let rawTitle = "";
+    let platform = "Facebook";
+    let caption = "";
+    let format = "Ảnh";
+    let mediaDueIso: string | null = null;
+    let contentDueIso: string | null = null;
+    let statusRaw = "";
+    let productLink = "";
+
+    if (detectedHeader) {
+      const fixDate = parseShortVnDateToIso(
+        pick(detectedHeader.fixPublishDateCol),
+        fallbackYear
+      );
+      const origDate = parseShortVnDateToIso(
+        pick(detectedHeader.publishDateCol),
+        fallbackYear
+      );
+      publishDateIso = fixDate ?? origDate;
+      route = pick(detectedHeader.routeCol);
+      rawTitle = pick(detectedHeader.titleCol);
+      platform = pick(detectedHeader.platformCol) || "Facebook";
+      caption = pick(detectedHeader.captionCol);
+      format = pick(detectedHeader.formatCol) || "Ảnh";
+      mediaDueIso = parseShortVnDateToIso(
+        pick(detectedHeader.mediaDueCol),
+        fallbackYear
+      );
+      contentDueIso = parseShortVnDateToIso(
+        pick(detectedHeader.contentDueCol),
+        fallbackYear
+      );
+      statusRaw = pick(detectedHeader.statusCol);
+      productLink = pick(detectedHeader.productLinkCol);
+    } else if (hasFixDateColumn) {
+      // Mẫu có cột FIX NGÀY ĐĂNG:
+      // 0: Ngày đăng | 1: Fix ngày đăng | 2: Tuyến | 3: Nội dung | 4: Nền tảng | 5: Bài viết | 6: Format | 7: DL ảnh | 8: DL content | 9: Tình trạng | 10: Link SP
+      const fixDate = parseShortVnDateToIso(cols[1] || "", fallbackYear);
+      const origDate = parseShortVnDateToIso(cols[0] || "", fallbackYear);
+      publishDateIso = fixDate ?? origDate;
+      route = cols[2] || "";
+      rawTitle = cols[3] || "";
+      platform = cols[4] || "Facebook";
+      caption = cols[5] || "";
+      format = cols[6] || "Ảnh";
+      mediaDueIso = parseShortVnDateToIso(cols[7] || "", fallbackYear);
+      contentDueIso = parseShortVnDateToIso(cols[8] || "", fallbackYear);
+      statusRaw = cols[9] || "";
+      productLink = cols[10] || "";
+    } else {
+      // Mẫu chuẩn 1 cột ngày đăng:
+      // 0: Ngày đăng | 1: Tuyến | 2: Nội dung | 3: Nền tảng | 4: Bài viết | 5: Format | 6: DL ảnh | 7: DL content | 8: Tình trạng | 9: Link SP
+      publishDateIso = parseShortVnDateToIso(cols[0] || "", fallbackYear);
+      route = cols[1] || "";
+      rawTitle = cols[2] || "";
+      platform = cols[3] || "Facebook";
+      caption = cols[4] || "";
+      format = cols[5] || "Ảnh";
+      mediaDueIso = parseShortVnDateToIso(cols[6] || "", fallbackYear);
+      contentDueIso = parseShortVnDateToIso(cols[7] || "", fallbackYear);
+      statusRaw = cols[8] || "";
+      productLink = cols[9] || "";
+    }
+
+    const fallbackCaptionHeadline = caption
+      ? caption.split(/\r?\n/).find((l) => l.trim().length > 0) || ""
+      : "";
+    const title = (rawTitle || fallbackCaptionHeadline)
+      .replace(/\s+/g, " ")
+      .replace(/^-\s*/, "")
+      .trim()
+      .slice(0, 220);
+
     if (!title) continue;
-    const platform = cols[3] || "Facebook";
-    const caption = cols[4] || "";
-    const format = cols[5] || "Ảnh";
-    const mediaDueIso = parseShortVnDateToIso(cols[6] || "", fallbackYear);
-    const contentDueIso = parseShortVnDateToIso(cols[7] || "", fallbackYear);
-    const productLink = cols[9] || "";
 
     rows.push({
       publishDateIso,
-      route,
+      route: route.replace(/\s+/g, " ").trim(),
       title,
-      platform,
+      platform: platform.replace(/\s+/g, " ").trim() || "Facebook",
       caption,
-      format,
+      format: format.replace(/\s+/g, " ").trim() || "Ảnh",
       mediaDueIso,
       contentDueIso,
-      productLink,
+      statusRaw: statusRaw.replace(/\s+/g, " ").trim() || undefined,
+      productLink: productLink.trim(),
     });
   }
+
   return rows;
 }

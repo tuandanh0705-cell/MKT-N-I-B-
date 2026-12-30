@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canManageProject } from "@/lib/permissions";
 import { getProjectCodePrefix } from "@/lib/constants";
 import { TASK_CARD_INCLUDE } from "@/lib/task-queries";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Prisma, TaskStatus } from "@/generated/prisma/client";
 
 interface ImportRowInput {
   publishDateIso?: string | null;
@@ -17,7 +17,47 @@ interface ImportRowInput {
   format?: string;
   mediaDueIso?: string | null;
   contentDueIso?: string | null;
+  statusRaw?: string;
   productLink?: string;
+}
+
+function resolveImportedTaskStatus(
+  statusRaw: string | undefined,
+  hasCaption: boolean,
+  isLeader: boolean
+): TaskStatus {
+  const norm = String(statusRaw ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/đ/gi, "d")
+    .trim()
+    .toLowerCase();
+
+  if (norm) {
+    if (norm.includes("chua lam") || norm.includes("nhap") || norm === "draft") {
+      return "DRAFT";
+    }
+    if (norm.includes("dang lam") || norm.includes("in progress")) {
+      return "IN_PROGRESS";
+    }
+    if (norm.includes("cho duyet") || norm.includes("waiting")) {
+      return "WAITING_APPROVAL";
+    }
+    if (norm.includes("can sua") || norm === "sua") {
+      return "REVISION_NEEDED";
+    }
+    if (norm.includes("da dang") || norm.includes("da air") || norm === "published") {
+      return isLeader ? "PUBLISHED" : "IN_PROGRESS";
+    }
+    if (norm.includes("hoan tat") || norm === "done" || norm === "xong") {
+      return isLeader ? "DONE" : "IN_PROGRESS";
+    }
+    if (norm === "duyet" || norm.includes("da duyet") || norm.includes("approved")) {
+      return isLeader ? "APPROVED_FINAL" : "WAITING_APPROVAL";
+    }
+  }
+
+  return hasCaption ? "IN_PROGRESS" : "DRAFT";
 }
 
 export async function POST(request: Request) {
@@ -104,7 +144,11 @@ export async function POST(request: Request) {
           ? String(row.publishChannel).trim()
           : null,
         taskType: "CONTENT_SOCIAL",
-        status: row.caption && String(row.caption).trim() ? "IN_PROGRESS" : "DRAFT",
+        status: resolveImportedTaskStatus(
+          row.statusRaw,
+          Boolean(row.caption && String(row.caption).trim()),
+          user.role === "LEADER"
+        ),
         isMediaOrder: false,
         contentAngle: row.route ? String(row.route).trim() : null,
         postFormat: row.format ? String(row.format).trim() : "Ảnh",

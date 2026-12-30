@@ -688,6 +688,7 @@ export function ProjectContentCalendarPanel({
         pasteRaw={pasteRaw}
         onChangePasteRaw={setPasteRaw}
         parsedPreviewCount={parsedPreviewRows.length}
+        parsedPreviewRows={parsedPreviewRows}
         importing={importing}
         onBulkImport={handleBulkImport}
         onToggleQuickAdd={() => setQuickOpen((v) => !v)}

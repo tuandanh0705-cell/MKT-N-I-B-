@@ -18,7 +18,10 @@ import {
   X,
 } from "lucide-react";
 import { FilterSelectDropdown } from "@/components/filter-select-dropdown";
-import type { ProjectContentOptionKind } from "@/lib/content-plan";
+import type {
+  ParsedSheetTimelineRow,
+  ProjectContentOptionKind,
+} from "@/lib/content-plan";
 
 export type ContentCalendarSortMode = "TIME_DESC" | "TIME_ASC" | "MANUAL";
 export type ContentCalendarBulkMode = "NONE" | "ARCHIVE" | "DELETE";
@@ -60,6 +63,7 @@ interface ContentCalendarToolbarProps {
   pasteRaw: string;
   onChangePasteRaw: (v: string) => void;
   parsedPreviewCount: number;
+  parsedPreviewRows?: ParsedSheetTimelineRow[];
   importing: boolean;
   onBulkImport: () => void;
   onToggleQuickAdd: () => void;
@@ -105,6 +109,7 @@ export function ContentCalendarToolbar({
   pasteRaw,
   onChangePasteRaw,
   parsedPreviewCount,
+  parsedPreviewRows = [],
   importing,
   onBulkImport,
   onToggleQuickAdd,
@@ -622,16 +627,19 @@ export function ContentCalendarToolbar({
               <X className="w-4 h-4" />
             </button>
           </div>
-          <p className="text-[11px] text-emerald-800">
+          <p className="text-[11px] text-emerald-800 leading-relaxed">
             Bôi đen các hàng trong Google Sheet theo cột:{" "}
             <code>
-              Ngày đăng | Tuyến nội dung | Nội dung | Nền tảng | Bài viết |
-              Format | Deadline ảnh | Deadline content | Tình trạng | Link SP
+              Ngày đăng | (Fix ngày đăng) | Tuyến nội dung | Nội dung | Nền tảng
+              | Bài viết | Format | Deadline ảnh | Deadline content | Tình trạng
+              | Link SP
             </code>{" "}
-            rồi Ctrl+C → Ctrl+V vào đây.
+            rồi Ctrl+C → Ctrl+V vào đây. Tự động giữ nguyên bài viết nhiều dòng
+            &amp; tự nhận diện cột <strong>Fix ngày đăng</strong>.
           </p>
           <textarea
             rows={4}
+            data-testid="content-paste-sheet-textarea"
             value={pasteRaw}
             onChange={(e) => onChangePasteRaw(e.target.value)}
             placeholder={
@@ -639,8 +647,79 @@ export function ContentCalendarToolbar({
             }
             className="w-full rounded-xl border border-emerald-200 bg-white p-2.5 text-xs font-mono"
           />
+
+          {parsedPreviewRows.length > 0 && (
+            <div
+              data-testid="content-paste-preview-table"
+              className="rounded-xl border border-emerald-200/90 bg-white overflow-x-auto"
+            >
+              <table className="w-full text-left border-collapse text-[11px] min-w-[680px]">
+                <thead>
+                  <tr className="bg-emerald-50/90 border-b border-emerald-100 text-emerald-900 font-extrabold">
+                    <th className="py-1.5 px-2 w-8 text-center">#</th>
+                    <th className="py-1.5 px-2 whitespace-nowrap">Ngày đăng</th>
+                    <th className="py-1.5 px-2 whitespace-nowrap">Tuyến</th>
+                    <th className="py-1.5 px-2">Nội dung (Tiêu đề)</th>
+                    <th className="py-1.5 px-2 whitespace-nowrap">Nền tảng</th>
+                    <th className="py-1.5 px-2 whitespace-nowrap">Bài viết</th>
+                    <th className="py-1.5 px-2 whitespace-nowrap">Format</th>
+                    <th className="py-1.5 px-2 whitespace-nowrap">Tình trạng</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {parsedPreviewRows.slice(0, 5).map((r, idx) => (
+                    <tr key={`${idx}-${r.title.slice(0, 20)}`}>
+                      <td className="py-1.5 px-2 text-center font-bold text-slate-400">
+                        {idx + 1}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap font-semibold text-slate-700">
+                        {r.publishDateIso
+                          ? r.publishDateIso.slice(0, 10).split("-").reverse().join("/")
+                          : "—"}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap">
+                        {r.route ? (
+                          <span className="rounded bg-sky-50 border border-sky-200 text-sky-800 px-1.5 py-0.5 font-bold">
+                            {r.route}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="py-1.5 px-2 font-bold text-slate-900 max-w-[260px] truncate">
+                        {r.title}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-slate-600">
+                        {r.platform}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-slate-500">
+                        {r.caption
+                          ? `${r.caption.length} ký tự`
+                          : "Chưa có bài"}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-slate-600">
+                        {r.format}
+                      </td>
+                      <td className="py-1.5 px-2 whitespace-nowrap text-slate-600">
+                        {r.statusRaw || (r.caption ? "Đang làm" : "Nháp")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {parsedPreviewRows.length > 5 && (
+                <div className="px-2.5 py-1 bg-slate-50 border-t border-slate-100 text-[10.5px] font-semibold text-slate-500">
+                  ... và {parsedPreviewRows.length - 5} bài viết khác sẵn sàng nhập.
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold text-emerald-900">
+            <span
+              data-testid="content-paste-detected-count"
+              className="text-[11px] font-semibold text-emerald-900"
+            >
               Nhận diện được: <strong>{parsedPreviewCount}</strong> dòng bài
               viết hợp lệ
             </span>
