@@ -852,8 +852,16 @@ export function parseGoogleSheetTimelineTsv(
   for (let rIdx = startRowIdx; rIdx < matrix.length; rIdx += 1) {
     const cols = matrix[rIdx];
 
-    // Bỏ qua các dòng tiêu đề phụ / ghi chú đầu sheet chỉ có 1 ô duy nhất khi phần còn lại là bảng nhiều cột
-    if (hasMultiColumnRows && cols.filter((c) => c.length > 0).length <= 1) {
+    // Bỏ qua các dòng tiêu đề phụ / ghi chú đầu sheet chỉ có ô đầu tiên (cols[0]) không rỗng
+    // (nhưng vẫn giữ dòng bài viết thật nếu nội dung nằm ở cột Nội dung / Bài viết như cột 3–5)
+    const nonEmptyIndices = cols
+      .map((c, idx) => (c.length > 0 ? idx : -1))
+      .filter((idx) => idx >= 0);
+    if (
+      hasMultiColumnRows &&
+      nonEmptyIndices.length === 1 &&
+      nonEmptyIndices[0] === 0
+    ) {
       continue;
     }
 

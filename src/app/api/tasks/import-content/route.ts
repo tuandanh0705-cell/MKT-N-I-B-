@@ -98,7 +98,7 @@ export async function POST(request: Request) {
     }
 
     const prefix = getProjectCodePrefix(project.slug);
-    const rows = rawRows.slice(0, 60).filter((r) => String(r.title ?? "").trim());
+    const rows = rawRows.slice(0, 150).filter((r) => String(r.title ?? "").trim());
     if (rows.length === 0) {
       return NextResponse.json(
         { error: "Không có dòng bài viết nào có tiêu đề hợp lệ." },
